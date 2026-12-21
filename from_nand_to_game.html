@@ -9,6 +9,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
   <style>
+    @keyframes n2g-pop { 0% { transform: scale(.85); color: #6ee7b7; } 55% { transform: scale(1.08); color: #6ee7b7; } 100% { transform: scale(1); } }
+    .n2g-pop { animation: n2g-pop .5s ease-out; transform-origin: left center; }
+    @media (prefers-reduced-motion: reduce) { .n2g-pop { animation: none; } }
     * { -webkit-tap-highlight-color: transparent; }
     body {
       font-family: 'Inter', sans-serif;
@@ -229,6 +232,7 @@
     <button id="btn-architect" class="hidden shrink-0 px-2 py-0.5 rounded border text-[10px] font-mono transition" title="Architect mode: choose your own opcodes and instruction names">
       Architect: OFF
     </button>
+    <button id="btn-sound" class="shrink-0 px-2 py-0.5 rounded border border-slate-700 text-[10px] font-mono text-slate-400 hover:text-sky-300 hover:border-sky-700 transition" title="Sound on or off">Sound: ON</button>
     <button id="btn-reset-progress" class="shrink-0 px-2 py-0.5 rounded border border-slate-700 text-[10px] font-mono text-slate-400 hover:text-rose-300 hover:border-rose-700 transition" title="Erase all saved progress on this device">
       Reset progress
     </button>
@@ -3611,8 +3615,80 @@
     }
   }
 
+  // ---- Feedback: a soft chime and a short confetti burst when a level is solved ----
+  let audioCtx = null;
+  function sfx(kind) {
+    if (state.soundOn === false || SELFTEST) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const t0 = audioCtx.currentTime + 0.02;
+      // win: a rising C major arpeggio. fail: two soft low notes going down.
+      const notes = kind === 'win'
+        ? [[523.25, 0], [659.25, 0.09], [783.99, 0.18], [1046.5, 0.27]]
+        : [[311.13, 0], [261.63, 0.14]];
+      const vol = kind === 'win' ? 0.13 : 0.07;
+      notes.forEach(([f, dt], i) => {
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = kind === 'win' ? 'triangle' : 'sine';
+        o.frequency.value = f;
+        const start = t0 + dt, len = (kind === 'win' && i === notes.length - 1) ? 0.6 : 0.22;
+        g.gain.setValueAtTime(0, start);
+        g.gain.linearRampToValueAtTime(vol, start + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, start + len);
+        o.connect(g).connect(audioCtx.destination);
+        o.start(start); o.stop(start + len + 0.05);
+      });
+    } catch (e) { /* no audio: stay quiet */ }
+  }
+
+  function refreshSoundButton() {
+    document.getElementById('btn-sound').textContent = `Sound: ${state.soundOn === false ? 'OFF' : 'ON'}`;
+  }
+
+  function confetti() {
+    if (SELFTEST || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const cv = document.createElement('canvas');
+    cv.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:60';
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+    document.body.appendChild(cv);
+    const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+    const colors = ['#34d399', '#38bdf8', '#fbbf24', '#a78bfa', '#f472b6'];
+    // Two bursts from the lower corners, aimed up and inward.
+    const parts = [];
+    for (let i = 0; i < 90; i++) {
+      const left = i % 2 === 0;
+      const ang = (left ? -60 : -120) * Math.PI / 180 + (Math.random() - 0.5) * 0.7;
+      const sp = 9 + Math.random() * 8;
+      parts.push({ x: left ? 0 : innerWidth, y: innerHeight * 0.85, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
+        w: 5 + Math.random() * 5, h: 3 + Math.random() * 3, r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4,
+        c: colors[i % colors.length] });
+    }
+    const start = performance.now(), life = 1800;
+    (function frame(now) {
+      const t = now - start;
+      ctx.clearRect(0, 0, innerWidth, innerHeight);
+      ctx.globalAlpha = Math.max(0, 1 - Math.max(0, t - life * 0.6) / (life * 0.4));
+      for (const p of parts) {
+        p.vy += 0.32; p.vx *= 0.985; p.vy *= 0.985; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore();
+      }
+      if (t < life) requestAnimationFrame(frame); else cv.remove();
+    })(start);
+  }
+
+  function celebrate() {
+    sfx('win');
+    confetti();
+    const title = document.getElementById('modal-title');
+    title.classList.remove('n2g-pop'); void title.offsetWidth; title.classList.add('n2g-pop');
+  }
+
   function markSolved(level) {
     state.solved[level.id] = true;
+    setTimeout(celebrate, 0);   // after the result window opens
     refreshLevelSelect();
     persist();
   }
@@ -3660,7 +3736,7 @@
             <div class="text-[11px] leading-relaxed">So far the game chose your opcodes. In Architect mode you pick them yourself in the CPU Mk I level, then name your instructions in the Multiply level. Any design works, as long as the CPU does what the tests ask. Switch it on with the <strong>Architect</strong> button at the top.</div>
           </div>`;
       }
-      if (res.allPass) markSolved(level);
+      if (res.allPass) markSolved(level); else sfx('fail');
       const cpuNote = activeCpu().own ? 'your CPU Mk I' : 'the reference CPU Mk I (beat the CPU Mk I level to use your own)';
       showModal(res.allPass ? 'Campaign Complete! Multiply Verified' : 'Some Tests Failed', `
         <div class="text-[11px] text-slate-400">Running on ${cpuNote}. Click a test case to load its inputs:</div>
@@ -3697,6 +3773,7 @@
           <div class="space-y-1.5">${rows}</div>
         `, true);
       } else {
+        sfx('fail');
         showModal(res.allPass ? 'Tests Passed (Fix Floating Inputs)' : 'CPU Tests Failed', `
           ${floatingBanner}
           <div class="text-[11px] text-slate-400">Click a test to load its program into ROM16 and its inputs onto the board, then Tick through it:</div>
@@ -3730,6 +3807,7 @@
         <div class="space-y-1.5">${rows}</div>
       `, state.currentLevelIdx < LEVELS.length - 1);
     } else {
+      sfx('fail');
       showModal(res.allPass ? 'Tests Passed (Fix Floating Inputs)' : 'Verification Failed', `
         ${floatingBanner}
         <div class="text-[11px] text-slate-400">Click any test case row to load its inputs onto the board:</div>
@@ -3766,6 +3844,7 @@
 
   function showModal(title, bodyHtml, showNext) {
     document.getElementById('modal-title').textContent = title;
+    document.getElementById('modal-title').classList.remove('n2g-pop');
     document.getElementById('modal-body').innerHTML = bodyHtml;
     document.getElementById('btn-modal-next').classList.toggle('hidden', !showNext);
     document.getElementById('result-modal').classList.remove('hidden');
@@ -3858,6 +3937,7 @@
       cpuEncoding: state.cpuEncoding,
       isaTable: state.isaTable,
       dffNands: state.dffNands || null,
+      soundOn: state.soundOn !== false,
       architectUnlocked: state.architectUnlocked,
       architectMode: state.architectMode,
       asmSource: state.asmSource,
@@ -3890,6 +3970,7 @@
       if (d.cpuEncoding && typeof d.cpuEncoding === 'object') state.cpuEncoding = { ...state.cpuEncoding, ...d.cpuEncoding };
       if (Array.isArray(d.isaTable)) state.isaTable = d.isaTable;
       if (Number.isInteger(d.dffNands)) state.dffNands = d.dffNands;
+      if (d.soundOn === false) state.soundOn = false;
       state.architectUnlocked = !!d.architectUnlocked || !!(d.solved && d.solved[8]); // older saves
       state.architectMode = state.architectUnlocked && !!d.architectMode;
       if (typeof d.asmSource === 'string') state.asmSource = d.asmSource;
@@ -4318,6 +4399,14 @@
       showToast('Program loaded into ROM16!', 'success');
     });
 
+    // Sound on/off (saved).
+    document.getElementById('btn-sound').addEventListener('click', () => {
+      state.soundOn = state.soundOn === false;
+      refreshSoundButton();
+      persist();
+      if (state.soundOn) sfx('win');
+    });
+
     // Level brief: the fuller explanation behind the one-line goal.
     document.getElementById('btn-level-brief').addEventListener('click', showBrief);
 
@@ -4475,6 +4564,7 @@
     upgradeChipTables();
     refreshLevelSelect();
     refreshArchitectButton();
+    refreshSoundButton();
     let startIdx = state.currentLevelIdx;
     const lp = parseInt(params.get('level'), 10);
     if (lp >= 1 && lp <= LEVELS.length) startIdx = lp - 1;
