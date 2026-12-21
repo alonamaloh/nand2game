@@ -1,102 +1,161 @@
-# From NAND to Game — Full Game Design Plan
+# From NAND to Game — Game Plan
 
-## 1. Vision & Core Philosophy
+*Version 2 (2026-12-21). Replaces the first plan; that one is in git history.*
 
-**From NAND to Game** is a browser-based engineering puzzle game inspired by *From NAND to Tetris*, *Turing Complete*, and *Manufactoria*. Players build a complete, working computer from a single primitive `NAND` gate—and then build the software stack required to write and play **Tetris** on their own machine.
+## 1. Vision
 
-Unlike traditional computer architecture courses that strictly separate hardware (Part I) from software (Part II), this game is built on three core pillars:
+**From NAND to Game** is a browser puzzle game. You build a working 16-bit computer from a single `NAND` gate, then write **Snake** in assembly and play it on the machine you built.
 
-1. **Pain-Driven Interleaved Progression:** Players experience the friction of an underpowered machine *first* (e.g., manually toggling control lines, copy-pasting assembly without subroutines, or struggling to draw pixels without indexed addressing), and *then* unlock the hardware chapter that solves that exact pain.
-2. **Unified Black-Box Composition:** Solving a hardware level freezes your circuit into a reusable chip in your toolbox. Solving a software level freezes your routine, VM rule, or compiler pass into a reusable callable module. Everything you build runs natively on top of your previous solutions.
-3. **Custom ISA Sandbox Freedom:** The game never dictates your opcodes. Instead, it grades against **observable I/O contracts** (memory addresses, registers, screen buffer, and keyboard interrupts). Players invent their own instruction sets—and can even drop back into hardware late in the game to wire custom "cheat" instructions to speed up software bottlenecks.
+Inspired by *From NAND to Tetris*, *Turing Complete* and the Zachtronics games (*TIS-100*, *Shenzhen I/O*).
 
----
+**The one rule above all others: fun over completeness.** Every level is a puzzle, not a project:
 
-## 2. Core Gameplay & Simulation Mechanics
+- It fits on one screen.
+- It takes about 5–20 minutes.
+- It has a clear goal and an automatic test.
+- When something gets repetitive, the game hands you a tool that removes the repetition (see §7).
 
-### The 4-Step Level Loop
-1. **The Friction (Prompt):** A concrete puzzle with fixed external ports/contracts and an automated test suite.
-2. **The Build:** Wire components on a blueprint canvas (hardware) or write code/rules in a live-visualized editor (software).
-3. **Verification & Debugging:** Run the test suite. Clicking any failed test case loads that exact state directly into the workspace for instant inspection.
-4. **Black-Boxing:** Passing locks your exact implementation as a reusable component and records its metrics.
+## 2. Pillars
 
-### Simulation Fidelity & Pedagogy
-- **3-Value Digital Logic (`0`, `1`, `X`):** Unconnected inputs evaluate as floating (`X`), not `0`. Verification warns players about floating inputs, teaching real-world hardware discipline alongside `GND` and `VCC` primitives.
-- **Strict Two-Phase Clocked Execution:** All sequential elements (`DFF`, registers, counters) settle inputs in Phase 1, sample next state simultaneously in Phase 2, and commit in Phase 3.
-- **Versioned CPUs & Modular Motherboards:** To prevent wiring fatigue when upgrading architectures, each CPU milestone (`CPU Mk I`, `Mk II`, `Mk III`) is versioned and pre-populated from the previous design, with modular slots (Decoder, ALU, Address Unit) so upgrades don't require tearing down the whole board.
-- **Touch & Desktop Parity:** Unified pointer controls, non-overlapping pin hitboxes, bidirectional wiring (output-to-input or input-to-output), pan/pinch-zoom, and inline interactive ROM/RAM editors.
+1. **Pain first, then the fix.** Players feel a limit (a program that doesn't fit, a decoder that's painful to extend, code copied over and over), and the next chapter removes exactly that pain.
+2. **Black boxes all the way up.** Passing a hardware level freezes your circuit into a reusable chip. Passing a software level freezes your routine into a reusable function. The final machine and the final game are made of your own parts.
+3. **Guided first, Architect later.** By default the game makes the big design choices (opcodes, instruction names, later the microcode format), so newcomers aren't lost. Beating the right level unlocks **Architect mode**, where those choices are yours. Tests always check *behaviour*, never bit patterns, so both modes are graded the same way.
+4. **Puzzles, not projects.** No level asks you to write a compiler or an operating system. The deeper software stack is optional post-game content (§5, Post-game).
 
----
+## 3. Decisions so far
 
-## 3. Full Campaign Structure
+| Topic | Decision |
+|---|---|
+| Word size | **16-bit machine.** Players solve each idea **at 4 bits**; when the wider version needs no new idea, the game widens it to 16 bits (§4, §7). |
+| Addresses | **16-bit, one register holds a full address** (64K words). No register pairs needed. |
+| Finale | **Snake**, written in assembly from small function levels. Tetris is dropped as the goal. |
+| Free instruction set | Guided by default; Architect mode unlocks after the first program level. |
+| CPU progression | Mk I hand-wired, **Mk II microcoded**, Mk III adds I/O. See §4. |
+| Software depth | Main campaign stops at assembly (+ functions, + macros). VM/compiler only as optional post-game. |
+| Platform | Browser, touch and desktop. Single HTML file for now. |
 
-### Act I: Combinational Foundations (Hardware)
-*Goal: Master logic composition, multi-bit buses, and arithmetic.*
-- **Chapter 1 — Elementary Gates:** Build `NOT`, `AND`, `OR`, `XOR`, `MUX`, and `DMUX` from `NAND`.
-- **Chapter 2 — Binary Arithmetic:** Build `HALF_ADD`, `FULL_ADD`, an **8-Bit Adder with Carry**, and basic bitwise/comparison logic.
-- **Chapter 3 — Data Routing:** Multi-way multiplexers, decoders, and bus splitters/joiners (introduced just-in-time as needed).
+## 4. The machines
 
-### Act II: State & The Manual Datapath (Hardware)
-*Goal: Introduce time, memory, and the motivation for stored programs.*
-- **Chapter 4 — Sequential Logic:** Build a `DFF` from `NAND` latches, then a 1-bit and **8-Bit Loadable Register**.
-- **Chapter 5 — Buses & RAM:** Wire tri-state/muxed buses and build addressable RAM blocks.
-- **Chapter 6 — The Manual Datapath:** Wire a register, ALU, and muxes *without* a stored program. Players must manually toggle control switches across multiple clock ticks to compute a result—creating immediate motivation for automation.
+### Small first, then widen
 
-### Act III: Interleaved CPU & Assembly Evolution (Hardware $\leftrightarrow$ Software)
-*Goal: Co-design your Custom ISA and write increasingly complex programs.*
-- **Chapter 7 — CPU Mk I (Minimal Stored-Program):** Add a Program Counter (`PC`), `ROM`, and your own Instruction Decoder.
-- **Chapter 8 — First Programs:** Define custom mnemonics in the Assembler Table and write basic loops (e.g., multiplication, division, Fibonacci). *Pain: repeating code blocks without functions.*
-- **Chapter 9 — CPU Mk II (Subroutines & Stack):** Upgrade the CPU with a Stack Pointer, `CALL`/`RET` mechanics (or your own equivalent), and richer ALU flags.
-- **Chapter 10 — Structured Assembly:** Write recursive and multi-function programs (e.g., sorting an array, GCD). *Pain: 8-bit addressing limits and tedious direct-address graphics.*
-- **Chapter 11 — CPU Mk III (16-Bit Addressing & I/O):** Pair two 8-bit registers for a 16-bit address space (6502/Z80 style), add indirect/indexed addressing modes, and wire up memory-mapped **Screen** and **Keyboard** peripherals.
-- **Chapter 12 — Bare-Metal I/O:** Write an interactive drawing/input program directly on the memory-mapped display.
+Every datapath idea is solved **at 4 bits**: an adder, an ALU, a register, a counter. 4-bit circuits fit on one screen, and their tests can cover every possible input (a 4-bit adder has 512 cases).
 
-### Act IV: The Visual Software Stack (Software + Optional Hardware Detours)
-*Goal: Climb the abstraction ladder using composable software black-boxes.*
-- **Chapter 13 — The Assembler & Macros:** Upgrade from raw opcode tables to labels, variables, and reusable assembly macros.
-- **Chapter 14 — Virtual Machine (Stack Machine):** Implement stack arithmetic, memory segments, branching, and function calls. *Visualizer: live animated memory stack pushing and popping values.*
-- **Chapter 15 — High-Level Compiler:** Build a tokenizer, recursive-descent parser, and code generator targeting your VM. *Visualizer: live token stream snapping into an Abstract Syntax Tree (AST).*
-- **Chapter 16 — Minimal Operating System:** Implement core libraries (`Math`, `Memory`, `Screen`, `Keyboard`, `Sys`) in your high-level language.
-- **Optional Detours ("Arcade Cabinet Logic"):** At any point in Act IV, players can drop back into `CPU Mk III` to wire custom hardware instructions (e.g., hardware multiplier, barrel shifter, or sprite blitter) to crush software performance bottlenecks.
+When going from 4 to 16 bits needs **no new idea**, the game's **Widen** tool builds the 16-bit version from the player's own 4-bit design. The result is correct by construction: same pattern, repeated.
 
-### Act V: The Finale — Tetris
-- **Chapter 17 — Build & Play Tetris:** Write Tetris in your high-level language, compile it with your compiler, translate it with your VM, and play it live in the browser on your own custom CPU—complete with a final **Engineering Scorecard**.
+When going wider *does* need a new idea, that's a level. Example: a widened adder is slow, because the carry ripples through 16 stages. Building a faster one (carry-lookahead) is an optional speed level.
 
----
+A 16-bit word also holds a full address, so the CPU needs no register pairs: any register can point anywhere in memory.
 
-## 4. Metrics, Scoring & Achievements
+### Mk I — hand-wired (Act III)
 
-### The Engineering Scorecard
-Every level—and the final Tetris run—is evaluated on a Pareto frontier of real architectural tradeoffs:
-- **Silicon Area:** Recursive total of primitive `NAND` gates across the entire machine.
-- **Critical Path Delay ($d$):** Longest combinational `NAND` chain between clocked elements.
-- **Cycle Count ($C$):** Clock ticks required to complete the benchmark.
-- **Wall-Clock Time ($C \times d$):** True execution speed, naturally exposing the RISC vs. CISC tradeoff.
-- **Memory Footprint:** ROM/RAM bytes consumed by the compiled program.
-- **Architectural Elegance:** Proxies such as decoder simplicity (orthogonal bitfields) and component reuse depth.
+- 16-bit registers and ALU (widened from the player's 4-bit designs). Program in a separate, **small ROM (256 words)**.
+- Each instruction takes one clock tick. The decoder is wired by hand.
+- First programs: multiply, divide, Fibonacci.
+- **The pain it creates:** programs are capped at 256 words, every new instruction means rewiring the decoder, and there are no subroutines.
 
-### Achievements
-- **The RISC Purist:** Beat the entire game—including Tetris—using 8 or fewer distinct instructions.
-- **The One-Instruction Wonder:** Build an OISC (e.g., `SUBLEQ`) and compile Tetris onto it.
-- **Forth-Brained:** Skip general-purpose registers and build a pure stack machine.
-- **Arcade Cabinet Logic:** Beat a software speed benchmark by wiring a dedicated custom hardware instruction (e.g., hardware multiply or collision check) into your ALU.
-- **Silicon Minimalist:** Run Tetris on a computer built from fewer than a target threshold of total `NAND` gates.
-- **No Wasted Bits:** Design an ISA where every possible opcode bit-pattern is a valid, useful instruction.
+### Mk II — microcoded (Act IV)
 
----
+- A small, fixed **datapath** (registers, ALU, buses) plus a **control ROM**. Each instruction is a short *microprogram*: a list of "which parts act on this tick" words.
+- New instructions are written, not wired. In Architect mode players design their own instruction set in microcode.
+- **Full 64K-word memory**, shared by program and data. Any register can hold an address.
+- **Stack, `CALL` / `RET`, `PUSH` / `POP`**: multi-step instructions are exactly what microcode is good at.
+- Scorecard makes the trade-off visible: fancy instructions cost more ticks each.
 
-## 5. Technical Architecture & Roadmap
+### Mk III — the game machine (Act V)
 
-### Tech Stack
-- **Frontend:** Web-first single-page app (HTML5 Canvas / WebGL for smooth pan/zoom of large circuits, paired with a split-pane code editor and live visualizers for Stack, AST, and Screen).
-- **Simulation Core:**
-  - *Early Chapters:* Fast JavaScript topological-sort combinational/sequential engine (live wire glowing and step-by-step inspection).
-  - *Late Chapters & Tetris:* Compiled **WebAssembly (WASM)** netlist evaluator so a gate-level or register-level custom CPU can run at playable framerates (millions of ticks per second) in the browser.
-- **Persistence & Sharing:** Local save slots + exportable JSON/URL blueprints so players can share their custom ISAs, scorecards, and playable Tetris machines.
+- Mk II plus **memory-mapped I/O**:
+  - a screen (16×16 cells to start, one word per cell; maybe a pixel mode later)
+  - a keyboard word
+  - a frame counter, the game's clock
+- This is the machine Snake runs on. The sketch in `sketches/snake/` was written for an 8-bit version of it (4 registers, add / subtract / compare / AND, Z and C flags, stack). Porting it to 16 bits is small: the "wraps at 256 by itself" tricks become an `AND x, 255`.
 
-### Development Milestones
-1. **Phase 1 — Vertical Slice Prototype *(Complete)*:** 4-bit circuit editor, black-box unlocking, two-phase DFFs, 3-value floating logic, touch support, ROM editor, and 8-level campaign culminating in a custom-ISA Multiply program.
-2. **Phase 2 — 8-Bit Core & Motherboard UX:** Scale to 8-bit buses, add sub-circuit inspection, modular CPU slots, undo/redo, and wire routing polish.
-3. **Phase 3 — Interleaved CPU Mk I–III & Peripherals:** Implement RAM, 16-bit addressing, memory-mapped Screen/Keyboard, and the Act III campaign.
-4. **Phase 4 — Visual Software Stack:** Build the Macro Assembler, VM with live stack visualizer, Compiler with live AST visualizer, and OS test suites.
-5. **Phase 5 — WASM Acceleration, Tetris Finale & Polish:** Add the high-speed WASM simulator backend, full Engineering Scorecard, Achievements, and blueprint sharing.
+## 5. Campaign outline
+
+Level names are working titles. Counts are rough.
+
+### Act I — Logic (≈10 levels)
+NOT, AND, OR, XOR, MUX, DMUX → half adder, full adder → **4-bit adder** (then Widen unlocks the 16-bit one) → subtract and compare (flags Z and C) → **4-bit ALU**, widened to 16. Optional: carry-lookahead adder for speed.
+
+### Act II — Memory and time (≈8 levels)
+Latch → DFF → 1-bit register → **4-bit register** (widened to 16) → counter → small RAM (8 words) → **manual datapath**: wire registers and the ALU, then work the control switches by hand, tick by tick, to compute something. *Pain: "I'm the control unit, and it's boring."*
+
+### Act III — CPU Mk I (≈6 levels)
+Decoder, program counter, putting Mk I together, then first programs (multiply, divide, Fibonacci). *Pain: 256-word programs, rewiring for every new instruction, copy-pasted code.*
+
+### Act IV — CPU Mk II, microcode (≈7 levels)
+Micro-sequencer, control ROM, first microcoded instructions → loading and storing anywhere in memory → stack, `CALL` / `RET` → programs with functions (sort, GCD). Architect mode deepens here: design your own instruction set.
+
+### Act V — Mk III and Snake (≈6 levels)
+Memory-mapped I/O, then Snake built from function levels, each with its own test:
+
+1. `draw_board`: loops, writing to screen memory
+2. `read_keys`: keyboard input, the "no reversing" rule
+3. `place_food`: random numbers, retry until a cell is free
+4. `move`: the wrap-around body list, growing and shrinking
+5. **Final:** the main loop that calls your functions, then **play your game**
+
+### Post-game (optional)
+- **Architect challenges**: beat benchmarks with your own instruction set or microcode.
+- **Macros, then a stack machine**: each stack command (`push`, `add`, `call`, ...) is a small puzzle on *your* CPU. A compiler supplied by the game then runs a higher-level language on your machine, enough for a bigger game such as a falling-block puzzle.
+- Achievements (§6).
+
+## 6. Scoring and achievements
+
+**Engineering Scorecard** for every level:
+- silicon area (NAND count)
+- critical path (longest gate chain)
+- cycle count, and wall-clock time = cycles × critical path
+- program size
+
+Later: score **histograms** comparing you with other players, for replay value.
+
+Achievement ideas (carried over):
+- *RISC Purist*: finish with ≤ 8 instructions.
+- *One-Instruction Wonder*: run Snake on a one-instruction machine.
+- *Silicon Minimalist*: run Snake under a NAND budget.
+- *No Wasted Bits*: every opcode pattern is a useful instruction.
+
+## 7. Anti-tedium tools
+
+These are what keep the game fun. Each one appears right after the player has done the repetitive thing once by hand:
+
+- **Widen:** after building a 4-bit chip, get its 16-bit version without wiring 4× as much. Only for chips where going wider needs no new idea:
+  - bit-by-bit chips (AND, MUX: one copy per bit)
+  - chains (adder: each stage's carry feeds the next)
+  - reductions ("is it all zero?": combine all the bits)
+
+  Anything else stays a level.
+- **Big parts for free:** after building a small RAM, larger RAM and ROM come as ready-made parts.
+- **Clickable tests:** any failed test loads that exact state onto the board (already in the slice).
+- **Macros** in assembly, as soon as copy-paste starts to hurt.
+- **Fast models:** once a chip passes its tests, the simulator can run it as one fast block instead of all its gates (see §9). Widened chips inherit the check from their 4-bit version.
+
+## 8. Technology
+
+- Single-page browser app; split into files when it grows.
+- Simulator: two-phase clock with 0 / 1 / X logic (already built).
+- **Speed check from the Snake sketch:** one Snake step needs about 50 instructions (max ~100). Even at 10 clock ticks per instruction and 10 moves per second, that is ~10,000 ticks per second. That should be fine in JavaScript if passed chips run as fast models; WASM only if measurements say so.
+- Saving: local auto-save (done). Export / share later.
+
+## 9. Open questions
+
+Each with a suggested answer, to be decided:
+
+1. **Build the DFF from NAND?** The current simulator rejects feedback loops (it calls them a "combinational loop"), so a latch made from NANDs can't run today. *Suggestion:* yes, one special level with a simulator mode that settles loops step by step. After that, use DFF as a part.
+2. **Fast models for passed chips.** Simulating every NAND of a full CPU may be too slow for Snake. *Suggestion:* once a 4-bit chip passes, check it against every possible input (cheap at 4 bits), then run it, and its widened 16-bit version, as a formula.
+3. **Registers in Mk II/III.** *Suggestion:* 4 general 16-bit registers (A, B, C, D); any of them can be used as an address.
+4. **Separate program ROM or one shared memory?** *Suggestion:* separate in Mk I (simpler), shared from Mk II (bigger programs, data tables next to code).
+5. **Instruction format.** *Suggestion:* fixed 16-bit instruction words (opcode, register fields, small constant), plus an optional second word for a full 16-bit constant or address. Fixed width keeps fetching simple; microcode handles the multi-step instructions.
+6. **Exactly which chips can Widen handle?** *Suggestion:* the three shapes in §7 (bit-by-bit, chains, reductions). The game checks that the 4-bit design really has that shape before offering Widen.
+7. **Microcode format in guided mode.** *Suggestion:* one bit per control line ("horizontal"). Easy to read, wasteful, which leaves room for Architect players to optimise.
+8. **Level count and length.** About 35–40 levels in the main campaign. Is that the right size?
+9. **Screen.** 16×16 cells (one word per cell) is enough for Snake. Add a pixel mode only if a post-game game needs it.
+
+## 10. Milestones
+
+1. **Phase 1 — Vertical slice (done):** 4-bit editor, 0/1/X logic, touch, ROM editor, real CPU tests, guided + Architect modes, saving. Snake sketch and playable page.
+2. **Phase 2 — Acts I–II:** gate levels, 4-bit adder / ALU / register / counter, small RAM; the Widen tool and other anti-tedium tools; decide open questions 1, 2 and 6.
+3. **Phase 3 — Act III:** CPU Mk I and first programs.
+4. **Phase 4 — Act IV:** microcoded Mk II, 16-bit addressing, stack and functions.
+5. **Phase 5 — Act V:** Mk III, I/O, Snake function levels, the final level.
+6. **Phase 6 — Post-game and polish:** Architect challenges, macros / stack machine, achievements, sharing.
