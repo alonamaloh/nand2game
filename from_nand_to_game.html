@@ -276,6 +276,10 @@
           <button id="btn-watch" class="px-2 sm:px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-mono transition" title="Slow motion: watch signals move through the gates one step at a time">
             Watch
           </button>
+          <label id="watch-speed" class="hidden items-center gap-1 ml-1 text-xs font-mono text-slate-400" title="Gate steps per second while watching">
+            <span>steps/s:</span>
+            <input id="watch-hz" type="range" min="2" max="40" value="10" class="w-14 sm:w-20 accent-sky-500" />
+          </label>
           <div id="speed-control" class="hidden items-center gap-1 ml-1 text-xs font-mono text-slate-400">
             <span>Hz:</span>
             <input id="sim-speed" type="range" min="1" max="20" value="6" class="w-14 sm:w-20 accent-sky-500" />
@@ -1200,6 +1204,8 @@
     activeRomNodeId: null,
     slowMo: false,
     slowMoTimer: null,
+    watchHz: 10,
+    queuedInputs: {},
     // Progress (saved to localStorage)
     solved: {},                               // levelId -> true
     cpuEncoding: { INIT: '', STEP: '', JNZ: '', HALT: '' }, // Level 7 draft opcodes
@@ -1848,6 +1854,7 @@
 
     state.currentLevelIdx = idx;
     const level = getCurrentLevel();
+    state.queuedInputs = {};
     clearSelectedPin();
     clearSelection();
     state.tickCount = 0;
@@ -2013,21 +2020,40 @@
     showStatus();
   }
 
+  // Minimum time between input changes in Watch mode, like a real chip's hold time.
+  const MIN_HOLD_STEPS = 20;
+  function inputsAccepted() {
+    return !state.sim || !state.sim.pending() || state.sim.status.sinceChange >= MIN_HOLD_STEPS;
+  }
+  function applyQueuedInputs() {
+    if (Object.keys(state.queuedInputs).length === 0) return false;
+    Object.assign(state.manualInputs, state.queuedInputs);
+    state.queuedInputs = {};
+    renderBoard();
+    return true;
+  }
+  function startWatchTimer() {
+    clearInterval(state.slowMoTimer);
+    state.slowMoTimer = setInterval(() => {
+      if (!state.sim) return;
+      state.sim.run(1);
+      if (inputsAccepted()) applyQueuedInputs();
+      evaluateAndRedraw();
+    }, Math.round(1000 / state.watchHz));
+  }
+
   function setSlowMo(on, quiet = false) {
     state.slowMo = on;
     clearInterval(state.slowMoTimer);
     state.slowMoTimer = null;
+    document.getElementById('watch-speed').classList.toggle('hidden', !on);
+    document.getElementById('watch-speed').classList.toggle('flex', on);
+    if (!on && applyQueuedInputs() && quiet) evaluateAndRedraw();
     const btn = document.getElementById('btn-watch');
     btn.textContent = on ? 'Watching' : 'Watch';
     btn.className = `px-2 sm:px-2.5 py-1.5 rounded-md border text-xs font-mono transition ${
       on ? 'bg-sky-700 border-sky-500 text-white' : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'}`;
-    if (on) {
-      state.slowMoTimer = setInterval(() => {
-        if (!state.sim) return;
-        state.sim.run(1);
-        evaluateAndRedraw();
-      }, 300);
-    }
+    if (on) startWatchTimer();
     if (!quiet) evaluateAndRedraw();
   }
 
@@ -2310,6 +2336,16 @@
         const name = btn.dataset.toggleInput;
         const bits = parseInt(btn.dataset.bits, 10);
         const max = (1 << bits) - 1;
+        if (state.slowMo && !inputsAccepted()) {
+          // Signals are still moving: remember the click, apply it once the circuit settles.
+          const base = name in state.queuedInputs ? state.queuedInputs[name] : (state.manualInputs[name] ?? 0);
+          state.queuedInputs[name] = (base + 1) & max;
+          btn.textContent = state.queuedInputs[name];
+          btn.className = 'px-3 py-1.5 rounded font-mono text-xs font-bold border border-dashed border-sky-400 text-sky-300 bg-sky-500/10 transition';
+          btn.title = 'Waiting for the circuit to settle';
+          evaluateAndRedraw();
+          return;
+        }
         state.manualInputs[name] = ((state.manualInputs[name] ?? 0) + 1) & max;
         btn.textContent = state.manualInputs[name];
         const active = state.manualInputs[name] > 0;
@@ -2410,7 +2446,7 @@
     const st = state.sim.status;
     const settleEl = document.getElementById('settle-readout');
     if (state.slowMo) {
-      settleEl.textContent = `WATCH · step ${st.sinceChange}${state.sim.pending() ? '' : ' · settled'}`;
+      settleEl.textContent = `WATCH · step ${st.sinceChange}${state.sim.pending() ? '' : ' · settled'}${Object.keys(state.queuedInputs).length ? ' · input waiting' : ''}`;
       settleEl.className = 'text-[11px] whitespace-nowrap text-sky-300';
     } else if (st.settled) {
       settleEl.textContent = `settled in ${st.sinceChange} step${st.sinceChange === 1 ? '' : 's'}`;
@@ -3110,6 +3146,34 @@
     check('One latch open while CLK=1 fails the DFF level', () => !runHardwareTests(DFFL, oneLatch(false)).allPass || 'passed');
     check('One latch open while CLK=0 fails the DFF level', () => !runHardwareTests(DFFL, oneLatch(true)).allPass || 'passed');
 
+    check('Some clock pulses shorter than the flip-flop delay upset it (why Watch holds inputs)', () => {
+      const upsets = [];
+      for (const d of [0, 1]) for (const startClk of [0, 1]) for (let w = 1; w <= 10; w++) {
+        const sim = compileNetlist(DFFL.refSolution());
+        sim.evaluate({ D: d, CLK: startClk });
+        sim.evaluate({ D: 1 - d, CLK: startClk });          // D settles to a new value first
+        sim.setInputs({ D: 1 - d, CLK: 1 - startClk });
+        sim.run(w);                                          // a pulse w steps long
+        sim.setInputs({ D: 1 - d, CLK: startClk });
+        sim.run(400);
+        if (!sim.status.settled) upsets.push(`D=${1 - d} CLK ${startClk}→${1 - startClk}→${startClk} for ${w} steps`);
+      }
+      console.log('Pulses that never settle:', upsets);
+      return upsets.length > 0 || 'no short pulse caused an endless wobble';
+    });
+    check('Watch hold rule: inputs wait while signals move, then are accepted', () => {
+      const saved = { sim: state.sim, slow: state.slowMo };
+      state.sim = compileNetlist(DFFL.refSolution());
+      state.sim.evaluate({ D: 1, CLK: 0 });
+      state.sim.setInputs({ D: 1, CLK: 1 });
+      state.sim.run(1);
+      const heldWhileMoving = !inputsAccepted();
+      state.sim.run();
+      const acceptedWhenSettled = inputsAccepted();
+      state.sim = saved.sim; state.slowMo = saved.slow;
+      return (heldWhileMoving && acceptedWhenSettled) || `held=${heldWhileMoving} accepted=${acceptedWhenSettled}`;
+    });
+
     const L7 = levelById(7);
     check('L7 reference CPU + reference opcodes passes', () => {
       const r = runCpuTests(L7, L7.refSolution(), REF_ENCODING);
@@ -3465,6 +3529,10 @@
 
     // Watch: slow motion, one gate step at a time
     document.getElementById('btn-watch').addEventListener('click', () => setSlowMo(!state.slowMo));
+    document.getElementById('watch-hz').addEventListener('input', (e) => {
+      state.watchHz = Number(e.target.value) || 10;
+      if (state.slowMo) startWatchTimer();
+    });
 
     // Reset progress
     document.getElementById('btn-reset-progress').addEventListener('click', () => {
