@@ -1085,100 +1085,88 @@
   }
 
   // =========================================================================
-  // 5. STRICT TWO-PHASE 3-VALUE (0 / 1 / X) SIMULATOR ENGINE
+  // 5. GATE-DELAY SIMULATOR (0 / 1 / X = null). FEEDBACK LOOPS ALLOWED.
+  //    Every part takes one time step. Each step, every part whose inputs
+  //    changed recomputes its outputs from the values of one step before.
+  //    A circuit has "settled" when nothing changes any more; an odd ring
+  //    of inverters never settles (it is a clock). Clocked parts (DFF, PC4)
+  //    only change on a clock tick. All wires start unknown at power-on.
   // =========================================================================
+  const MAX_SETTLE_STEPS = 2000;
+
   function compileNetlist(netlist, customRom = null) {
-    const flatNodes = new Map();
-    const flatWires = [];
-    const topPinMap = new Map();
-    const topNodeMap = new Map();
+    const nodes = new Map();       // flatId -> node
+    const wires = [];              // { fromId, fromPin, toId, toPin }
+    const topOutSrc = new Map();   // `${boardNodeId}:${pin}` -> { id, pin } (before alias resolution)
+    const topNodeMap = new Map();  // boardNodeId -> flatId (primitives only)
     const floatingInputs = [];
     let uid = 0;
 
+    // Flatten black-box chips into primitives. Chip ports become "alias"
+    // nodes that are removed afterwards, so they cost no time.
     function expand(nl, prefix, isTop) {
-      const localOutMap = new Map();
-      const localInTargets = new Map();
-
-      const addInTarget = (key, target) => {
-        if (!localInTargets.has(key)) localInTargets.set(key, []);
-        localInTargets.get(key).push(target);
-      };
+      const localOut = new Map();
+      const localIn = new Map();
+      const addIn = (key, t) => { if (!localIn.has(key)) localIn.set(key, []); localIn.get(key).push(t); };
+      const subIn = new Map();
+      const subOut = new Map();
 
       for (const node of nl.nodes) {
         if (node.type === 'INPUT') {
-          const flatId = `${prefix}IN_${node.pinName}`;
-          flatNodes.set(flatId, {
-            id: flatId,
-            primType: 'PORT_IN',
-            pinName: node.pinName,
-            bits: node.bits,
-            isTopInput: isTop,
-            inputs: {},
-            outputs: { OUT: 0 }
-          });
-          localOutMap.set(`${node.id}:OUT`, { flatId, pinName: 'OUT' });
-          if (isTop) topPinMap.set(`${node.id}:OUT:OUT`, { flatId, pinName: 'OUT' });
+          const id = `${prefix}IN_${node.pinName}`;
+          if (isTop) {
+            nodes.set(id, { id, kind: 'input', pinName: node.pinName, bits: node.bits, inPins: [], out: { OUT: 0 } });
+            topOutSrc.set(`${node.id}:OUT`, { id, pin: 'OUT' });
+          } else {
+            nodes.set(id, { id, kind: 'alias', inPins: ['IN'], out: {} });
+            subIn.set(node.pinName, { id, pin: 'IN' });
+          }
+          localOut.set(`${node.id}:OUT`, { id, pin: 'OUT' });
         } else if (node.type === 'OUTPUT') {
-          const flatId = `${prefix}OUT_${node.pinName}`;
-          flatNodes.set(flatId, {
-            id: flatId,
-            primType: 'PORT_OUT',
-            pinName: node.pinName,
-            bits: node.bits,
-            isTopOutput: isTop,
-            inputs: { IN: null },
-            outputs: { OUT: null }
-          });
-          addInTarget(`${node.id}:IN`, { flatId, pinName: 'IN' });
-          if (isTop) topPinMap.set(`${node.id}:IN:IN`, { flatId, pinName: 'IN' });
+          const id = `${prefix}OUT_${node.pinName}`;
+          if (isTop) {
+            nodes.set(id, { id, kind: 'output', pinName: node.pinName, bits: node.bits, inPins: ['IN'], out: { OUT: null } });
+          } else {
+            nodes.set(id, { id, kind: 'alias', inPins: ['IN'], out: {} });
+            subOut.set(node.pinName, { id, pin: 'OUT' });
+          }
+          addIn(`${node.id}:IN`, { id, pin: 'IN' });
         } else if (PRIMITIVES[node.type]) {
           const prim = PRIMITIVES[node.type];
-          const flatId = `${prefix}${node.id}`;
+          const id = `${prefix}${node.id}`;
           const cfg = node.config ? { ...node.config } : {};
           if (node.type === 'ROM16' && customRom) cfg.rom = customRom;
-          const fNode = {
-            id: flatId,
-            primType: node.type,
-            config: cfg,
-            state: prim.initState ? prim.initState() : null,
-            inputs: {},
-            outputs: {}
-          };
-          prim.inputs.forEach(p => {
-            fNode.inputs[p.name] = null;
-            addInTarget(`${node.id}:${p.name}`, { flatId, pinName: p.name });
-            if (isTop) topPinMap.set(`${node.id}:IN:${p.name}`, { flatId, pinName: p.name });
+          const out = {};
+          prim.outputs.forEach(p => { out[p.name] = null; });
+          nodes.set(id, {
+            id, kind: prim.sequential ? 'seq' : 'gate', prim, primType: node.type, config: cfg,
+            state: prim.initState ? prim.initState() : null, inPins: prim.inputs.map(p => p.name), out
           });
+          prim.inputs.forEach(p => addIn(`${node.id}:${p.name}`, { id, pin: p.name }));
           prim.outputs.forEach(p => {
-            fNode.outputs[p.name] = null;
-            localOutMap.set(`${node.id}:${p.name}`, { flatId, pinName: p.name });
-            if (isTop) topPinMap.set(`${node.id}:OUT:${p.name}`, { flatId, pinName: p.name });
+            localOut.set(`${node.id}:${p.name}`, { id, pin: p.name });
+            if (isTop) topOutSrc.set(`${node.id}:${p.name}`, { id, pin: p.name });
           });
-          flatNodes.set(flatId, fNode);
-          if (isTop) topNodeMap.set(node.id, flatId);
+          if (isTop) topNodeMap.set(node.id, id);
         } else {
           const def = getChipDef(node.type);
           if (!def) continue;
-          const subPrefix = `${prefix}${node.id}_${uid++}__`;
-          const subPorts = expand(def, subPrefix, false);
+          const sub = expand(def, `${prefix}${node.id}_${uid++}__`, false);
           def.inputs.forEach(p => {
-            const target = subPorts.inputs.get(p.name);
-            if (target) {
-              addInTarget(`${node.id}:${p.name}`, target);
-              if (isTop) topPinMap.set(`${node.id}:IN:${p.name}`, target);
-            }
+            const t = sub.inputs.get(p.name);
+            if (t) addIn(`${node.id}:${p.name}`, t);
           });
           def.outputs.forEach(p => {
-            const source = subPorts.outputs.get(p.name);
-            if (source) {
-              localOutMap.set(`${node.id}:${p.name}`, source);
-              if (isTop) topPinMap.set(`${node.id}:OUT:${p.name}`, source);
+            const s = sub.outputs.get(p.name);
+            if (s) {
+              localOut.set(`${node.id}:${p.name}`, s);
+              if (isTop) topOutSrc.set(`${node.id}:${p.name}`, s);
             }
           });
         }
       }
 
-      // Track driven top-level input pins for floating warnings
+      // Unconnected input pins on the top-level board (warned about at Verify)
       if (isTop) {
         const driven = new Set(nl.wires.map(w => `${w.to}:${w.toPin}`));
         for (const node of nl.nodes) {
@@ -1186,217 +1174,210 @@
             if (!driven.has(`${node.id}:IN`)) floatingInputs.push(`OUT:${node.pinName}.IN`);
           } else if (node.type !== 'INPUT') {
             const def = getChipDef(node.type);
-            if (def) {
-              def.inputs.forEach(p => {
-                if (!driven.has(`${node.id}:${p.name}`)) {
-                  floatingInputs.push(`${def.name}.${p.name}`);
-                }
-              });
-            }
+            if (def) def.inputs.forEach(p => {
+              if (!driven.has(`${node.id}:${p.name}`)) floatingInputs.push(`${def.name}.${p.name}`);
+            });
           }
         }
       }
 
       for (const w of nl.wires) {
-        const src = localOutMap.get(`${w.from}:${w.fromPin}`);
-        const targets = localInTargets.get(`${w.to}:${w.toPin}`);
-        if (src && targets) {
-          for (const tgt of targets) {
-            flatWires.push({ fromId: src.flatId, fromPin: src.pinName, toId: tgt.flatId, toPin: tgt.pinName });
-          }
-        }
-      }
-
-      const subIn = new Map();
-      const subOut = new Map();
-      if (!isTop) {
-        for (const node of nl.nodes) {
-          if (node.type === 'INPUT') {
-            const flatId = `${prefix}IN_${node.pinName}`;
-            const fNode = flatNodes.get(flatId);
-            fNode.primType = 'BUF';
-            fNode.inputs = { IN: null };
-            subIn.set(node.pinName, { flatId, pinName: 'IN' });
-          } else if (node.type === 'OUTPUT') {
-            const flatId = `${prefix}OUT_${node.pinName}`;
-            subOut.set(node.pinName, { flatId, pinName: 'OUT' });
-          }
-        }
+        const src = localOut.get(`${w.from}:${w.fromPin}`);
+        const tgts = localIn.get(`${w.to}:${w.toPin}`);
+        if (src && tgts) for (const t of tgts) wires.push({ fromId: src.id, fromPin: src.pin, toId: t.id, toPin: t.pin });
       }
       return { inputs: subIn, outputs: subOut };
     }
 
     expand(netlist, '', true);
 
-    const incoming = new Map();
-    const outgoing = new Map();
-    const inDegree = new Map();
-    for (const id of flatNodes.keys()) {
-      incoming.set(id, []);
-      outgoing.set(id, []);
-      inDegree.set(id, 0);
-    }
-
-    for (const w of flatWires) {
-      incoming.get(w.toId).push(w);
-      const dstNode = flatNodes.get(w.toId);
-      const dstPrim = PRIMITIVES[dstNode.primType];
-      if (!(dstPrim && dstPrim.sequential)) {
-        outgoing.get(w.fromId).push(w.toId);
-        inDegree.set(w.toId, inDegree.get(w.toId) + 1);
+    // Resolve chip ports away: each real input pin points straight at the
+    // real part that drives it (or null if nothing does: X).
+    const driverOf = new Map();
+    for (const w of wires) driverOf.set(`${w.toId}:${w.toPin}`, { id: w.fromId, pin: w.fromPin });
+    const resolve = (src) => {
+      let s = src;
+      let guard = 0;
+      while (s && nodes.get(s.id).kind === 'alias') {
+        s = driverOf.get(`${s.id}:IN`);
+        if (++guard > nodes.size) return null;   // ports wired in a circle: nothing drives them
+      }
+      return s || null;
+    };
+    const real = [...nodes.values()].filter(n => n.kind !== 'alias');
+    for (const n of real) { n.src = {}; n.fanout = new Set(); }
+    for (const n of real) {
+      for (const p of n.inPins) {
+        const s = resolve(driverOf.get(`${n.id}:${p}`));
+        n.src[p] = s;
+        if (s) nodes.get(s.id).fanout.add(n);
       }
     }
-
-    const queue = [];
-    for (const [id, deg] of inDegree.entries()) {
-      if (deg === 0) queue.push(id);
+    const topOut = new Map();
+    for (const [k, s] of topOutSrc) topOut.set(k, resolve(s));
+    const topIn = new Map();
+    for (const w of netlist.wires) {
+      const s = topOutSrc.get(`${w.from}:${w.fromPin}`);
+      topIn.set(`${w.to}:${w.toPin}`, s ? resolve(s) : null);
     }
-    const topoOrder = [];
-    while (queue.length > 0) {
-      const id = queue.shift();
-      topoOrder.push(id);
-      for (const nextId of outgoing.get(id)) {
-        const nd = inDegree.get(nextId) - 1;
-        inDegree.set(nextId, nd);
-        if (nd === 0) queue.push(nextId);
-      }
-    }
-    const hasCycle = topoOrder.length < flatNodes.size;
 
+    // ---- Metrics: silicon area and the longest gate chain (loops skipped) ----
     let totalNands = 0;
-    const nodeDelay = new Map();
-    for (const [id, node] of flatNodes.entries()) {
-      const prim = PRIMITIVES[node.primType];
-      if (prim) totalNands += prim.nandCount;
-      nodeDelay.set(id, 0);
+    for (const n of real) if (n.prim) totalNands += n.prim.nandCount;
+    const indeg = new Map(real.map(n => [n, 0]));
+    const succ = new Map(real.map(n => [n, []]));
+    for (const n of real) {
+      if (n.kind === 'seq') continue;
+      for (const p of n.inPins) {
+        const s = n.src[p];
+        if (!s) continue;
+        const sn = nodes.get(s.id);
+        succ.get(sn).push(n);
+        indeg.set(n, indeg.get(n) + 1);
+      }
     }
+    const delay = new Map();
+    const queue = real.filter(n => indeg.get(n) === 0);
     let maxCriticalPath = 0;
-    for (const id of topoOrder) {
-      const node = flatNodes.get(id);
-      const prim = PRIMITIVES[node.primType];
-      if (prim && prim.sequential) {
-        nodeDelay.set(id, prim.delay);
-      } else {
+    while (queue.length) {
+      const n = queue.shift();
+      let d;
+      if (n.kind === 'seq') d = n.prim.delay;
+      else {
         let maxIn = 0;
-        for (const w of incoming.get(id)) {
-          maxIn = Math.max(maxIn, nodeDelay.get(w.fromId) || 0);
-        }
-        const d = maxIn + (prim ? prim.delay : 0);
-        nodeDelay.set(id, d);
-        if (d > maxCriticalPath) maxCriticalPath = d;
+        for (const p of n.inPins) { const s = n.src[p]; if (s && delay.has(nodes.get(s.id))) maxIn = Math.max(maxIn, delay.get(nodes.get(s.id))); }
+        d = maxIn + (n.prim ? n.prim.delay : 0);
+        maxCriticalPath = Math.max(maxCriticalPath, d);
+      }
+      delay.set(n, d);
+      for (const m of succ.get(n)) {
+        indeg.set(m, indeg.get(m) - 1);
+        if (indeg.get(m) === 0) queue.push(m);
       }
     }
-    for (const [id, node] of flatNodes.entries()) {
-      const prim = PRIMITIVES[node.primType];
-      if (prim && prim.sequential) {
-        for (const w of incoming.get(id)) {
-          const d = nodeDelay.get(w.fromId) || 0;
-          if (d > maxCriticalPath) maxCriticalPath = d;
-        }
+    for (const n of real) {
+      if (n.kind !== 'seq') continue;
+      for (const p of n.inPins) {
+        const s = n.src[p];
+        if (s && delay.has(nodes.get(s.id))) maxCriticalPath = Math.max(maxCriticalPath, delay.get(nodes.get(s.id)));
       }
     }
 
-    let lastInputValues = {};
+    // ---- Simulation ----
+    const seqNodes = real.filter(n => n.kind === 'seq');
+    const liveRoms = real.filter(n => n.primType === 'ROM16' && !n.config.rom); // their contents can be edited live
+    const val = (s) => {
+      if (!s) return null;
+      const v = nodes.get(s.id).out[s.pin];
+      return v === undefined ? null : v;
+    };
+    const inputsOf = (n) => { const o = {}; for (const p of n.inPins) o[p] = val(n.src[p]); return o; };
+    const sameOut = (a, b) => { for (const k in b) if (a[k] !== b[k]) return false; return true; };
+    const compute = (n) => {
+      if (n.kind === 'output') return { OUT: val(n.src.IN) };
+      if (n.kind === 'seq') return n.prim.eval({}, n.state, n.config);  // outputs show the stored state
+      return n.prim.eval(inputsOf(n), n.state, n.config);
+    };
 
-    function evaluate(inputValues = lastInputValues) {
-      lastInputValues = { ...inputValues };
+    let dirty = new Set(real.filter(n => n.kind !== 'input'));  // power-on: everything computes once
+    let lastInputs = {};
+    const status = { steps: 0, settled: true, sinceChange: 0 };
 
-      for (const node of flatNodes.values()) {
-        if (node.isTopInput) {
-          const val = inputValues[node.pinName] ?? 0;
-          const mask = (1 << node.bits) - 1;
-          node.outputs.OUT = val & mask;
-        } else if (PRIMITIVES[node.primType]?.sequential) {
-          const prim = PRIMITIVES[node.primType];
-          node.outputs = prim.eval(node.inputs, node.state, node.config);
+    // Apply input values. Parts that read a changed input will react on the next step.
+    function setInputs(inputValues = lastInputs) {
+      lastInputs = { ...inputValues };
+      let changed = false;
+      for (const n of real) {
+        if (n.kind !== 'input') continue;
+        const v = (inputValues[n.pinName] ?? 0) & ((1 << n.bits) - 1);
+        if (n.out.OUT !== v) {
+          n.out.OUT = v;
+          for (const f of n.fanout) dirty.add(f);
+          changed = true;
         }
       }
-
-      for (const id of topoOrder) {
-        const node = flatNodes.get(id);
-        if (node.isTopInput) continue;
-        const prim = PRIMITIVES[node.primType];
-        if (prim && prim.sequential) continue;
-
-        for (const k in node.inputs) node.inputs[k] = null;
-        for (const w of incoming.get(id)) {
-          const srcNode = flatNodes.get(w.fromId);
-          node.inputs[w.toPin] = srcNode.outputs[w.fromPin] ?? null;
-        }
-
-        if (node.primType === 'BUF' || node.primType === 'PORT_OUT') {
-          node.outputs.OUT = node.inputs.IN ?? null;
-        } else if (prim) {
-          node.outputs = prim.eval(node.inputs, node.state, node.config);
-        }
-      }
-
-      for (const [id, node] of flatNodes.entries()) {
-        const prim = PRIMITIVES[node.primType];
-        if (prim && prim.sequential) {
-          for (const k in node.inputs) node.inputs[k] = null;
-          for (const w of incoming.get(id)) {
-            const srcNode = flatNodes.get(w.fromId);
-            node.inputs[w.toPin] = srcNode.outputs[w.fromPin] ?? null;
-          }
-        }
-      }
-
-      const out = {};
-      for (const node of flatNodes.values()) {
-        if (node.isTopOutput) {
-          out[node.pinName] = node.outputs.OUT ?? null;
-        }
-      }
-      return out;
+      for (const r of liveRoms) dirty.add(r);
+      if (changed) status.sinceChange = 0;
     }
 
-    function tick(inputValues = lastInputValues) {
+    // Advance time step by step until nothing changes (or maxSteps).
+    function run(maxSteps = MAX_SETTLE_STEPS) {
+      let steps = 0;
+      while (dirty.size > 0 && steps < maxSteps) {
+        const updates = [];
+        for (const n of dirty) {
+          const nv = compute(n);
+          if (!sameOut(n.out, nv)) updates.push([n, nv]);
+        }
+        dirty = new Set();
+        for (const [n, nv] of updates) {
+          n.out = nv;
+          for (const f of n.fanout) dirty.add(f);
+        }
+        if (updates.length) steps++;
+      }
+      status.steps = steps;
+      status.sinceChange += steps;
+      status.settled = dirty.size === 0;
+      return { steps, settled: status.settled };
+    }
+
+    function outputs() {
+      const o = {};
+      for (const n of real) if (n.kind === 'output') o[n.pinName] = n.out.OUT ?? null;
+      return o;
+    }
+
+    function evaluate(inputValues = lastInputs) {
+      setInputs(inputValues);
+      run();
+      return outputs();
+    }
+
+    // Clock tick: settle, let every clocked part sample its inputs at once, settle again.
+    function tick(inputValues = lastInputs) {
       evaluate(inputValues);
-      const nextStates = [];
-      for (const node of flatNodes.values()) {
-        const prim = PRIMITIVES[node.primType];
-        if (prim && prim.sequential) {
-          nextStates.push({ node, next: prim.tick(node.inputs, node.state) });
-        }
-      }
-      for (const item of nextStates) {
-        item.node.state = item.next;
-      }
-      return evaluate(inputValues);
+      const next = seqNodes.map(n => [n, n.prim.tick(inputsOf(n), n.state)]);
+      for (const [n, st] of next) { n.state = st; dirty.add(n); }
+      run();
+      return outputs();
     }
 
+    // Power cycle: clocked parts back to their start value, every wire unknown.
     function reset() {
-      for (const node of flatNodes.values()) {
-        const prim = PRIMITIVES[node.primType];
-        if (prim && prim.sequential && prim.initState) {
-          node.state = prim.initState();
+      for (const n of real) {
+        if (n.kind === 'seq' && n.prim.initState) n.state = n.prim.initState();
+        if (n.kind !== 'input') {
+          for (const k in n.out) n.out[k] = null;
+          dirty.add(n);
         }
       }
+      status.sinceChange = 0;
     }
 
     function getTopPinValue(nodeId, dir, pinName) {
-      const ref = topPinMap.get(`${nodeId}:${dir}:${pinName}`);
-      if (!ref) return null;
-      const fNode = flatNodes.get(ref.flatId);
-      if (!fNode) return null;
-      return dir === 'OUT' ? (fNode.outputs[ref.pinName] ?? null) : (fNode.inputs[ref.pinName] ?? null);
+      const s = dir === 'OUT' ? topOut.get(`${nodeId}:${pinName}`) : topIn.get(`${nodeId}:${pinName}`);
+      return val(s || null);
     }
 
     function getTopNodeState(nodeId) {
       const flatId = topNodeMap.get(nodeId);
-      if (!flatId) return null;
-      const fNode = flatNodes.get(flatId);
-      return fNode ? fNode.state : null;
+      const n = flatId ? nodes.get(flatId) : null;
+      return n ? n.state : null;
     }
 
     return {
       evaluate,
       tick,
       reset,
+      setInputs,
+      run,
+      outputs,
+      status,
+      pending: () => dirty.size > 0,
       getTopPinValue,
       getTopNodeState,
-      hasCycle,
+      hasCycle: false,   // loops are allowed now; "never settles" replaces this
       floatingInputs,
       metrics: { nandCount: totalNands, criticalPath: maxCriticalPath }
     };
