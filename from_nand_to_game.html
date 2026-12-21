@@ -189,7 +189,7 @@
       <div class="flex items-center gap-1.5" title="Longest combinational NAND chain between clocked elements">
         <span class="text-slate-400">CRIT PATH:</span>
         <span id="metric-delay" class="text-amber-400 font-bold">0</span>
-        <span class="text-slate-500">d</span>
+        <span id="metric-delay-unit" class="text-slate-500">d</span>
       </div>
     </div>
 
@@ -270,8 +270,11 @@
           <button id="btn-clock-run" class="hidden px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold transition">
             Run
           </button>
-          <button id="btn-clock-reset" class="px-2 sm:px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-mono transition" title="Reset all DFFs and PC registers to 0">
+          <button id="btn-clock-reset" class="px-2 sm:px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-mono transition" title="Power cycle: clocked parts back to 0, every other wire unknown (X)">
             Reset
+          </button>
+          <button id="btn-watch" class="px-2 sm:px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-mono transition" title="Slow motion: watch signals move through the gates one step at a time">
+            Watch
           </button>
           <div id="speed-control" class="hidden items-center gap-1 ml-1 text-xs font-mono text-slate-400">
             <span>Hz:</span>
@@ -280,6 +283,7 @@
         </div>
 
         <div class="flex items-center gap-2 shrink-0 text-xs font-mono text-slate-300">
+          <span id="settle-readout" class="text-[11px] text-slate-400 whitespace-nowrap"></span>
           <div id="tick-readout" class="flex items-center gap-2">
             <span>TICK: <strong id="readout-tick" class="text-sky-400">0</strong></span>
             <div class="w-px h-4 bg-slate-700 hidden sm:block"></div>
@@ -653,7 +657,7 @@
       id: 1,
       mode: 'hardware',
       chipName: 'NOT',
-      title: 'Level 1: NOT Gate',
+      title: 'NOT Gate',
       desc: 'Build a NOT gate using only NAND. Passing unlocks NOT as a reusable black-box chip.',
       inputs: [{ name: 'A', bits: 1 }],
       outputs: [{ name: 'OUT', bits: 1 }],
@@ -679,7 +683,7 @@
       id: 2,
       mode: 'hardware',
       chipName: 'AND',
-      title: 'Level 2: AND Gate',
+      title: 'AND Gate',
       desc: 'Build an AND gate using NAND and your unlocked NOT chip.',
       inputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }],
       outputs: [{ name: 'OUT', bits: 1 }],
@@ -710,7 +714,7 @@
       id: 3,
       mode: 'hardware',
       chipName: 'XOR',
-      title: 'Level 3: XOR Gate',
+      title: 'XOR Gate',
       desc: 'Build an Exclusive-OR (XOR) gate. Outputs 1 when A and B differ.',
       inputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }],
       outputs: [{ name: 'OUT', bits: 1 }],
@@ -748,7 +752,7 @@
       id: 4,
       mode: 'hardware',
       chipName: 'FULL_ADD',
-      title: 'Level 4: Full Adder',
+      title: 'Full Adder',
       desc: 'Add three 1-bit inputs (A, B, CIN) to produce SUM and Carry-Out (COUT).',
       inputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }, { name: 'CIN', bits: 1 }],
       outputs: [{ name: 'SUM', bits: 1 }, { name: 'COUT', bits: 1 }],
@@ -800,7 +804,7 @@
       id: 5,
       mode: 'hardware',
       chipName: 'ADD4',
-      title: 'Level 5: 4-Bit Adder',
+      title: '4-Bit Adder',
       desc: 'Chain 4 FULL_ADD chips with SPLIT4 and JOIN4 to add two 4-bit numbers + CIN.',
       inputs: [{ name: 'A', bits: 4 }, { name: 'B', bits: 4 }, { name: 'CIN', bits: 1 }],
       outputs: [{ name: 'SUM', bits: 4 }, { name: 'COUT', bits: 1 }],
@@ -852,10 +856,87 @@
       })
     },
     {
+      id: 9,
+      mode: 'hardware',
+      chipName: 'RING',
+      unlocks: false,
+      powerCycle: true,
+      title: 'Ring Oscillator',
+      desc: 'Build a clock: gates in a ring that never settles. EN=0 must hold it still; EN=1 must make OUT keep flipping. Press Watch to see it run.',
+      inputs: [{ name: 'EN', bits: 1 }],
+      outputs: [{ name: 'OUT', bits: 1 }],
+      primitives: ['NAND', 'GND', 'VCC'],
+      tests: [
+        { inputs: { EN: 0 }, defined: ['OUT'] },
+        { inputs: { EN: 1 }, oscillates: 'OUT' },
+        { inputs: { EN: 0 }, defined: ['OUT'] }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_EN', type: 'INPUT', pinName: 'EN', bits: 1, x: 60, y: 160 },
+          { id: 'start', type: 'NAND', x: 240, y: 150 },
+          { id: 'i1', type: 'NOT', x: 420, y: 60 },
+          { id: 'i2', type: 'NOT', x: 600, y: 60 },
+          { id: 'i3', type: 'NOT', x: 600, y: 260 },
+          { id: 'i4', type: 'NOT', x: 420, y: 260 },
+          { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 1, x: 800, y: 160 }
+        ],
+        wires: [
+          { from: 'in_EN', fromPin: 'OUT', to: 'start', toPin: 'A' },
+          { from: 'i4', fromPin: 'OUT', to: 'start', toPin: 'B' },
+          { from: 'start', fromPin: 'OUT', to: 'i1', toPin: 'A' },
+          { from: 'i1', fromPin: 'OUT', to: 'i2', toPin: 'A' },
+          { from: 'i2', fromPin: 'OUT', to: 'i3', toPin: 'A' },
+          { from: 'i3', fromPin: 'OUT', to: 'i4', toPin: 'A' },
+          { from: 'i4', fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 10,
+      mode: 'hardware',
+      chipName: 'SR_LATCH',
+      sequential: true,   // tests run in order and the circuit must remember
+      powerCycle: true,
+      title: 'SR Latch',
+      desc: 'Build memory from gates: SET=1 makes Q=1, RESET=1 makes Q=0, and with both at 0, Q must remember. Gates that feed back into each other can hold a value.',
+      inputs: [{ name: 'SET', bits: 1 }, { name: 'RESET', bits: 1 }],
+      outputs: [{ name: 'Q', bits: 1 }],
+      primitives: ['NAND', 'GND', 'VCC'],
+      tests: [
+        { inputs: { SET: 1, RESET: 0 }, expected: { Q: 1 } },
+        { inputs: { SET: 0, RESET: 0 }, expected: { Q: 1 } },
+        { inputs: { SET: 0, RESET: 1 }, expected: { Q: 0 } },
+        { inputs: { SET: 0, RESET: 0 }, expected: { Q: 0 } },
+        { inputs: { SET: 1, RESET: 0 }, expected: { Q: 1 } },
+        { inputs: { SET: 0, RESET: 0 }, expected: { Q: 1 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_SET', type: 'INPUT', pinName: 'SET', bits: 1, x: 60, y: 110 },
+          { id: 'in_RESET', type: 'INPUT', pinName: 'RESET', bits: 1, x: 60, y: 290 },
+          { id: 'ns', type: 'NOT', x: 240, y: 100 },
+          { id: 'nr', type: 'NOT', x: 240, y: 280 },
+          { id: 'g1', type: 'NAND', x: 440, y: 100 },
+          { id: 'g2', type: 'NAND', x: 440, y: 270 },
+          { id: 'out_Q', type: 'OUTPUT', pinName: 'Q', bits: 1, x: 660, y: 115 }
+        ],
+        wires: [
+          { from: 'in_SET', fromPin: 'OUT', to: 'ns', toPin: 'A' },
+          { from: 'in_RESET', fromPin: 'OUT', to: 'nr', toPin: 'A' },
+          { from: 'ns', fromPin: 'OUT', to: 'g1', toPin: 'A' },
+          { from: 'g2', fromPin: 'OUT', to: 'g1', toPin: 'B' },
+          { from: 'nr', fromPin: 'OUT', to: 'g2', toPin: 'A' },
+          { from: 'g1', fromPin: 'OUT', to: 'g2', toPin: 'B' },
+          { from: 'g1', fromPin: 'OUT', to: 'out_Q', toPin: 'IN' }
+        ]
+      })
+    },
+    {
       id: 6,
       mode: 'hardware',
       chipName: 'REG4',
-      title: 'Level 6: 4-Bit Loadable Register',
+      title: '4-Bit Loadable Register',
       desc: 'Use 4 DFFs and 4 MUXes: when LOAD=1, store D on clock tick; when LOAD=0, hold previous value.',
       inputs: [{ name: 'D', bits: 4 }, { name: 'LOAD', bits: 1 }],
       outputs: [{ name: 'OUT', bits: 4 }],
@@ -912,7 +993,7 @@
       id: 7,
       mode: 'hardware',
       chipName: 'CPU_MK1',
-      title: 'Level 7: CPU Mk I',
+      title: 'CPU Mk I',
       desc: 'Wire a 4-bit CPU (OUT = ACC) from PC4, ROM16, REG4 and ADD4. It must understand the opcodes in the left panel; Verify runs test programs built from them.',
       descArchitect: 'Wire a 4-bit CPU (OUT = ACC) from PC4, ROM16, REG4 and ADD4. Choose your own opcodes in the left panel; Verify runs test programs built from them.',
       inputs: [{ name: 'IN_A', bits: 4 }, { name: 'IN_B', bits: 4 }],
@@ -994,7 +1075,7 @@
       id: 8,
       mode: 'software',
       chipName: 'MULTIPLY',
-      title: 'Level 8: First Program — Multiply',
+      title: 'First Program — Multiply',
       desc: 'Write a Multiply program (OUT = IN_A * IN_B) and run it on your own CPU Mk I.',
       descArchitect: 'Name your instructions, write a Multiply program (OUT = IN_A * IN_B), and run it on your own CPU Mk I.',
       inputs: [{ name: 'IN_A', bits: 4 }, { name: 'IN_B', bits: 4 }],
@@ -1032,6 +1113,8 @@
     runTimer: null,
     nodeIdCounter: 1,
     activeRomNodeId: null,
+    slowMo: false,
+    slowMoTimer: null,
     // Progress (saved to localStorage)
     solved: {},                               // levelId -> true
     cpuEncoding: { INIT: '', STEP: '', JNZ: '', HALT: '' }, // Level 7 draft opcodes
@@ -1056,10 +1139,14 @@
   // The CPU Level 8 runs on: the player's verified CPU, or the reference one.
   function activeCpu() {
     if (state.cpu) return { board: clone(state.cpu.board), encoding: { ...state.cpu.encoding }, own: true };
-    return { board: LEVELS[6].refSolution(), encoding: { ...REF_ENCODING }, own: false };
+    return { board: levelById(CPU_LEVEL_ID).refSolution(), encoding: { ...REF_ENCODING }, own: false };
   }
 
   function getCurrentLevel() { return LEVELS[state.currentLevelIdx]; }
+  const levelById = (id) => LEVELS.find(l => l.id === id);
+  const levelIdx = (id) => LEVELS.findIndex(l => l.id === id);
+  const levelLabel = (idx) => `Level ${idx + 1}: ${LEVELS[idx].title}`;
+  const CPU_LEVEL_ID = 7;
 
   function getChipDef(type) {
     if (PRIMITIVES[type]) return PRIMITIVES[type];
@@ -1070,7 +1157,7 @@
   function ensureDependenciesUnlocked(upToLevelIdx) {
     for (let i = 0; i < upToLevelIdx; i++) {
       const lvl = LEVELS[i];
-      if (lvl.mode === 'hardware' && !lvl.isCpuDesignLevel && !state.unlockedChips[lvl.chipName]) {
+      if (lvl.mode === 'hardware' && !lvl.isCpuDesignLevel && lvl.unlocks !== false && !state.unlockedChips[lvl.chipName]) {
         const ref = lvl.refSolution();
         state.unlockedChips[lvl.chipName] = {
           name: lvl.chipName,
@@ -1262,6 +1349,7 @@
         if (s && delay.has(nodes.get(s.id))) maxCriticalPath = Math.max(maxCriticalPath, delay.get(nodes.get(s.id)));
       }
     }
+    const hasLoop = real.some(n => !delay.has(n));   // parts in (or after) a feedback loop have no fixed path
 
     // ---- Simulation ----
     const seqNodes = real.filter(n => n.kind === 'seq');
@@ -1379,7 +1467,7 @@
       getTopNodeState,
       hasCycle: false,   // loops are allowed now; "never settles" replaces this
       floatingInputs,
-      metrics: { nandCount: totalNands, criticalPath: maxCriticalPath }
+      metrics: { nandCount: totalNands, criticalPath: maxCriticalPath, hasLoop }
     };
   }
 
@@ -1692,7 +1780,9 @@
     // The clock only matters once the level has memory (DFFs and up).
     const usesClock = runsPrograms || (level.tests || []).some(t => t.tick);
     document.getElementById('btn-clock-step').classList.toggle('hidden', !usesClock);
-    document.getElementById('btn-clock-reset').classList.toggle('hidden', !usesClock);
+    document.getElementById('btn-clock-reset').classList.toggle('hidden', !usesClock && !level.powerCycle);
+    document.getElementById('btn-watch').classList.toggle('hidden', isSw);
+    if (isSw) setSlowMo(false, true);
     document.getElementById('tick-readout').classList.toggle('hidden', !usesClock);
     document.getElementById('toolbox-panel').classList.toggle('hidden', isSw);
     document.getElementById('btn-mobile-toolbox').classList.toggle('hidden', isSw);
@@ -1717,7 +1807,7 @@
     });
 
     if (isSw) {
-      ensureDependenciesUnlocked(6);
+      ensureDependenciesUnlocked(levelIdx(CPU_LEVEL_ID));
       // Only a CPU that passed Level 7 runs here; otherwise the reference CPU.
       state.board = activeCpu().board;
       renderIsaTable();
@@ -1838,6 +1928,24 @@
     showStatus();
   }
 
+  function setSlowMo(on, quiet = false) {
+    state.slowMo = on;
+    clearInterval(state.slowMoTimer);
+    state.slowMoTimer = null;
+    const btn = document.getElementById('btn-watch');
+    btn.textContent = on ? 'Watching' : 'Watch';
+    btn.className = `px-2 sm:px-2.5 py-1.5 rounded-md border text-xs font-mono transition ${
+      on ? 'bg-sky-700 border-sky-500 text-white' : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'}`;
+    if (on) {
+      state.slowMoTimer = setInterval(() => {
+        if (!state.sim) return;
+        state.sim.run(1);
+        evaluateAndRedraw();
+      }, 300);
+    }
+    if (!quiet) evaluateAndRedraw();
+  }
+
   function refreshArchitectButton() {
     const btn = document.getElementById('btn-architect');
     btn.classList.toggle('hidden', !state.architectUnlocked);
@@ -1850,7 +1958,7 @@
   function refreshLevelSelect() {
     const select = document.getElementById('level-select');
     LEVELS.forEach((lvl, idx) => {
-      if (select.options[idx]) select.options[idx].textContent = `${state.solved[lvl.id] ? '✓ ' : ''}${lvl.title}`;
+      if (select.options[idx]) select.options[idx].textContent = `${state.solved[lvl.id] ? '✓ ' : ''}${levelLabel(idx)}`;
     });
     select.value = String(state.currentLevelIdx);
   }
@@ -1879,10 +1987,8 @@
   function rebuildSim() {
     state.sim = compileNetlist(state.board);
     document.getElementById('metric-nands').textContent = state.sim.metrics.nandCount;
-    document.getElementById('metric-delay').textContent = state.sim.metrics.criticalPath;
-    if (state.sim.hasCycle) {
-      showToast('Warning: Combinational loop detected!', 'error');
-    }
+    document.getElementById('metric-delay').textContent = state.sim.metrics.hasLoop ? 'loop' : state.sim.metrics.criticalPath;
+    document.getElementById('metric-delay-unit').classList.toggle('hidden', state.sim.metrics.hasLoop);
   }
 
   function renderBoard() {
@@ -2212,8 +2318,22 @@
 
   function evaluateAndRedraw() {
     if (!state.sim) return;
-    const outputs = state.sim.evaluate(state.manualInputs);
+    if (state.slowMo) state.sim.setInputs(state.manualInputs);   // Watch mode: the timer moves time
+    else state.sim.evaluate(state.manualInputs);
+    const outputs = state.sim.outputs();
     document.getElementById('readout-tick').textContent = state.tickCount;
+    const st = state.sim.status;
+    const settleEl = document.getElementById('settle-readout');
+    if (state.slowMo) {
+      settleEl.textContent = `WATCH · step ${st.sinceChange}${state.sim.pending() ? '' : ' · settled'}`;
+      settleEl.className = 'text-[11px] whitespace-nowrap text-sky-300';
+    } else if (st.settled) {
+      settleEl.textContent = `settled in ${st.sinceChange} step${st.sinceChange === 1 ? '' : 's'}`;
+      settleEl.className = 'text-[11px] whitespace-nowrap text-slate-400';
+    } else {
+      settleEl.textContent = 'never settles';
+      settleEl.className = 'text-[11px] whitespace-nowrap text-amber-300';
+    }
 
     const layer = document.getElementById('node-layer');
 
@@ -2366,16 +2486,37 @@
   // ---- Pure test runners (no UI): also used by the ?selftest page ----
   function runHardwareTests(level, board) {
     const sim = compileNetlist(board);
-    if (sim.hasCycle) return { cycle: true, allPass: false, rows: [], sim };
     sim.reset();
     let allPass = true;
     const rows = level.tests.map((t, i) => {
-      const out = t.tick ? sim.tick(t.inputs) : sim.evaluate(t.inputs);
-      const pass = Object.entries(t.expected).every(([k, v]) => out[k] === v);
-      if (!pass) allPass = false;
       const inStr = Object.entries(t.inputs).map(([k, v]) => `${k}=${v}`).join(' ');
-      const expStr = Object.entries(t.expected).map(([k, v]) => `${k}=${v}`).join(' ');
-      const gotStr = Object.entries(t.expected).map(([k]) => `${k}=${fmtVal(out[k])}`).join(' ');
+      if (t.oscillates) {
+        // Watch the output for 400 time steps: it must keep flipping, never be X.
+        sim.setInputs(t.inputs);
+        let prev = sim.outputs()[t.oscillates];
+        let flips = 0;
+        let sawX = false;
+        for (let k = 0; k < 400; k++) {
+          sim.run(1);
+          const v = sim.outputs()[t.oscillates];
+          if (v === null) sawX = true;
+          if (v !== prev) flips++;
+          prev = v;
+        }
+        const pass = flips >= 6 && !sawX;
+        if (!pass) allPass = false;
+        return { pass, left: `#${i + 1} ${inStr}`, right: `Exp: ${t.oscillates} keeps flipping | Got: ${sawX ? 'X (unknown)' : `${flips} flips in 400 steps`}` };
+      }
+      const out = t.tick ? sim.tick(t.inputs) : sim.evaluate(t.inputs);
+      const settled = sim.status.settled;
+      const expected = t.expected || {};
+      const defined = t.defined || [];
+      const pass = settled
+        && Object.entries(expected).every(([k, v]) => out[k] === v)
+        && defined.every(k => out[k] === 0 || out[k] === 1);
+      if (!pass) allPass = false;
+      const expStr = [...Object.entries(expected).map(([k, v]) => `${k}=${v}`), ...defined.map(k => `${k}=0 or 1, still`)].join(' ');
+      const gotStr = [...Object.keys(expected), ...defined].map(k => `${k}=${fmtVal(out[k])}`).join(' ') + (settled ? '' : ' (never settles)');
       return { pass, left: `#${i + 1} ${t.tick ? '[TICK] ' : ''}${inStr}`, right: `Exp: ${expStr} | Got: ${gotStr}` };
     });
     return { allPass, rows, sim };
@@ -2488,13 +2629,13 @@
     }
 
     const t = level.tests[testIndex];
-    if (t.tick) {
-      // Sequential level: reset and replay ticks up to testIndex
+    if (t.tick || level.sequential) {
+      // Sequential level: power cycle and replay the tests up to this one
       resetClock();
       for (let i = 0; i <= testIndex; i++) {
         state.manualInputs = { ...level.tests[i].inputs };
-        state.sim.tick(state.manualInputs);
-        state.tickCount++;
+        if (level.tests[i].tick) { state.sim.tick(state.manualInputs); state.tickCount++; }
+        else state.sim.evaluate(state.manualInputs);
       }
       renderBoard();
       evaluateAndRedraw();
@@ -2553,11 +2694,11 @@
         unlockNote = `
           <div class="mt-3 p-3 rounded-lg bg-violet-950/50 border border-violet-500/70 text-violet-200 space-y-1">
             <div class="font-bold text-violet-300">&#128275; Architect mode unlocked</div>
-            <div class="text-[11px] leading-relaxed">So far the game chose your opcodes. In Architect mode you pick them yourself in Level 7, then name your instructions in Level 8. Any design works, as long as the CPU does what the tests ask. Switch it on with the <strong>Architect</strong> button at the top.</div>
+            <div class="text-[11px] leading-relaxed">So far the game chose your opcodes. In Architect mode you pick them yourself in the CPU Mk I level, then name your instructions in the Multiply level. Any design works, as long as the CPU does what the tests ask. Switch it on with the <strong>Architect</strong> button at the top.</div>
           </div>`;
       }
       if (res.allPass) markSolved(level);
-      const cpuNote = activeCpu().own ? 'your CPU Mk I' : 'the reference CPU Mk I (beat Level 7 to use your own)';
+      const cpuNote = activeCpu().own ? 'your CPU Mk I' : 'the reference CPU Mk I (beat the CPU Mk I level to use your own)';
       showModal(res.allPass ? 'Campaign Complete! Multiply Verified' : 'Some Tests Failed', `
         <div class="text-[11px] text-slate-400">Running on ${cpuNote}. Click a test case to load its inputs:</div>
         <div class="space-y-1.5">${testRowsHtml(res.rows)}</div>${scorecard}${unlockNote}`, false);
@@ -2589,7 +2730,7 @@
         const encStr = CPU_BEHAVIORS.map(b => `${b.key}=${usedEnc[b.key]}`).join(', ');
         showModal('CPU Mk I Works!', `
           <div class="text-emerald-300">Every behaviour test passed using ${isArchitect() ? '<strong>your</strong> ' : 'the '}opcodes (${esc(encStr)}): ${state.sim.metrics.nandCount} NANDs, critical path ${state.sim.metrics.criticalPath}.</div>
-          <div class="text-slate-300">Level 8 will run on this exact circuit.</div>
+          <div class="text-slate-300">The Multiply level will run on this exact circuit.</div>
           <div class="space-y-1.5">${rows}</div>
         `, true);
       } else {
@@ -2606,7 +2747,14 @@
     // ---- Levels 1-6: truth tables / clocked sequences ----
     const res = runHardwareTests(level, state.board);
     const rows = testRowsHtml(res.rows);
-    if (res.allPass && noFloating) {
+    if (res.allPass && noFloating && level.unlocks === false) {
+      state.savedBoards[level.id] = clone(state.board);
+      markSolved(level);
+      showModal(`Level ${state.currentLevelIdx + 1} Passed!`, `
+        <div class="text-emerald-300 mb-2">It works. (${res.sim.metrics.nandCount} NANDs.)</div>
+        <div class="space-y-1.5">${rows}</div>
+      `, state.currentLevelIdx < LEVELS.length - 1);
+    } else if (res.allPass && noFloating) {
       state.unlockedChips[level.chipName] = {
         name: level.chipName,
         inputs: level.inputs,
@@ -2617,8 +2765,8 @@
       state.savedBoards[level.id] = clone(state.board);
       renderToolbox();
       markSolved(level);
-      showModal(`Level ${level.id} Passed — ${level.chipName} Unlocked!`, `
-        <div class="text-emerald-300 mb-2"><strong>${level.chipName}</strong> has been frozen as a reusable black-box chip in your toolbox (${res.sim.metrics.nandCount} NANDs, Critical Path ${res.sim.metrics.criticalPath}).</div>
+      showModal(`Level ${state.currentLevelIdx + 1} Passed — ${level.chipName} Unlocked!`, `
+        <div class="text-emerald-300 mb-2"><strong>${level.chipName}</strong> has been frozen as a reusable black-box chip in your toolbox (${res.sim.metrics.nandCount} NANDs, ${res.sim.metrics.hasLoop ? 'with a feedback loop' : `Critical Path ${res.sim.metrics.criticalPath}`}).</div>
         <div class="text-[11px] text-slate-400">Click any test case to inspect it on the board:</div>
         <div class="space-y-1.5">${rows}</div>
       `, state.currentLevelIdx < LEVELS.length - 1);
@@ -2663,7 +2811,7 @@
       });
       const cpu = activeCpu();
       document.getElementById('isa-hint').textContent =
-        (cpu.own ? 'Running on your CPU Mk I. ' : 'Running on the reference CPU Mk I (beat Level 7 to use yours). ')
+        (cpu.own ? 'Running on your CPU Mk I. ' : 'Running on the reference CPU Mk I (beat the CPU Mk I level to use yours). ')
         + 'These are the instructions it understands. Write your program with them.'
         + (state.architectUnlocked ? '' : ' (Beat this level to unlock Architect mode: your own names and codes.)');
       return;
@@ -2694,7 +2842,7 @@
     const codes = CPU_BEHAVIORS.map(b => `${b.key}=${cpu.encoding[b.key]}`).join(', ');
     document.getElementById('isa-hint').textContent = (cpu.own
       ? 'Running on your CPU Mk I. '
-      : 'Running on the reference CPU Mk I (beat Level 7 to use yours). ')
+      : 'Running on the reference CPU Mk I (beat the CPU Mk I level to use yours). ')
       + `Its decoder understands ${codes}. Rename instructions freely; the bits must match.`;
   }
 
@@ -2724,7 +2872,7 @@
     }
     return {
       v: 1,
-      currentLevelIdx: state.currentLevelIdx,
+      currentLevelId: getCurrentLevel().id,
       unlockedChips: state.unlockedChips,
       savedBoards: state.savedBoards,
       solved: state.solved,
@@ -2766,9 +2914,10 @@
       state.architectMode = state.architectUnlocked && !!d.architectMode;
       if (typeof d.asmSource === 'string') state.asmSource = d.asmSource;
       if (Array.isArray(d.romData) && d.romData.length === 16) state.romData = d.romData;
-      if (Number.isInteger(d.currentLevelIdx) && d.currentLevelIdx >= 0 && d.currentLevelIdx < LEVELS.length) {
-        state.currentLevelIdx = d.currentLevelIdx;
-      }
+      // Older saves stored a position; back then, position + 1 was the level id.
+      const savedId = Number.isInteger(d.currentLevelId) ? d.currentLevelId
+        : (Number.isInteger(d.currentLevelIdx) ? d.currentLevelIdx + 1 : null);
+      if (savedId !== null && levelIdx(savedId) >= 0) state.currentLevelIdx = levelIdx(savedId);
       lastSaved = raw;
       return true;
     } catch (e) {
@@ -2790,16 +2939,15 @@
       }
     };
     const failed = (r) => r.error || JSON.stringify(r.rows.filter(x => !x.pass).map(x => `${x.left}: ${x.right}`));
-    ensureDependenciesUnlocked(7);
+    ensureDependenciesUnlocked(levelIdx(8));
 
     const N = PRIMITIVES.NAND.eval;
     check('NAND: a 0 input wins over X', () => N({ A: 0, B: null }).OUT === 1);
     check('NAND: 1 and X gives X', () => N({ A: 1, B: null }).OUT === null);
     check('MUX: unknown SEL, equal inputs', () => PRIMITIVES.MUX.eval({ A: 1, B: 1, SEL: null }).OUT === 1);
 
-    for (let i = 0; i < 6; i++) {
-      const lvl = LEVELS[i];
-      check(`L${lvl.id} reference passes, no floating inputs`, () => {
+    for (const lvl of LEVELS.filter(l => l.mode === 'hardware' && !l.isCpuDesignLevel)) {
+      check(`${lvl.title}: reference passes, no floating inputs`, () => {
         const r = runHardwareTests(lvl, lvl.refSolution());
         return (r.allPass && r.sim.floatingInputs.length === 0) || `${failed(r)} floating: ${r.sim.floatingInputs}`;
       });
@@ -2816,7 +2964,51 @@
       return sim.floatingInputs.length === 1 || sim.floatingInputs.join(', ');
     });
 
-    const L7 = LEVELS[6];
+    // ---- Feedback loops (gate-delay simulator) ----
+    const ringOf = (n, withStart) => {
+      const b = { nodes: [{ id: 'in_EN', type: 'INPUT', pinName: 'EN', bits: 1, x: 0, y: 0 }, { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 1, x: 0, y: 0 }], wires: [] };
+      for (let k = 0; k < n; k++) b.nodes.push({ id: `g${k}`, type: k === 0 && withStart ? 'NAND' : 'NOT', x: 0, y: 0 });
+      for (let k = 0; k < n; k++) b.wires.push({ from: `g${k}`, fromPin: 'OUT', to: `g${(k + 1) % n}`, toPin: 'A' });
+      if (withStart) {
+        b.wires = b.wires.filter(w => w.to !== 'g0');
+        b.wires.push({ from: 'in_EN', fromPin: 'OUT', to: 'g0', toPin: 'A' }, { from: `g${n - 1}`, fromPin: 'OUT', to: 'g0', toPin: 'B' });
+      }
+      b.wires.push({ from: `g${n - 1}`, fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' });
+      return b;
+    };
+    const RING = levelById(9);
+    check('Ring of 5 NOTs with no start stays X (needs a start input)', () => {
+      const sim = compileNetlist(ringOf(5, false));
+      const out = sim.evaluate({ EN: 0 });
+      return (out.OUT === null && sim.status.settled) || `OUT=${out.OUT}, settled=${sim.status.settled}`;
+    });
+    check('Ring with an even number of stages fails the ring level', () => !runHardwareTests(RING, ringOf(4, true)).allPass);
+    check('Ring with 3 stages passes the ring level', () => runHardwareTests(RING, ringOf(3, true)).allPass || 'failed');
+    check('Ring started from power-on stays X; held at EN=0 first, it runs', () => {
+      const cold = compileNetlist(RING.refSolution());
+      const coldOut = cold.evaluate({ EN: 1 });
+      const sim = compileNetlist(RING.refSolution());
+      sim.evaluate({ EN: 0 });
+      sim.evaluate({ EN: 1 });
+      return (coldOut.OUT === null && !sim.status.settled) || `cold OUT=${coldOut.OUT}, warm settled=${sim.status.settled}`;
+    });
+    check('Plain wire (no memory) fails the SR latch level', () => {
+      const b = createEmptyBoardForLevel(levelById(10));
+      b.wires.push({ from: 'in_SET', fromPin: 'OUT', to: 'out_Q', toPin: 'IN' });
+      return !runHardwareTests(levelById(10), b).allPass || 'passed';
+    });
+    check('SR latch reads X until it is first set', () => {
+      const sim = compileNetlist(levelById(10).refSolution());
+      return sim.evaluate({ SET: 0, RESET: 0 }).Q === null || 'not X';
+    });
+    check('Settle steps follow the gate path (XOR: A→n2→n4→OUT = 3)', () => {
+      const sim = compileNetlist(levelById(3).refSolution());
+      sim.evaluate({ A: 0, B: 0 });
+      sim.evaluate({ A: 1, B: 0 });
+      return sim.status.sinceChange === 3 || `took ${sim.status.sinceChange}`;
+    });
+
+    const L7 = levelById(7);
     check('L7 reference CPU + reference opcodes passes', () => {
       const r = runCpuTests(L7, L7.refSolution(), REF_ENCODING);
       return r.allPass || failed(r);
@@ -2845,7 +3037,7 @@
       return !!r.error || 'expected an error';
     });
 
-    const L8 = LEVELS[7];
+    const L8 = levelById(8);
     const refIsa = CPU_BEHAVIORS.map(b => ({ mnemonic: b.key, bin: REF_ENCODING[b.key] }));
     check('L8 reference program passes', () => {
       const r = runProgramTests(L8, L7.refSolution(), refIsa, REF_ASM);
@@ -2901,7 +3093,7 @@
     LEVELS.forEach((lvl, idx) => {
       const opt = document.createElement('option');
       opt.value = String(idx);
-      opt.textContent = lvl.title;
+      opt.textContent = levelLabel(idx);
       select.appendChild(opt);
     });
     select.addEventListener('change', () => loadLevel(parseInt(select.value, 10)));
@@ -3168,6 +3360,9 @@
       persist();
       showToast(state.architectMode ? 'Architect mode ON: opcodes and names are yours to choose.' : 'Architect mode OFF: back to the fixed opcodes.', 'info');
     });
+
+    // Watch: slow motion, one gate step at a time
+    document.getElementById('btn-watch').addEventListener('click', () => setSlowMo(!state.slowMo));
 
     // Reset progress
     document.getElementById('btn-reset-progress').addEventListener('click', () => {
