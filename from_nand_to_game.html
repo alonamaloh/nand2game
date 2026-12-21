@@ -1021,6 +1021,161 @@
       })
     },
     {
+      id: 18,
+      mode: 'hardware',
+      chipName: 'SUB4',
+      spec: (i) => ({ OUT: (i.A - i.B) & 15, C: i.A < i.B ? 1 : 0 }),
+      title: '4-Bit Subtractor',
+      desc: 'OUT = A − B (wrapping around below 0), and C = 1 when A < B (a "borrow"). Trick: A − B = A + (NOT B) + 1.',
+      inputs: [{ name: 'A', bits: 4 }, { name: 'B', bits: 4 }],
+      outputs: [{ name: 'OUT', bits: 4 }, { name: 'C', bits: 1 }],
+      primitives: ['NAND', 'GND', 'VCC'],
+      tests: [
+        { inputs: { A: 7, B: 3 }, expected: { OUT: 4, C: 0 } },
+        { inputs: { A: 5, B: 5 }, expected: { OUT: 0, C: 0 } },
+        { inputs: { A: 3, B: 7 }, expected: { OUT: 12, C: 1 } },
+        { inputs: { A: 0, B: 1 }, expected: { OUT: 15, C: 1 } },
+        { inputs: { A: 15, B: 0 }, expected: { OUT: 15, C: 0 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_A', type: 'INPUT', pinName: 'A', bits: 4, x: 60, y: 90 },
+          { id: 'in_B', type: 'INPUT', pinName: 'B', bits: 4, x: 60, y: 260 },
+          { id: 'vcc', type: 'VCC', x: 60, y: 420 },
+          { id: 'nb', type: 'NOT4', x: 250, y: 250 },
+          { id: 'add', type: 'ADD4', x: 450, y: 120 },
+          { id: 'nc', type: 'NOT', x: 660, y: 260 },
+          { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 4, x: 860, y: 120 },
+          { id: 'out_C', type: 'OUTPUT', pinName: 'C', bits: 1, x: 860, y: 270 }
+        ],
+        wires: [
+          { from: 'in_B', fromPin: 'OUT', to: 'nb', toPin: 'A' },
+          { from: 'in_A', fromPin: 'OUT', to: 'add', toPin: 'A' },
+          { from: 'nb', fromPin: 'OUT', to: 'add', toPin: 'B' },
+          { from: 'vcc', fromPin: 'OUT', to: 'add', toPin: 'CIN' },
+          { from: 'add', fromPin: 'SUM', to: 'out_OUT', toPin: 'IN' },
+          { from: 'add', fromPin: 'COUT', to: 'nc', toPin: 'A' },
+          { from: 'nc', fromPin: 'OUT', to: 'out_C', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 19,
+      mode: 'hardware',
+      chipName: 'ALU4',
+      spec: (i) => {
+        const op = i.OP1 * 2 + i.OP0;
+        let out;
+        let c = 0;
+        if (op === 0) { const t = i.A + i.B; out = t & 15; c = t >> 4; }
+        else if (op === 1) { out = (i.A - i.B) & 15; c = i.A < i.B ? 1 : 0; }
+        else if (op === 2) out = i.A & i.B;
+        else out = i.A | i.B;
+        return { OUT: out, Z: out === 0 ? 1 : 0, C: c };
+      },
+      title: '4-Bit ALU',
+      desc: 'The CPU\'s calculator. OP1 OP0 picks the job: 00 add, 01 subtract, 10 AND, 11 OR. Z=1 when OUT is 0. C is the carry (add) or borrow (subtract), and 0 for AND / OR.',
+      inputs: [{ name: 'A', bits: 4 }, { name: 'B', bits: 4 }, { name: 'OP1', bits: 1 }, { name: 'OP0', bits: 1 }],
+      outputs: [{ name: 'OUT', bits: 4 }, { name: 'Z', bits: 1 }, { name: 'C', bits: 1 }],
+      primitives: ['NAND', 'GND', 'VCC'],
+      tests: [
+        { inputs: { A: 9, B: 8, OP1: 0, OP0: 0 }, expected: { OUT: 1, Z: 0, C: 1 } },
+        { inputs: { A: 3, B: 7, OP1: 0, OP0: 1 }, expected: { OUT: 12, Z: 0, C: 1 } },
+        { inputs: { A: 6, B: 6, OP1: 0, OP0: 1 }, expected: { OUT: 0, Z: 1, C: 0 } },
+        { inputs: { A: 12, B: 10, OP1: 1, OP0: 0 }, expected: { OUT: 8, Z: 0, C: 0 } },
+        { inputs: { A: 12, B: 10, OP1: 1, OP0: 1 }, expected: { OUT: 14, Z: 0, C: 0 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_A', type: 'INPUT', pinName: 'A', bits: 4, x: 40, y: 80 },
+          { id: 'in_B', type: 'INPUT', pinName: 'B', bits: 4, x: 40, y: 260 },
+          { id: 'in_OP1', type: 'INPUT', pinName: 'OP1', bits: 1, x: 40, y: 600 },
+          { id: 'in_OP0', type: 'INPUT', pinName: 'OP0', bits: 1, x: 40, y: 450 },
+          { id: 'gnd', type: 'GND', x: 40, y: 730 },
+          { id: 'add', type: 'ADD4', x: 250, y: 40 },
+          { id: 'sub', type: 'SUB4', x: 250, y: 220 },
+          { id: 'and', type: 'AND4', x: 250, y: 380 },
+          { id: 'or', type: 'OR4', x: 250, y: 520 },
+          { id: 'm0', type: 'MUX4', x: 470, y: 100 },
+          { id: 'm1', type: 'MUX4', x: 470, y: 420 },
+          { id: 'm2', type: 'MUX4', x: 680, y: 250 },
+          { id: 'z', type: 'EQ0', x: 880, y: 360 },
+          { id: 'cm', type: 'MUX', x: 470, y: 640 },
+          { id: 'nop1', type: 'NOT', x: 470, y: 800 },
+          { id: 'cand', type: 'AND', x: 680, y: 680 },
+          { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 4, x: 1080, y: 260 },
+          { id: 'out_Z', type: 'OUTPUT', pinName: 'Z', bits: 1, x: 1080, y: 380 },
+          { id: 'out_C', type: 'OUTPUT', pinName: 'C', bits: 1, x: 1080, y: 700 }
+        ],
+        wires: [
+          { from: 'in_A', fromPin: 'OUT', to: 'add', toPin: 'A' },
+          { from: 'in_B', fromPin: 'OUT', to: 'add', toPin: 'B' },
+          { from: 'gnd', fromPin: 'OUT', to: 'add', toPin: 'CIN' },
+          { from: 'in_A', fromPin: 'OUT', to: 'sub', toPin: 'A' },
+          { from: 'in_B', fromPin: 'OUT', to: 'sub', toPin: 'B' },
+          { from: 'in_A', fromPin: 'OUT', to: 'and', toPin: 'A' },
+          { from: 'in_B', fromPin: 'OUT', to: 'and', toPin: 'B' },
+          { from: 'in_A', fromPin: 'OUT', to: 'or', toPin: 'A' },
+          { from: 'in_B', fromPin: 'OUT', to: 'or', toPin: 'B' },
+          { from: 'add', fromPin: 'SUM', to: 'm0', toPin: 'A' },
+          { from: 'sub', fromPin: 'OUT', to: 'm0', toPin: 'B' },
+          { from: 'in_OP0', fromPin: 'OUT', to: 'm0', toPin: 'SEL' },
+          { from: 'and', fromPin: 'OUT', to: 'm1', toPin: 'A' },
+          { from: 'or', fromPin: 'OUT', to: 'm1', toPin: 'B' },
+          { from: 'in_OP0', fromPin: 'OUT', to: 'm1', toPin: 'SEL' },
+          { from: 'm0', fromPin: 'OUT', to: 'm2', toPin: 'A' },
+          { from: 'm1', fromPin: 'OUT', to: 'm2', toPin: 'B' },
+          { from: 'in_OP1', fromPin: 'OUT', to: 'm2', toPin: 'SEL' },
+          { from: 'm2', fromPin: 'OUT', to: 'z', toPin: 'IN' },
+          { from: 'm2', fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' },
+          { from: 'z', fromPin: 'Z', to: 'out_Z', toPin: 'IN' },
+          { from: 'add', fromPin: 'COUT', to: 'cm', toPin: 'A' },
+          { from: 'sub', fromPin: 'C', to: 'cm', toPin: 'B' },
+          { from: 'in_OP0', fromPin: 'OUT', to: 'cm', toPin: 'SEL' },
+          { from: 'in_OP1', fromPin: 'OUT', to: 'nop1', toPin: 'A' },
+          { from: 'cm', fromPin: 'OUT', to: 'cand', toPin: 'A' },
+          { from: 'nop1', fromPin: 'OUT', to: 'cand', toPin: 'B' },
+          { from: 'cand', fromPin: 'OUT', to: 'out_C', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 20,
+      mode: 'hardware',
+      chipName: 'ADD16_LEVEL',
+      unlocks: false,
+      title: 'Go Wide: 16-Bit Adder',
+      desc: 'Add two 16-bit numbers. You already built a 4-bit adder: press "Widen to 16 bits" under ADD4 in the toolbox.',
+      passNote: 'That is how the rest of the game works: solve an idea once, small enough to see, then widen it when going wider needs no new idea.',
+      inputs: [{ name: 'A', bits: 16 }, { name: 'B', bits: 16 }, { name: 'CIN', bits: 1 }],
+      outputs: [{ name: 'SUM', bits: 16 }, { name: 'COUT', bits: 1 }],
+      primitives: ['GND', 'VCC'],
+      tests: [
+        { inputs: { A: 1000, B: 2345, CIN: 0 }, expected: { SUM: 3345, COUT: 0 } },
+        { inputs: { A: 12345, B: 0, CIN: 1 }, expected: { SUM: 12346, COUT: 0 } },
+        { inputs: { A: 40000, B: 30000, CIN: 0 }, expected: { SUM: 4464, COUT: 1 } },
+        { inputs: { A: 65535, B: 0, CIN: 1 }, expected: { SUM: 0, COUT: 1 } },
+        { inputs: { A: 4095, B: 1, CIN: 0 }, expected: { SUM: 4096, COUT: 0 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_A', type: 'INPUT', pinName: 'A', bits: 16, x: 60, y: 90 },
+          { id: 'in_B', type: 'INPUT', pinName: 'B', bits: 16, x: 60, y: 230 },
+          { id: 'in_CIN', type: 'INPUT', pinName: 'CIN', bits: 1, x: 60, y: 370 },
+          { id: 'add', type: 'ADD16', x: 330, y: 180 },
+          { id: 'out_SUM', type: 'OUTPUT', pinName: 'SUM', bits: 16, x: 620, y: 170 },
+          { id: 'out_COUT', type: 'OUTPUT', pinName: 'COUT', bits: 1, x: 620, y: 320 }
+        ],
+        wires: [
+          { from: 'in_A', fromPin: 'OUT', to: 'add', toPin: 'A' },
+          { from: 'in_B', fromPin: 'OUT', to: 'add', toPin: 'B' },
+          { from: 'in_CIN', fromPin: 'OUT', to: 'add', toPin: 'CIN' },
+          { from: 'add', fromPin: 'SUM', to: 'out_SUM', toPin: 'IN' },
+          { from: 'add', fromPin: 'COUT', to: 'out_COUT', toPin: 'IN' }
+        ]
+      })
+    },
+    {
       id: 9,
       mode: 'hardware',
       chipName: 'RING',
@@ -3692,6 +3847,14 @@
     });
     check('Widen: cost is copies of your chip', () => state.unlockedChips.ADD16.nands === 4 * state.unlockedChips.ADD4.nands || `${state.unlockedChips.ADD16.nands}`);
     check('Ready-made MUX, MUX4 and EQ0 are gone (players build them)', () => !PRIMITIVES.MUX && !PRIMITIVES.MUX4 && !PRIMITIVES.EQ0);
+    check('ALU that leaves C on for AND/OR fails the every-input check', () => {
+      const lvl = levelById(19);
+      const b = lvl.refSolution();
+      b.wires = b.wires.filter(w => w.to !== 'out_C');
+      b.wires.push({ from: 'cm', fromPin: 'OUT', to: 'out_C', toPin: 'IN' });
+      const r = runHardwareTests(lvl, b);
+      return (!r.allPass && !r.rows[r.rows.length - 1].pass) || 'passed';
+    });
     check('Chips with memory do not get a table', () => !state.unlockedChips.SR_LATCH.table && !state.unlockedChips.REG4.table);
 
     const L7 = levelById(7);

@@ -92,7 +92,7 @@ This is also a good "aha" level: the player discovers that an immediate value is
 Level names are working titles. Counts are rough.
 
 ### Act I — Logic (≈10 levels)
-NOT, AND, OR, XOR, MUX, DMUX → half adder, full adder → **4-bit adder** (then Widen unlocks the 16-bit one) → subtract and compare (flags Z and C) → **4-bit ALU**, widened to 16. Optional: carry-lookahead adder for speed.
+NOT, AND, OR, XOR, MUX, DMUX → half adder, full adder → **4-bit adder** → zero detector → 4-bit subtractor (borrow flag) → **4-bit ALU** (add, subtract, AND, OR; flags Z and C) → **Go Wide**: a 16-bit adder made with the Widen tool. *(Built in the slice.)* Later: a 16-bit ALU, and an optional carry-lookahead adder for speed.
 
 ### Act II — Memory and time (≈8 levels)
 Ring oscillator (build a clock) → SR latch → D latch → DFF (master-slave) → 1-bit register → **4-bit register** (widened to 16) → counter → small RAM (8 words) → **manual datapath**: wire registers and the ALU, then work the control switches by hand, tick by tick, to compute something. *Pain: "I'm the control unit, and it's boring."*
@@ -137,12 +137,12 @@ Achievement ideas (carried over):
 
 These are what keep the game fun. Each one appears right after the player has done the repetitive thing once by hand:
 
-- **Widen:** after building a 4-bit chip, get its 16-bit version without wiring 4× as much. Only for chips where going wider needs no new idea:
-  - bit-by-bit chips (AND, MUX: one copy per bit)
-  - chains (adder: each stage's carry feeds the next)
-  - reductions ("is it all zero?": combine all the bits)
+- **Widen:** after building a small chip, get its 4- or 16-bit version without wiring copies by hand. Each level declares its chip's shape:
+  - bit-by-bit (AND, MUX: one copy per bit; inputs like SEL are shared by all copies)
+  - chains (adder: each copy's carry feeds the next)
+  - reductions ("is it all zero?": one copy per 4 bits, answers combined)
 
-  Anything else stays a level.
+  Every combinational level checks the player's chip on **every possible input**, so the small chip is proven right, and copies of it are right too. Anything that needs a new idea to go wider stays a level. *(Built in the slice: toolbox buttons under each widenable chip.)*
 - **Big parts for free:** after building a small RAM, larger RAM and ROM come as ready-made parts.
 - **Clickable tests:** any failed test loads that exact state onto the board (already in the slice).
 - **Macros** in assembly, as soon as copy-paste starts to hurt.
@@ -164,7 +164,7 @@ Each with a suggested answer, to be decided:
 3. ~~Registers in Mk II/III.~~ **Decided:** 8 registers, R6 = SP, R7 = PC (see §4).
 4. **Separate program ROM or one shared memory?** *Suggestion:* separate in Mk I (simpler), shared from Mk II (bigger programs, data tables next to code).
 5. ~~Instruction format.~~ **Decided:** one 16-bit word (opcode 6 | source 5 | destination 5); constants and addresses follow as extra words read through `(PC)+`.
-6. ~~Which chips can Widen handle?~~ **Decided:** the three shapes in §7: bit-by-bit, chains, and "combine all bits". The game checks that the 4-bit design really has that shape before offering Widen; anything else stays a level.
+6. ~~Which chips can Widen handle?~~ **Decided:** the three shapes in §7: bit-by-bit, chains, and "combine all bits". The level declares the shape; the every-input check proves the small chip right. Anything else stays a level.
 7. **Microcode format in guided mode.** *Suggestion:* one bit per control line ("horizontal"). Easy to read, wasteful, which leaves room for Architect players to optimise.
 8. **Level count and length.** About 35–40 levels in the main campaign. Is that the right size?
 9. **Screen.** 16×16 cells (one word per cell) is enough for Snake. Add a pixel mode only if a post-game game needs it.
@@ -172,7 +172,7 @@ Each with a suggested answer, to be decided:
 ## 10. Milestones
 
 1. **Phase 1 — Vertical slice (done):** 4-bit editor, 0/1/X logic, touch, ROM editor, real CPU tests, guided + Architect modes, saving. Snake sketch and playable page.
-2. **Phase 2 — Acts I–II:** gate levels, 4-bit adder / ALU / register / counter, small RAM; the Widen tool and other anti-tedium tools; open questions 1, 2 and 6 are decided.
+2. **Phase 2 — Acts I–II:** *(in progress)* Done: gate levels (NOT … DMUX), adders, zero detector, subtractor, 4-bit ALU, Go Wide, ring oscillator, SR / D latch, flip-flop, register; fast blocks, every-input checks, Widen, 16-bit wires. Still to do: counter, small RAM, manual datapath, 16-bit ALU.
 3. **Phase 3 — Act III:** CPU Mk I and first programs.
 4. **Phase 4 — Act IV:** microcoded Mk II, 16-bit addressing, stack and functions.
 5. **Phase 5 — Act V:** Mk III, I/O, Snake function levels, the final level.
