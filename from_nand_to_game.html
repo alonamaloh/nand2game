@@ -276,10 +276,6 @@
           <button id="btn-watch" class="px-2 sm:px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-mono transition" title="Slow motion: watch signals move through the gates one step at a time">
             Watch
           </button>
-          <label id="watch-speed" class="hidden items-center gap-1 ml-1 text-xs font-mono text-slate-400" title="Gate steps per second while watching">
-            <span>steps/s:</span>
-            <input id="watch-hz" type="range" min="2" max="40" value="10" class="w-14 sm:w-20 accent-sky-500" />
-          </label>
           <div id="speed-control" class="hidden items-center gap-1 ml-1 text-xs font-mono text-slate-400">
             <span>Hz:</span>
             <input id="sim-speed" type="range" min="1" max="20" value="6" class="w-14 sm:w-20 accent-sky-500" />
@@ -1204,7 +1200,6 @@
     activeRomNodeId: null,
     slowMo: false,
     slowMoTimer: null,
-    watchHz: 10,
     queuedInputs: {},
     // Progress (saved to localStorage)
     solved: {},                               // levelId -> true
@@ -2022,6 +2017,7 @@
 
   // Minimum time between input changes in Watch mode, like a real chip's hold time.
   const MIN_HOLD_STEPS = 20;
+  const WATCH_STEPS_PER_SECOND = 15;   // slow enough to follow, fast enough that a flip-flop settles in half a second
   function inputsAccepted() {
     return !state.sim || !state.sim.pending() || state.sim.status.sinceChange >= MIN_HOLD_STEPS;
   }
@@ -2039,15 +2035,13 @@
       state.sim.run(1);
       if (inputsAccepted()) applyQueuedInputs();
       evaluateAndRedraw();
-    }, Math.round(1000 / state.watchHz));
+    }, Math.round(1000 / WATCH_STEPS_PER_SECOND));
   }
 
   function setSlowMo(on, quiet = false) {
     state.slowMo = on;
     clearInterval(state.slowMoTimer);
     state.slowMoTimer = null;
-    document.getElementById('watch-speed').classList.toggle('hidden', !on);
-    document.getElementById('watch-speed').classList.toggle('flex', on);
     if (!on && applyQueuedInputs() && quiet) evaluateAndRedraw();
     const btn = document.getElementById('btn-watch');
     btn.textContent = on ? 'Watching' : 'Watch';
@@ -3529,10 +3523,7 @@
 
     // Watch: slow motion, one gate step at a time
     document.getElementById('btn-watch').addEventListener('click', () => setSlowMo(!state.slowMo));
-    document.getElementById('watch-hz').addEventListener('input', (e) => {
-      state.watchHz = Number(e.target.value) || 10;
-      if (state.slowMo) startWatchTimer();
-    });
+
 
     // Reset progress
     document.getElementById('btn-reset-progress').addEventListener('click', () => {
