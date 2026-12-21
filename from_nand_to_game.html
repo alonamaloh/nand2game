@@ -219,7 +219,7 @@
   <div id="goal-banner" class="bg-slate-900/75 border-b border-slate-800/80 px-3 sm:px-4 py-1.5 flex items-center justify-between gap-3 text-xs shrink-0">
     <div class="flex items-center gap-2 min-w-0">
       <span id="level-badge" class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[10px] font-bold uppercase shrink-0">HW</span>
-      <p id="level-desc" class="text-slate-300 truncate"></p>
+      <button id="btn-level-brief" class="min-w-0 flex items-center gap-1.5 text-left group" title="Read the full explanation"><span id="level-desc" class="text-slate-300 truncate group-hover:text-white"></span><span class="shrink-0 px-1.5 py-0.5 rounded bg-sky-600/30 border border-sky-500/50 text-sky-200 text-[10px] font-semibold group-hover:bg-sky-600/60">More&nbsp;&rsaquo;</span></button>
     </div>
     <div id="wiring-hint" class="hidden sm:flex items-center gap-2 text-[11px] text-slate-400 shrink-0 font-mono">
       <span>Tap or drag any pin to wire</span>
@@ -1495,6 +1495,233 @@
       refAsm: REF_ASM
     }
   ];
+
+  // =========================================================================
+  // 3b. LEVEL BRIEFS — the fuller explanation behind each level's one-liner.
+  // Written for players who have never seen a logic gate. Trusted HTML.
+  // =========================================================================
+  // A small truth table: tt(['A', 'B', 'OUT'], ['001', '011', ...]) or rows as arrays.
+  function tt(head, rows, outFrom) {
+    const split = (r) => Array.isArray(r) ? r : r.split('');
+    const k = outFrom === undefined ? head.length - 1 : outFrom;
+    const cell = (v, i) => `<td class="px-2.5 py-0.5 text-center ${i >= k ? 'text-amber-300 font-bold' : 'text-slate-200'}">${v}</td>`;
+    return `<table class="font-mono text-xs my-2 border border-slate-700 rounded">
+      <tr class="bg-slate-800">${head.map((h, i) => `<th class="px-2.5 py-0.5 ${i >= k ? 'text-amber-300' : 'text-slate-300'}">${h}</th>`).join('')}</tr>
+      ${rows.map(r => `<tr class="border-t border-slate-800">${split(r).map(cell).join('')}</tr>`).join('')}
+    </table>`;
+  }
+  const hint = (html, label = 'Hint') =>
+    `<details class="mt-2 rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2"><summary class="cursor-pointer text-sky-300 font-semibold">${label}</summary><div class="mt-2 space-y-2">${html}</div></details>`;
+  const H = (t) => `<h3 class="text-slate-100 font-semibold mt-3">${t}</h3>`;
+
+  const BRIEFS = {
+    // ---- NOT ----
+    1: `
+      <p>Welcome! Inside a computer, every wire carries a <b>bit</b>: a 0 (off) or a 1 (on). Everything a computer does, from adding to playing games, is bits moving through tiny switches called <b>gates</b>.</p>
+      <p>You start with just one gate: <b>NAND</b>. It has two inputs and one output. It outputs 0 only when <i>both</i> inputs are 1. Otherwise it outputs 1.</p>
+      ${tt(['A', 'B', 'NAND'], ['001', '011', '101', '110'])}
+      <p>A table like this is called a <b>truth table</b>. It lists every possible input and the answer for each one.</p>
+      ${H('Your job')}
+      <p>Build <b>NOT</b>. It flips a bit: 0 becomes 1, and 1 becomes 0.</p>
+      ${tt(['A', 'OUT'], ['01', '10'])}
+      ${H('How to play')}
+      <p>• Drag a part from the toolbox onto the board.<br>
+      • To make a wire, tap one pin and then another (or drag between them).<br>
+      • Click an input switch on the left to flip it between 0 and 1, and watch the output change.<br>
+      • When it works, press <b>Verify</b>.</p>
+      <p>When you pass, your circuit becomes a new <b>NOT</b> chip in your toolbox. You'll never have to build it again. This is how the whole game works: each level gives you a new part for the next one.</p>
+      ${hint(`<p>Look at the NAND table. What does NAND do when both of its inputs are the same? Try connecting A to <i>both</i> inputs of one NAND.</p>`)}
+    `,
+    // ---- AND ----
+    2: `
+      <p><b>AND</b> outputs 1 only when A <i>and</i> B are both 1.</p>
+      ${tt(['A', 'B', 'OUT'], ['000', '010', '100', '111'])}
+      <p>Compare it with the NAND table. Every answer is flipped! That's where the name comes from: NAND means "Not AND".</p>
+      <p>AND is useful as a gate in the everyday sense, too: think of B as a door. If B=1, A passes through. If B=0, the output is stuck at 0.</p>
+      ${hint(`<p>If NAND is "AND, then flip", how can you undo the flip? You just built the right chip for that.</p>`)}
+    `,
+    // ---- OR ----
+    13: `
+      <p><b>OR</b> outputs 1 when A is 1, or B is 1, or both.</p>
+      ${tt(['A', 'B', 'OUT'], ['000', '011', '101', '111'])}
+      <p>Notice: OR gives 0 in just one row, when both inputs are 0. NAND also has just one odd row: it gives 0 only when both inputs are 1.</p>
+      ${hint(`<p>What if you flip both inputs before they reach a NAND? Then "both inputs are 0" turns into "both inputs are 1".</p>`)}
+    `,
+    // ---- XOR ----
+    3: `
+      <p><b>XOR</b> means "exclusive OR". It outputs 1 when A and B are <i>different</i>, and 0 when they are the same.</p>
+      ${tt(['A', 'B', 'OUT'], ['000', '011', '101', '110'])}
+      <p>It's the same as OR, except the last row: "one or the other, but not both".</p>
+      <p>XOR will be very useful soon. It's the heart of adding numbers, and it's an easy way to check whether two bits are equal.</p>
+      ${hint(`<p>Read the table in words: OUT is 1 when "A OR B" is true, AND "A AND B" is not true. You have chips for all those words.</p>
+        <p>Extra challenge: it can be done with just 4 NANDs. The NAND counter at the top keeps score.</p>`)}
+    `,
+    // ---- MUX ----
+    14: `
+      <p>A <b>multiplexer</b> (MUX for short) is a switch for signals, like the points on a railway track. It has two data inputs, A and B, and a <b>select</b> input, SEL.</p>
+      <p>• SEL = 0: the output copies A.<br>• SEL = 1: the output copies B.</p>
+      ${tt(['SEL', 'A', 'B', 'OUT'], ['0000', '0010', '0101', '0111', '1000', '1011', '1100', '1111'])}
+      <p>A computer makes choices like this all the time: "Should this box keep its old number, or take the new one?" "Which result should come out: the sum or the difference?" Each of those is a MUX.</p>
+      ${hint(`<p>Remember AND as a door: AND(x, 1) = x, and AND(x, 0) = 0.</p>
+        <p>Make one door that lets A through only when SEL=0, and another that lets B through only when SEL=1. At most one door is open, so join the two with OR.</p>`)}
+    `,
+    // ---- DMUX ----
+    15: `
+      <p>A <b>demultiplexer</b> (DMUX) is the MUX turned around. It has one input, IN, and two outputs, A and B. SEL decides where IN goes:</p>
+      <p>• SEL = 0: IN goes to A.<br>• SEL = 1: IN goes to B.</p>
+      <p>The output that isn't chosen stays at 0.</p>
+      ${tt(['IN', 'SEL', 'A', 'B'], ['0000', '0100', '1010', '1101'], 2)}
+      <p>Think of a mail sorter: one letter comes in, and SEL says which box it lands in.</p>
+      ${hint(`<p>Each output is a door (AND) for IN. One door opens when SEL=1. The other opens when SEL is <i>not</i> 1.</p>`)}
+    `,
+    // ---- Half Adder ----
+    16: `
+      <p>Time to do some math with gates! Computers count in <b>binary</b>, which uses only the digits 0 and 1:</p>
+      <p class="font-mono">0 = 0, 1 = 1, 2 = 10, 3 = 11</p>
+      <p>So 1 + 1 = 2, which is written <b>10</b> in binary. That's like 5 + 5 = 10 in normal numbers: write down 0 and <b>carry</b> the 1.</p>
+      ${H('Your job')}
+      <p>Add two bits, A and B. The answer has two digits: <b>SUM</b> is the right digit, and <b>CARRY</b> is the left one.</p>
+      ${tt(['A', 'B', 'CARRY', 'SUM'], ['0000', '0101', '1001', '1110'], 2)}
+      ${hint(`<p>Look at the SUM column by itself, then the CARRY column by itself. You've built both of those gates already.</p>`)}
+    `,
+    // ---- Full Adder ----
+    4: `
+      <p>When you add big numbers by hand, you work one column at a time, from right to left. In each column you add three digits: the two digits in that column, plus the carry from the column before.</p>
+      <p>A <b>full adder</b> does one column in binary. It adds three bits: A, B and the carry in, <b>CIN</b>. The total is 0, 1, 2 or 3, so it fits in two bits: <b>SUM</b> (right digit) and <b>COUT</b> (carry out, the left digit).</p>
+      ${tt(['A', 'B', 'CIN', 'COUT', 'SUM'], ['00000', '00101', '01001', '01110', '10001', '10110', '11010', '11111'], 3)}
+      <p>Example: 1 + 1 + 1 = 3, which is <b>11</b> in binary, so COUT = 1 and SUM = 1.</p>
+      ${hint(`<p>Add in two steps, like you would on paper: first A + B, then add CIN to that result. Each step is a half adder (XOR for the sum, AND for the carry).</p>
+        <p>The two steps can never both carry. So COUT is 1 when the first step carried OR the second one did.</p>`)}
+    `,
+    // ---- 4-Bit Adder ----
+    5: `
+      <p>One bit can only count to 1. Put 4 bits side by side and you can count from 0 to 15. Each place is worth double the one to its right:</p>
+      ${tt(['8', '4', '2', '1', '= value'], [['1', '0', '1', '1', '11'], ['0', '1', '1', '0', '6']], 4)}
+      <p>A thick wire that carries 4 bits at once is called a <b>bus</b>. Inputs A and B here are buses.</p>
+      <p>• <b>SPLIT4</b> breaks a bus into its 4 bits. B0 is the 1s place, B3 is the 8s place.<br>
+      • <b>JOIN4</b> puts 4 bits back into a bus.</p>
+      ${H('Your job')}
+      <p>Add two 4-bit numbers, plus a carry in (CIN). Use one full adder per column, just like adding by hand.</p>
+      <p>What if the answer is bigger than 15? Then it doesn't fit. 9 + 8 = 17 = 16 + 1, so SUM shows 1 and COUT = 1 says "there was one more 16". That is called <b>overflow</b>.</p>
+      ${hint(`<p>Line up four FULL_ADD chips, one per column. The 1s column gets CIN. Each column's COUT goes into the CIN of the next column to the left. The last COUT is the answer's COUT.</p>
+        <p>The carry "ripples" from right to left, so this is called a <b>ripple-carry adder</b>.</p>`)}
+    `,
+    // ---- Zero Detector ----
+    17: `
+      <p>A computer often needs to ask: "Is this number zero?" For example: "Have we counted all the way down yet?"</p>
+      <p>Build a chip whose output <b>Z</b> is 1 when all four bits of IN are 0, and 0 otherwise.</p>
+      ${tt(['IN', 'Z'], [['0000 (0)', '1'], ['0001 (1)', '0'], ['1000 (8)', '0'], ['anything else', '0']])}
+      ${hint(`<p>Turn the question around: the number is <i>not</i> zero if any bit is 1. Which gate tells you if any of its inputs is 1? Chain a few of those, then flip the answer.</p>`)}
+    `,
+    // ---- Subtractor ----
+    18: `
+      <p>Now <b>subtract</b>: OUT = A − B.</p>
+      <p>With only 4 bits there are no negative numbers. So, going below 0 <b>wraps around</b> to the top, like a car's trip counter rolling backwards: 0 − 1 = 15, and 3 − 7 = 12.</p>
+      <p>When that happens we say we had to <b>borrow</b>, and the <b>C</b> output is 1. If A is at least B, C is 0.</p>
+      ${tt(['A', 'B', 'OUT', 'C'], [['7', '3', '4', '0'], ['5', '5', '0', '0'], ['3', '7', '12', '1'], ['0', '1', '15', '1']], 2)}
+      ${H('The trick')}
+      <p>You don't need a new kind of circuit! Your adder can subtract:</p>
+      <p class="font-mono text-amber-200">A − B = A + (NOT B) + 1</p>
+      <p>Flipping every bit of B gives 15 − B. Add 1 more and you get 16 − B. On a counter that wraps at 16, adding 16 − B is the same as taking away B.</p>
+      ${hint(`<p>Flip B with NOT4 (in the toolbox, under NOT: press "Widen to 4 bits"). Feed A and the flipped B to ADD4, with CIN = 1 (VCC is a constant 1).</p>
+        <p>The adder's COUT turns out to be 1 when there was <i>no</i> borrow. So C is COUT flipped.</p>`)}
+    `,
+    // ---- ALU ----
+    19: `
+      <p>The <b>ALU</b> (Arithmetic Logic Unit) is the calculator inside a CPU. It gets two numbers, A and B, and an <b>operation code</b> that says which job to do. Here the code is two bits, OP1 and OP0:</p>
+      ${tt(['OP1', 'OP0', 'job'], [['0', '0', 'A + B'], ['0', '1', 'A − B'], ['1', '0', 'A AND B'], ['1', '1', 'A OR B']], 2)}
+      <p><b>A AND B</b> on 4-bit numbers means AND on each column of bits separately: 1100 AND 1010 = 1000. Same for OR.</p>
+      <p>It also has two <b>flags</b>, little signals that report something about the answer:</p>
+      <p>• <b>Z</b> = 1 when OUT is zero.<br>
+      • <b>C</b> = the carry for A + B, or the borrow for A − B. For AND and OR it's 0.</p>
+      <p>A CPU uses these flags to make decisions, like "jump if the result was zero".</p>
+      ${hint(`<p>Don't try to be clever: build all four answers at once, then use MUXes to pick one. (Widen your MUX to 4 bits in the toolbox.) OP0 picks within each pair, and OP1 picks between the pairs.</p>
+        <p>Z is easy with your zero detector. For C, pick the adder's or subtractor's carry with OP0, then force it to 0 when OP1 = 1.</p>`)}
+    `,
+    // ---- Go Wide ----
+    20: `
+      <p>Real computers don't stop at 4 bits. The computer you're building will use <b>16 bits</b>, which can count from 0 to 65,535.</p>
+      <p>But a 16-bit adder needs no new idea. It is just your 4-bit adder, four times over, with the carry rippling from one to the next. Building that by hand would be boring.</p>
+      ${H('The Widen tool')}
+      <p>In the toolbox, under your ADD4 chip, press <b>Widen to 16 bits</b>. The game builds ADD16 out of copies of <i>your</i> ADD4, chained just like you would. Then wire it up and press Verify.</p>
+      <p>Thick purple wires are 16-bit buses. To set a 16-bit input, type a number into its box.</p>
+      <p>From now on the game works this way: you solve each idea once, small enough to see, and Widen does the rest when going wider needs no new idea.</p>
+    `,
+    // ---- Ring Oscillator ----
+    9: `
+      <p>So far, every circuit settled down: change an input, wait a moment, and the output stops changing. Each gate takes a tiny bit of time to react, called its <b>delay</b>.</p>
+      <p>Now let's break that rule on purpose. Connect an odd number of NOT gates in a circle. Each one flips the signal, and an odd number of flips means the signal comes back around as the opposite of what it was. So it flips again... and again, forever.</p>
+      <p>That's a <b>ring oscillator</b>: a circuit that ticks on its own, like a heartbeat. A computer's <b>clock</b> works on this idea.</p>
+      ${H('Your job')}
+      <p>Add an on/off switch: when <b>EN</b> = 0 the ring must hold still. When EN = 1, OUT must keep flipping.</p>
+      <p>Press <b>Watch</b> to see it in slow motion. When the board is first switched on, wires show <b>X</b>, which means "unknown yet".</p>
+      ${hint(`<p>Replace one NOT in the ring with a NAND. One NAND input is EN, the other comes from the ring. When EN = 0, the NAND outputs 1 no matter what, which freezes the ring.</p>`)}
+    `,
+    // ---- SR Latch ----
+    10: `
+      <p>Here's a surprise: if gates feed back into each other, they can <b>remember</b>. This is how a computer stores bits.</p>
+      <p>A <b>latch</b> stores one bit, Q. It has two buttons:</p>
+      <p>• <b>SET</b> = 1 makes Q = 1.<br>
+      • <b>RESET</b> = 1 makes Q = 0.<br>
+      • With both at 0, Q keeps whatever it was. That's the memory!</p>
+      <p>(Don't worry about pressing both at once. The tests never do that.)</p>
+      <p>Before the first SET or RESET, Q shows <b>X</b> (unknown). Real memory also wakes up with random values.</p>
+      ${hint(`<p>Take two NANDs and cross them: each one's output goes into one input of the other. This loop can rest in two different ways, and that's the stored bit.</p>
+        <p>NAND inputs react to 0, not 1. So flip SET and RESET with NOT before they go into the free NAND inputs. Then see which NAND output acts as Q.</p>`)}
+    `,
+    // ---- D Latch ----
+    11: `
+      <p>The SR latch is clumsy, with two buttons to press. A <b>D latch</b> is friendlier. It has a data input <b>D</b> and an enable input <b>EN</b>:</p>
+      <p>• While EN = 1, the latch is "open": Q copies D.<br>
+      • While EN = 0, the latch is "closed": Q keeps its last value, even if D changes.</p>
+      <p>Think of a camera: EN = 1 is the shutter open, and when it closes the picture stays.</p>
+      ${hint(`<p>Use your SR_LATCH. When EN = 1, you want to SET if D = 1 and RESET if D = 0. When EN = 0, neither. Each of those is an AND.</p>`)}
+    `,
+    // ---- DFF ----
+    12: `
+      <p>A D latch has a problem. While it's open, changes rush straight through it. In a computer, that turns into chaos: a result could flow around a loop and change itself again before anyone looks at it.</p>
+      <p>The fix is the <b>flip-flop</b> (DFF). It reacts only at one instant: when the <b>clock</b> (CLK) goes from 0 to 1. At that moment Q takes the value of D. The rest of the time, Q holds still, whatever D does.</p>
+      <p>Every memory bit in your CPU will be one of these. On each clock tick, all of them update together, in step.</p>
+      ${hint(`<p>Use two D latches in a row, like the two doors of an airlock: never both open at once.</p>
+        <p>The first latch is open while CLK = 0, so it keeps up with D. The second is open while CLK = 1, so it shows what the first one held. When CLK rises, the first one closes and the second one opens.</p>`)}
+    `,
+    // ---- Register ----
+    6: `
+      <p>A <b>register</b> is a little box that holds a number. This one holds a 4-bit number, using 4 flip-flops, one per bit.</p>
+      <p>From here on, the flip-flops listen to the <b>Tick</b> button: each press is one clock tick. On each tick:</p>
+      <p>• If <b>LOAD</b> = 1, the register stores D.<br>
+      • If LOAD = 0, it keeps the number it had.</p>
+      <p>Registers are the CPU's scratch paper. Next level, your CPU will keep its running total in one.</p>
+      ${hint(`<p>A DFF stores whatever arrives at its D on every tick. So to "keep" a bit, feed it its own output back!</p>
+        <p>For each bit, a MUX chooses what the DFF gets: its own old value (LOAD = 0) or the new bit from D (LOAD = 1).</p>`)}
+    `,
+    // ---- CPU Mk I ----
+    7: `
+      <p>This is the big one: a real, tiny <b>CPU</b> that runs a program. Here are its parts:</p>
+      <p>• <b>ROM16</b> holds the program: 16 slots, one instruction each. Each instruction has an <b>OP</b> (which command) and an <b>ARG</b> (a number that goes with it).<br>
+      • <b>PC4</b>, the <b>program counter</b>, says which slot runs next. On each tick it goes up by 1, unless its LOAD is 1. Then it jumps to the slot given by D.<br>
+      • Two registers: <b>ACC</b> (the accumulator, a running total, shown on OUT) and <b>CNT</b> (a counter).</p>
+      <p>The CPU must understand four commands, listed in the left panel with their codes:</p>
+      <p>• <b>INIT</b>: ACC = 0, and CNT = IN_B.<br>
+      • <b>STEP</b>: add IN_A to ACC, and take 1 off CNT.<br>
+      • <b>JNZ</b>: "jump if not zero". If CNT isn't 0, jump to slot ARG.<br>
+      • <b>HALT</b>: set the HALT output to 1. The program is done.</p>
+      <p>Verify loads small test programs into the ROM and ticks through them. Load one yourself from the results and press Tick to follow it step by step.</p>
+      ${hint(`<p>With the standard codes, each OP has exactly one bit set, so each bit of OP (via SPLIT4) is a ready-made "this is INIT" or "this is STEP" signal.</p>
+        <p>ACC gets a new value on INIT or STEP: a MUX picks 0 (for INIT) or ACC + IN_A (for STEP). CNT works the same way, with IN_B or CNT − 1. To subtract 1, add 15: it wraps around!</p>
+        <p>PC4 should LOAD exactly when the command is JNZ AND CNT is not zero. Its D is ARG.</p>`, 'Hints')}
+    `,
+    // ---- Multiply ----
+    8: `
+      <p>You built a computer. Now <b>program</b> it! A program is a list of commands, written as words. The <b>assembler</b> turns your words into the bits stored in ROM.</p>
+      <p>Your goal: OUT = IN_A × IN_B. Your CPU can't multiply... but it can add. And 3 × 4 is just 3 + 3 + 3 + 3.</p>
+      <p>So: start with 0, then add IN_A, IN_B times. CNT counts how many adds are still left.</p>
+      <p>Each line is one command and its number, like <span class="font-mono">JNZ 3</span>. Commands that don't need a number take 0, like <span class="font-mono">HALT 0</span>. Lines are counted from slot 0. A <span class="font-mono">;</span> starts a comment.</p>
+      <p>Press <b>Run Suite</b> to test your program on several pairs of numbers. (With 4 bits, answers wrap at 16, but the tests stay small.)</p>
+      ${hint(`<p>A <b>loop</b> is a jump backwards. Put a STEP in one slot and a JNZ that jumps back to it right after.</p>
+        <p>Careful: what if IN_B is 0? Then you shouldn't STEP at all. Check with JNZ <i>before</i> the first STEP.</p>`)}
+    `
+  };
 
   // =========================================================================
   // 4. APPLICATION STATE
@@ -3521,6 +3748,14 @@
     });
   }
 
+  function showBrief() {
+    const level = getCurrentLevel();
+    const oneLine = (isArchitect() && level.descArchitect) || level.desc;
+    const body = BRIEFS[level.id] || `<p>${esc(oneLine)}</p>`;
+    showModal(levelLabel(state.currentLevelIdx),
+      `<div class="font-sans text-sm leading-relaxed text-slate-300 space-y-2">${body}</div>`, false);
+  }
+
   function showModal(title, bodyHtml, showNext) {
     document.getElementById('modal-title').textContent = title;
     document.getElementById('modal-body').innerHTML = bodyHtml;
@@ -3689,6 +3924,8 @@
         return (r.allPass && r.sim.floatingInputs.length === 0) || `${failed(r)} floating: ${r.sim.floatingInputs}`;
       });
     }
+    check('Every level has a brief', () => LEVELS.every(l => typeof BRIEFS[l.id] === 'string' && BRIEFS[l.id].length > 100));
+    check('Every brief is for a real level', () => Object.keys(BRIEFS).every(id => levelById(Number(id))));
     check('L1 empty board fails with OUT=X', () => {
       const r = runHardwareTests(LEVELS[0], createEmptyBoardForLevel(LEVELS[0]));
       return (!r.allPass && /OUT=X/.test(r.rows[0].right)) || r.rows[0].right;
@@ -4073,6 +4310,9 @@
       showToast('Program loaded into ROM16!', 'success');
     });
 
+    // Level brief: the fuller explanation behind the one-line goal.
+    document.getElementById('btn-level-brief').addEventListener('click', showBrief);
+
     // Result Modal controls
     const closeModal = () => document.getElementById('result-modal').classList.add('hidden');
     document.getElementById('btn-close-modal').addEventListener('click', closeModal);
@@ -4233,6 +4473,7 @@
     loadLevel(startIdx);
     if (params.has('ref')) document.getElementById('btn-load-ref').click();
     if (params.has('verify')) runVerification();   // test hook
+    if (params.has('brief')) showBrief();          // test hook
     if (restored) showToast('Progress restored.', 'info');
 
     setInterval(persist, 1500);
