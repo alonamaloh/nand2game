@@ -201,9 +201,9 @@
 
     <!-- Action Buttons -->
     <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-      <button id="btn-load-ref" class="px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition" title="Load a verified working solution">
-        <span class="hidden sm:inline">Load Reference</span>
-        <span class="sm:hidden">Ref</span>
+      <button id="btn-load-ref" class="hidden px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition" title="You solved this level: load the game's own solution to compare with yours">
+        <span class="hidden sm:inline">See Solution</span>
+        <span class="sm:hidden">Sol</span>
       </button>
       <button id="btn-clear" class="px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/70 border border-slate-700 hover:border-rose-700 text-slate-300 hover:text-rose-300 text-xs font-medium transition" title="Clear board">
         Clear
@@ -2636,6 +2636,7 @@
     state.tickCount = 0;
 
     document.getElementById('level-select').value = String(idx);
+    refreshRefButton();
     document.getElementById('level-desc').textContent = (isArchitect() && level.descArchitect) || level.desc;
     const badge = document.getElementById('level-badge');
     badge.textContent = level.mode === 'software' ? 'SW' : 'HW';
@@ -2875,6 +2876,13 @@
       if (select.options[idx]) select.options[idx].textContent = `${state.solved[lvl.id] ? '✓ ' : ''}${levelLabel(idx)}`;
     });
     select.value = String(state.currentLevelIdx);
+    refreshRefButton();
+  }
+
+  // The reference solution is a reward: it shows only once the level is solved.
+  function refreshRefButton() {
+    const level = getCurrentLevel();
+    document.getElementById('btn-load-ref').classList.toggle('hidden', !(level && state.solved[level.id]));
   }
 
   function spawnChip(type) {
