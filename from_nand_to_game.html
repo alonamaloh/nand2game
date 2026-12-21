@@ -277,8 +277,10 @@
         </div>
 
         <div class="flex items-center gap-2 shrink-0 text-xs font-mono text-slate-300">
-          <span>TICK: <strong id="readout-tick" class="text-sky-400">0</strong></span>
-          <div class="w-px h-4 bg-slate-700 hidden sm:block"></div>
+          <div id="tick-readout" class="flex items-center gap-2">
+            <span>TICK: <strong id="readout-tick" class="text-sky-400">0</strong></span>
+            <div class="w-px h-4 bg-slate-700 hidden sm:block"></div>
+          </div>
           <div class="flex items-center gap-1">
             <button id="btn-zoom-out" class="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold" title="Zoom Out">-</button>
             <button id="btn-zoom-fit" class="px-2 h-7 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px]" title="Fit Circuit">Fit</button>
@@ -1686,6 +1688,11 @@
 
     const isSw = level.mode === 'software';
     const runsPrograms = isSw || !!level.isCpuDesignLevel;
+    // The clock only matters once the level has memory (DFFs and up).
+    const usesClock = runsPrograms || (level.tests || []).some(t => t.tick);
+    document.getElementById('btn-clock-step').classList.toggle('hidden', !usesClock);
+    document.getElementById('btn-clock-reset').classList.toggle('hidden', !usesClock);
+    document.getElementById('tick-readout').classList.toggle('hidden', !usesClock);
     document.getElementById('toolbox-panel').classList.toggle('hidden', isSw);
     document.getElementById('btn-mobile-toolbox').classList.toggle('hidden', isSw);
     document.getElementById('software-panel').classList.toggle('hidden', !isSw);
