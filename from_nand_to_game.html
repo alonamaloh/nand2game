@@ -97,6 +97,12 @@
       transform: scale(1.25);
       border-color: #38bdf8;
     }
+    .pin-dot.bus-16 {
+      width: 15px;
+      height: 15px;
+      border-radius: 4px;
+      border-color: #a78bfa !important;
+    }
     .pin-dot.bus-4 {
       border-radius: 3px;
       border-color: #fbbf24;
@@ -526,34 +532,6 @@
       eval: (_inp, st) => ({ Q: st.q }),
       tick: (inp) => ({ q: inp.D === null ? null : (inp.D & 1) })
     },
-    MUX: {
-      name: 'MUX',
-      desc: '1-bit 2:1 Multiplexer',
-      nandCount: 4,
-      delay: 3,
-      sequential: false,
-      inputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }, { name: 'SEL', bits: 1 }],
-      outputs: [{ name: 'OUT', bits: 1 }],
-      eval: (inp) => {
-        if (inp.SEL === 0) return { OUT: inp.A };
-        if (inp.SEL === 1) return { OUT: inp.B };
-        return { OUT: (inp.A !== null && inp.A === inp.B) ? inp.A : null };
-      }
-    },
-    MUX4: {
-      name: 'MUX4',
-      desc: '4-bit 2:1 Multiplexer',
-      nandCount: 16,
-      delay: 3,
-      sequential: false,
-      inputs: [{ name: 'A', bits: 4 }, { name: 'B', bits: 4 }, { name: 'SEL', bits: 1 }],
-      outputs: [{ name: 'OUT', bits: 4 }],
-      eval: (inp) => {
-        if (inp.SEL === 0) return { OUT: inp.A };
-        if (inp.SEL === 1) return { OUT: inp.B };
-        return { OUT: (inp.A !== null && inp.A === inp.B) ? inp.A : null };
-      }
-    },
     SPLIT4: {
       name: 'SPLIT4',
       desc: 'Split 4-bit bus into 4 bits',
@@ -606,16 +584,6 @@
       outputs: [{ name: 'OUT', bits: 4 }],
       eval: (_inp, _st, cfg) => ({ OUT: (cfg && cfg.val !== undefined ? cfg.val : 0) & 15 })
     },
-    EQ0: {
-      name: 'EQ0',
-      desc: '1 if 4-bit input == 0',
-      nandCount: 5,
-      delay: 3,
-      sequential: false,
-      inputs: [{ name: 'IN', bits: 4 }],
-      outputs: [{ name: 'Z', bits: 1 }],
-      eval: (inp) => ({ Z: inp.IN === null ? null : ((inp.IN & 15) === 0 ? 1 : 0) })
-    },
     PC4: {
       name: 'PC4',
       desc: '4-bit Program Counter',
@@ -657,6 +625,7 @@
       id: 1,
       mode: 'hardware',
       chipName: 'NOT',
+      widen: { kind: 'bitwise', names: { 4: 'NOT4', 16: 'NOT16' } },
       spec: (i) => ({ OUT: i.A ? 0 : 1 }),
       title: 'NOT Gate',
       desc: 'Build a NOT gate using only NAND. Passing unlocks NOT as a reusable black-box chip.',
@@ -684,6 +653,7 @@
       id: 2,
       mode: 'hardware',
       chipName: 'AND',
+      widen: { kind: 'bitwise', names: { 4: 'AND4', 16: 'AND16' } },
       spec: (i) => ({ OUT: i.A & i.B }),
       title: 'AND Gate',
       desc: 'Build an AND gate using NAND and your unlocked NOT chip.',
@@ -713,9 +683,45 @@
       })
     },
     {
+      id: 13,
+      mode: 'hardware',
+      chipName: 'OR',
+      widen: { kind: 'bitwise', names: { 4: 'OR4', 16: 'OR16' } },
+      spec: (i) => ({ OUT: i.A | i.B }),
+      title: 'OR Gate',
+      desc: 'OUT=1 when A or B (or both) is 1.',
+      inputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }],
+      outputs: [{ name: 'OUT', bits: 1 }],
+      primitives: ['NAND', 'GND', 'VCC'],
+      tests: [
+        { inputs: { A: 0, B: 0 }, expected: { OUT: 0 } },
+        { inputs: { A: 0, B: 1 }, expected: { OUT: 1 } },
+        { inputs: { A: 1, B: 0 }, expected: { OUT: 1 } },
+        { inputs: { A: 1, B: 1 }, expected: { OUT: 1 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_A', type: 'INPUT', pinName: 'A', bits: 1, x: 80, y: 120 },
+          { id: 'in_B', type: 'INPUT', pinName: 'B', bits: 1, x: 80, y: 260 },
+          { id: 'na', type: 'NOT', x: 270, y: 110 },
+          { id: 'nb', type: 'NOT', x: 270, y: 250 },
+          { id: 'g', type: 'NAND', x: 460, y: 170 },
+          { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 1, x: 650, y: 185 }
+        ],
+        wires: [
+          { from: 'in_A', fromPin: 'OUT', to: 'na', toPin: 'A' },
+          { from: 'in_B', fromPin: 'OUT', to: 'nb', toPin: 'A' },
+          { from: 'na', fromPin: 'OUT', to: 'g', toPin: 'A' },
+          { from: 'nb', fromPin: 'OUT', to: 'g', toPin: 'B' },
+          { from: 'g', fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' }
+        ]
+      })
+    },
+    {
       id: 3,
       mode: 'hardware',
       chipName: 'XOR',
+      widen: { kind: 'bitwise', names: { 4: 'XOR4', 16: 'XOR16' } },
       spec: (i) => ({ OUT: i.A ^ i.B }),
       title: 'XOR Gate',
       desc: 'Build an Exclusive-OR (XOR) gate. Outputs 1 when A and B differ.',
@@ -748,6 +754,119 @@
           { from: 'n2', fromPin: 'OUT', to: 'n4', toPin: 'A' },
           { from: 'n3', fromPin: 'OUT', to: 'n4', toPin: 'B' },
           { from: 'n4', fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 14,
+      mode: 'hardware',
+      chipName: 'MUX',
+      widen: { kind: 'bitwise', shared: ['SEL'], names: { 4: 'MUX4', 16: 'MUX16' } },
+      spec: (i) => ({ OUT: i.SEL ? i.B : i.A }),
+      title: 'Multiplexer (MUX)',
+      desc: 'A switch for signals: OUT = A when SEL=0, and OUT = B when SEL=1.',
+      inputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }, { name: 'SEL', bits: 1 }],
+      outputs: [{ name: 'OUT', bits: 1 }],
+      primitives: ['NAND', 'GND', 'VCC'],
+      tests: [
+        { inputs: { A: 1, B: 0, SEL: 0 }, expected: { OUT: 1 } },
+        { inputs: { A: 1, B: 0, SEL: 1 }, expected: { OUT: 0 } },
+        { inputs: { A: 0, B: 1, SEL: 0 }, expected: { OUT: 0 } },
+        { inputs: { A: 0, B: 1, SEL: 1 }, expected: { OUT: 1 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_A', type: 'INPUT', pinName: 'A', bits: 1, x: 60, y: 80 },
+          { id: 'in_B', type: 'INPUT', pinName: 'B', bits: 1, x: 60, y: 220 },
+          { id: 'in_SEL', type: 'INPUT', pinName: 'SEL', bits: 1, x: 60, y: 360 },
+          { id: 'ns', type: 'NOT', x: 250, y: 330 },
+          { id: 'ga', type: 'NAND', x: 440, y: 80 },
+          { id: 'gb', type: 'NAND', x: 440, y: 250 },
+          { id: 'g', type: 'NAND', x: 620, y: 160 },
+          { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 1, x: 800, y: 175 }
+        ],
+        wires: [
+          { from: 'in_SEL', fromPin: 'OUT', to: 'ns', toPin: 'A' },
+          { from: 'in_A', fromPin: 'OUT', to: 'ga', toPin: 'A' },
+          { from: 'ns', fromPin: 'OUT', to: 'ga', toPin: 'B' },
+          { from: 'in_B', fromPin: 'OUT', to: 'gb', toPin: 'A' },
+          { from: 'in_SEL', fromPin: 'OUT', to: 'gb', toPin: 'B' },
+          { from: 'ga', fromPin: 'OUT', to: 'g', toPin: 'A' },
+          { from: 'gb', fromPin: 'OUT', to: 'g', toPin: 'B' },
+          { from: 'g', fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 15,
+      mode: 'hardware',
+      chipName: 'DMUX',
+      widen: { kind: 'bitwise', shared: ['SEL'], names: { 4: 'DMUX4', 16: 'DMUX16' } },
+      spec: (i) => ({ A: i.SEL ? 0 : i.IN, B: i.SEL ? i.IN : 0 }),
+      title: 'Demultiplexer (DMUX)',
+      desc: 'The opposite of MUX: send IN to output A when SEL=0, or to output B when SEL=1. The other output is 0.',
+      inputs: [{ name: 'IN', bits: 1 }, { name: 'SEL', bits: 1 }],
+      outputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }],
+      primitives: ['NAND', 'GND', 'VCC'],
+      tests: [
+        { inputs: { IN: 1, SEL: 0 }, expected: { A: 1, B: 0 } },
+        { inputs: { IN: 1, SEL: 1 }, expected: { A: 0, B: 1 } },
+        { inputs: { IN: 0, SEL: 0 }, expected: { A: 0, B: 0 } },
+        { inputs: { IN: 0, SEL: 1 }, expected: { A: 0, B: 0 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_IN', type: 'INPUT', pinName: 'IN', bits: 1, x: 60, y: 110 },
+          { id: 'in_SEL', type: 'INPUT', pinName: 'SEL', bits: 1, x: 60, y: 280 },
+          { id: 'ns', type: 'NOT', x: 250, y: 260 },
+          { id: 'aa', type: 'AND', x: 440, y: 90 },
+          { id: 'ab', type: 'AND', x: 440, y: 270 },
+          { id: 'out_A', type: 'OUTPUT', pinName: 'A', bits: 1, x: 640, y: 105 },
+          { id: 'out_B', type: 'OUTPUT', pinName: 'B', bits: 1, x: 640, y: 285 }
+        ],
+        wires: [
+          { from: 'in_SEL', fromPin: 'OUT', to: 'ns', toPin: 'A' },
+          { from: 'in_IN', fromPin: 'OUT', to: 'aa', toPin: 'A' },
+          { from: 'ns', fromPin: 'OUT', to: 'aa', toPin: 'B' },
+          { from: 'in_IN', fromPin: 'OUT', to: 'ab', toPin: 'A' },
+          { from: 'in_SEL', fromPin: 'OUT', to: 'ab', toPin: 'B' },
+          { from: 'aa', fromPin: 'OUT', to: 'out_A', toPin: 'IN' },
+          { from: 'ab', fromPin: 'OUT', to: 'out_B', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 16,
+      mode: 'hardware',
+      chipName: 'HALF_ADD',
+      spec: (i) => ({ SUM: i.A ^ i.B, CARRY: i.A & i.B }),
+      title: 'Half Adder',
+      desc: 'Add two bits. SUM is the low bit of A+B, CARRY is the high bit (1 only for 1+1).',
+      inputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }],
+      outputs: [{ name: 'SUM', bits: 1 }, { name: 'CARRY', bits: 1 }],
+      primitives: ['NAND', 'GND', 'VCC'],
+      tests: [
+        { inputs: { A: 0, B: 0 }, expected: { SUM: 0, CARRY: 0 } },
+        { inputs: { A: 0, B: 1 }, expected: { SUM: 1, CARRY: 0 } },
+        { inputs: { A: 1, B: 0 }, expected: { SUM: 1, CARRY: 0 } },
+        { inputs: { A: 1, B: 1 }, expected: { SUM: 0, CARRY: 1 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_A', type: 'INPUT', pinName: 'A', bits: 1, x: 80, y: 110 },
+          { id: 'in_B', type: 'INPUT', pinName: 'B', bits: 1, x: 80, y: 260 },
+          { id: 'x', type: 'XOR', x: 300, y: 100 },
+          { id: 'a', type: 'AND', x: 300, y: 260 },
+          { id: 'out_SUM', type: 'OUTPUT', pinName: 'SUM', bits: 1, x: 520, y: 115 },
+          { id: 'out_CARRY', type: 'OUTPUT', pinName: 'CARRY', bits: 1, x: 520, y: 275 }
+        ],
+        wires: [
+          { from: 'in_A', fromPin: 'OUT', to: 'x', toPin: 'A' },
+          { from: 'in_B', fromPin: 'OUT', to: 'x', toPin: 'B' },
+          { from: 'in_A', fromPin: 'OUT', to: 'a', toPin: 'A' },
+          { from: 'in_B', fromPin: 'OUT', to: 'a', toPin: 'B' },
+          { from: 'x', fromPin: 'OUT', to: 'out_SUM', toPin: 'IN' },
+          { from: 'a', fromPin: 'OUT', to: 'out_CARRY', toPin: 'IN' }
         ]
       })
     },
@@ -808,6 +927,7 @@
       id: 5,
       mode: 'hardware',
       chipName: 'ADD4',
+      widen: { kind: 'chain', carryIn: 'CIN', carryOut: 'COUT', names: { 16: 'ADD16' } },
       spec: (i) => { const t = i.A + i.B + i.CIN; return { SUM: t & 15, COUT: t >> 4 }; },
       title: '4-Bit Adder',
       desc: 'Chain 4 FULL_ADD chips with SPLIT4 and JOIN4 to add two 4-bit numbers + CIN.',
@@ -857,6 +977,46 @@
           { from: 'fa3', fromPin: 'SUM', to: 'jn', toPin: 'B3' },
           { from: 'jn', fromPin: 'OUT', to: 'out_SUM', toPin: 'IN' },
           { from: 'fa3', fromPin: 'COUT', to: 'out_COUT', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 17,
+      mode: 'hardware',
+      chipName: 'EQ0',
+      widen: { kind: 'reduce', names: { 16: 'EQ0_16' } },
+      spec: (i) => ({ Z: i.IN === 0 ? 1 : 0 }),
+      title: 'Zero Detector',
+      desc: 'Z=1 exactly when all four bits of IN are 0. SPLIT4 gives you the separate bits.',
+      inputs: [{ name: 'IN', bits: 4 }],
+      outputs: [{ name: 'Z', bits: 1 }],
+      primitives: ['NAND', 'GND', 'VCC', 'SPLIT4'],
+      tests: [
+        { inputs: { IN: 0 }, expected: { Z: 1 } },
+        { inputs: { IN: 1 }, expected: { Z: 0 } },
+        { inputs: { IN: 8 }, expected: { Z: 0 } },
+        { inputs: { IN: 15 }, expected: { Z: 0 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_IN', type: 'INPUT', pinName: 'IN', bits: 4, x: 60, y: 180 },
+          { id: 'sp', type: 'SPLIT4', x: 230, y: 140 },
+          { id: 'o1', type: 'OR', x: 420, y: 80 },
+          { id: 'o2', type: 'OR', x: 420, y: 260 },
+          { id: 'o3', type: 'OR', x: 600, y: 170 },
+          { id: 'n', type: 'NOT', x: 770, y: 185 },
+          { id: 'out_Z', type: 'OUTPUT', pinName: 'Z', bits: 1, x: 940, y: 185 }
+        ],
+        wires: [
+          { from: 'in_IN', fromPin: 'OUT', to: 'sp', toPin: 'IN' },
+          { from: 'sp', fromPin: 'B0', to: 'o1', toPin: 'A' },
+          { from: 'sp', fromPin: 'B1', to: 'o1', toPin: 'B' },
+          { from: 'sp', fromPin: 'B2', to: 'o2', toPin: 'A' },
+          { from: 'sp', fromPin: 'B3', to: 'o2', toPin: 'B' },
+          { from: 'o1', fromPin: 'OUT', to: 'o3', toPin: 'A' },
+          { from: 'o2', fromPin: 'OUT', to: 'o3', toPin: 'B' },
+          { from: 'o3', fromPin: 'OUT', to: 'n', toPin: 'A' },
+          { from: 'n', fromPin: 'OUT', to: 'out_Z', toPin: 'IN' }
         ]
       })
     },
@@ -1030,7 +1190,7 @@
       desc: 'Use 4 DFFs and 4 MUXes: when LOAD=1, store D on clock tick; when LOAD=0, hold previous value.',
       inputs: [{ name: 'D', bits: 4 }, { name: 'LOAD', bits: 1 }],
       outputs: [{ name: 'OUT', bits: 4 }],
-      primitives: ['NAND', 'GND', 'VCC', 'DFF', 'MUX', 'SPLIT4', 'JOIN4'],
+      primitives: ['NAND', 'GND', 'VCC', 'DFF', 'SPLIT4', 'JOIN4'],
       tests: [
         { tick: true, inputs: { D: 5, LOAD: 1 }, expected: { OUT: 5 } },
         { tick: true, inputs: { D: 12, LOAD: 0 }, expected: { OUT: 5 } },
@@ -1088,7 +1248,7 @@
       descArchitect: 'Wire a 4-bit CPU (OUT = ACC) from PC4, ROM16, REG4 and ADD4. Choose your own opcodes in the left panel; Verify runs test programs built from them.',
       inputs: [{ name: 'IN_A', bits: 4 }, { name: 'IN_B', bits: 4 }],
       outputs: [{ name: 'OUT', bits: 4 }, { name: 'HALT', bits: 1 }],
-      primitives: ['NAND', 'GND', 'VCC', 'DFF', 'MUX', 'MUX4', 'SPLIT4', 'JOIN4', 'CONST4', 'EQ0', 'PC4', 'ROM16'],
+      primitives: ['NAND', 'GND', 'VCC', 'DFF', 'SPLIT4', 'JOIN4', 'CONST4', 'PC4', 'ROM16'],
       isCpuDesignLevel: true,
       // Behavioural tests: each program is written with behaviour keys, then encoded
       // with the player's own opcodes. "cycles" = clock ticks until HALT reads 1.
@@ -1250,8 +1410,13 @@
       const lvl = LEVELS[i];
       if (lvl.mode === 'hardware' && !lvl.isCpuDesignLevel && lvl.unlocks !== false && !state.unlockedChips[lvl.chipName]) {
         // Lent by the game because the player skipped ahead.
+        for (const n of lvl.refSolution().nodes) ensureChipType(n.type);
         state.unlockedChips[lvl.chipName] = makeChipRecord(lvl, lvl.refSolution(), true);
       }
+    }
+    // Parts that reference designs use (e.g. MUX4 in the CPU), up to and including this level
+    for (let i = 0; i <= Math.min(upToLevelIdx, LEVELS.length - 1); i++) {
+      if (LEVELS[i].refSolution) for (const n of LEVELS[i].refSolution().nodes) ensureChipType(n.type);
     }
   }
 
@@ -1348,10 +1513,130 @@
         sequential: false,
         inputs: def.inputs,
         outputs: def.outputs,
-        eval: (inp) => tableEval(def, inp)
+        eval: (inp) => (def.widenOf ? widenEval(def, inp) : tableEval(def, inp))
       });
     }
     return fastPrimCache.get(def);
+  }
+
+  // ---- Widen ----------------------------------------------------------------
+  // A level declares its chip's shape; the every-input check proved the small
+  // chip right, so the wide one built from copies of it is right too.
+  //   bitwise: one copy per bit (shared inputs like SEL go to every copy)
+  //   chain:   copies in a row, each carry-out feeding the next carry-in
+  //   reduce:  one copy per 4-bit chunk, answers combined with AND
+  const WIDE_INDEX = {};   // wide chip name -> { lvl, width }
+  for (const lvl of LEVELS) {
+    if (!lvl.widen) continue;
+    for (const [w, name] of Object.entries(lvl.widen.names)) WIDE_INDEX[name] = { lvl, width: Number(w) };
+  }
+
+  function widenedRecord(lvl, width) {
+    const base = state.unlockedChips[lvl.chipName];
+    if (!base || !base.table) return null;
+    const wd = lvl.widen;
+    const andCost = (state.unlockedChips.AND && state.unlockedChips.AND.nands) || 2;
+    const andDelay = (state.unlockedChips.AND && state.unlockedChips.AND.delay) || 2;
+    const rec = { name: wd.names[width], widenOf: lvl.chipName, kind: wd.kind, width, shared: wd.shared || [], carryIn: wd.carryIn, carryOut: wd.carryOut };
+    if (wd.kind === 'bitwise') {
+      const shared = new Set(rec.shared);
+      rec.inputs = base.inputs.map(p => ({ name: p.name, bits: shared.has(p.name) ? 1 : width }));
+      rec.outputs = base.outputs.map(p => ({ name: p.name, bits: width }));
+      rec.nands = base.nands * width;
+      rec.delay = base.delay;
+    } else if (wd.kind === 'chain') {
+      const step = base.inputs.find(p => p.name !== wd.carryIn).bits;
+      const copies = width / step;
+      rec.inputs = base.inputs.map(p => ({ name: p.name, bits: p.name === wd.carryIn ? 1 : width }));
+      rec.outputs = base.outputs.map(p => ({ name: p.name, bits: p.name === wd.carryOut ? 1 : width }));
+      rec.nands = base.nands * copies;
+      rec.delay = base.delay * copies;
+    } else {
+      const step = base.inputs[0].bits;
+      const copies = width / step;
+      rec.inputs = [{ name: base.inputs[0].name, bits: width }];
+      rec.outputs = base.outputs.map(p => ({ ...p }));
+      rec.nands = base.nands * copies + (copies - 1) * andCost;
+      rec.delay = base.delay + Math.ceil(Math.log2(copies)) * andDelay;
+    }
+    return rec;
+  }
+
+  function widenEval(def, inp) {
+    const base = state.unlockedChips[def.widenOf];
+    const isX = (v) => v === null || v === undefined;
+    if (def.kind === 'bitwise') {
+      const shared = new Set(def.shared);
+      const out = {};
+      const unknown = {};
+      for (const p of def.outputs) out[p.name] = 0;
+      for (let i = 0; i < def.width; i++) {
+        const b = {};
+        for (const p of base.inputs) {
+          const v = inp[p.name];
+          b[p.name] = isX(v) ? null : (shared.has(p.name) ? v : (v >> i) & 1);
+        }
+        const r = tableEval(base, b);
+        for (const p of def.outputs) {
+          if (r[p.name] === null) unknown[p.name] = true;
+          else out[p.name] |= r[p.name] << i;
+        }
+      }
+      for (const k in unknown) out[k] = null;
+      return out;
+    }
+    if (def.kind === 'chain') {
+      const step = base.inputs.find(p => p.name !== def.carryIn).bits;
+      const mask = (1 << step) - 1;
+      let carry = isX(inp[def.carryIn]) ? null : inp[def.carryIn];
+      const out = {};
+      for (const p of def.outputs) if (p.name !== def.carryOut) out[p.name] = 0;
+      for (let k = 0; k < def.width / step; k++) {
+        const b = { [def.carryIn]: carry };
+        for (const p of base.inputs) {
+          if (p.name === def.carryIn) continue;
+          const v = inp[p.name];
+          b[p.name] = isX(v) ? null : (v >> (k * step)) & mask;
+        }
+        const r = tableEval(base, b);
+        for (const p of def.outputs) {
+          if (p.name === def.carryOut) continue;
+          if (r[p.name] === null || out[p.name] === null) out[p.name] = null;
+          else out[p.name] |= r[p.name] << (k * step);
+        }
+        carry = r[def.carryOut];
+      }
+      out[def.carryOut] = carry;
+      return out;
+    }
+    const inName = def.inputs[0].name;
+    const outName = def.outputs[0].name;
+    const step = base.inputs[0].bits;
+    const mask = (1 << step) - 1;
+    const v = inp[inName];
+    let res = 1;
+    for (let k = 0; k < def.width / step; k++) {
+      const r = tableEval(base, { [inName]: isX(v) ? null : (v >> (k * step)) & mask })[outName];
+      if (r === 0) return { [outName]: 0 };
+      if (r === null) res = null;
+    }
+    return { [outName]: res };
+  }
+
+  // Make sure a chip type exists: lend a level's chip, or widen one.
+  function ensureChipType(type) {
+    if (PRIMITIVES[type] || state.unlockedChips[type]) return;
+    const w = WIDE_INDEX[type];
+    const lvl = w ? w.lvl : LEVELS.find(l => l.chipName === type && l.mode === 'hardware' && l.unlocks !== false && !l.isCpuDesignLevel);
+    if (!lvl) return;
+    if (!state.unlockedChips[lvl.chipName]) {
+      for (const n of lvl.refSolution().nodes) ensureChipType(n.type);
+      state.unlockedChips[lvl.chipName] = makeChipRecord(lvl, lvl.refSolution(), true);
+    }
+    if (w) {
+      const rec = widenedRecord(lvl, w.width);
+      if (rec) { if (state.unlockedChips[lvl.chipName].fromRef) rec.fromRef = true; state.unlockedChips[type] = rec; }
+    }
   }
 
   // Older saves have chips without tables: add them now.
@@ -1414,7 +1699,7 @@
             subOut.set(node.pinName, { id, pin: 'OUT' });
           }
           addIn(`${node.id}:IN`, { id, pin: 'IN' });
-        } else if (PRIMITIVES[node.type] || (getChipDef(node.type) && getChipDef(node.type).table)) {
+        } else if (PRIMITIVES[node.type] || (getChipDef(node.type) && (getChipDef(node.type).table || getChipDef(node.type).widenOf))) {
           const prim = PRIMITIVES[node.type] || fastPrimFor(getChipDef(node.type));
           const id = `${prefix}${node.id}`;
           const cfg = node.config ? { ...node.config } : {};
@@ -2021,6 +2306,7 @@
       state.board = state.savedBoards[level.id]
         ? JSON.parse(JSON.stringify(state.savedBoards[level.id]))
         : createEmptyBoardForLevel(level);
+      for (const n of state.board.nodes) ensureChipType(n.type);
       renderToolbox();
       if (level.isCpuDesignLevel) renderEncodingPanel();
     }
@@ -2046,10 +2332,15 @@
     list.innerHTML = '';
 
     const items = [...level.primitives];
+    const widenFor = {};   // base chip -> its level (for the Widen buttons)
     for (let i = 0; i < state.currentLevelIdx; i++) {
       const prev = LEVELS[i];
       if (prev.mode === 'hardware' && state.unlockedChips[prev.chipName]) {
         items.push(prev.chipName);
+        if (prev.widen) {
+          widenFor[prev.chipName] = prev;
+          for (const name of Object.values(prev.widen.names)) if (state.unlockedChips[name]) items.push(name);
+        }
       }
     }
 
@@ -2066,7 +2357,7 @@
       btn.innerHTML = `
         <div class="min-w-0">
           <div class="font-mono text-xs font-bold truncate">${def.name}</div>
-          <div class="text-[10px] text-slate-400 truncate">${isCustom ? 'Unlocked Black-Box' : def.desc}</div>
+          <div class="text-[10px] text-slate-400 truncate">${def.widenOf ? `Widened ${def.widenOf}` : (isCustom ? 'Unlocked Black-Box' : def.desc)}</div>
         </div>
         <span class="text-xs font-mono text-sky-400 shrink-0">+</span>
       `;
@@ -2075,6 +2366,28 @@
         closeMobileToolbox();
       });
       list.appendChild(btn);
+
+      const wl = widenFor[type];
+      if (wl && def.table) {
+        const missing = Object.entries(wl.widen.names).filter(([, name]) => !state.unlockedChips[name]);
+        if (missing.length) {
+          const row = document.createElement('div');
+          row.className = 'flex flex-wrap gap-1 -mt-1 pl-2';
+          row.innerHTML = missing.map(([w, name]) => `
+            <button data-widen="${name}" class="px-2 py-0.5 rounded border border-violet-700/70 bg-violet-950/40 hover:bg-violet-900/50 text-violet-200 text-[10px] font-mono" title="Build ${name} from copies of your ${type}">&#8660; Widen to ${w} bits</button>
+          `).join('');
+          row.querySelectorAll('[data-widen]').forEach(b => b.addEventListener('click', () => {
+            const name = b.dataset.widen;
+            const rec = widenedRecord(wl, WIDE_INDEX[name].width);
+            if (!rec) return;
+            state.unlockedChips[name] = rec;
+            renderToolbox();
+            persist();
+            showToast(`${name} built from copies of your ${type} (${rec.nands} NANDs).`, 'success');
+          }));
+          list.appendChild(row);
+        }
+      }
     });
 
     const unlockedNames = Object.keys(state.unlockedChips)
@@ -2210,6 +2523,8 @@
     document.getElementById('metric-delay-unit').classList.toggle('hidden', state.sim.metrics.hasLoop);
   }
 
+  const busClass = (bits) => (bits >= 16 ? 'bus-4 bus-16' : bits > 1 ? 'bus-4' : '');
+
   function renderBoard() {
     const layer = document.getElementById('node-layer');
     layer.innerHTML = '';
@@ -2231,12 +2546,14 @@
             <span class="text-[9px] font-mono text-slate-400">${node.bits}b</span>
           </div>
           <div class="px-2 py-1 flex items-center justify-between gap-2">
-            <button data-toggle-input="${node.pinName}" data-bits="${node.bits}" class="px-3 py-1.5 rounded font-mono text-xs font-bold border transition ${
+            ${node.bits > 4 ? `<input type="number" min="0" max="${(1 << node.bits) - 1}" value="${val}" data-num-input="${node.pinName}" data-bits="${node.bits}"
+              class="w-20 px-2 py-1.5 rounded font-mono text-xs font-bold border bg-slate-950 border-violet-700 text-violet-200 focus:outline-none focus:border-sky-500" title="Type a number" />`
+            : `<button data-toggle-input="${node.pinName}" data-bits="${node.bits}" class="px-3 py-1.5 rounded font-mono text-xs font-bold border transition ${
               val ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300' : 'bg-slate-950 border-slate-700 text-slate-400'
-            }" title="Tap to toggle / increment">${val}</button>
+            }" title="Tap to toggle / increment">${val}</button>`}
             <div class="pin-row">
               <div class="pin-hit" data-node="${node.id}" data-dir="OUT" data-pin="OUT" data-bits="${node.bits}">
-                <div class="pin-dot ${node.bits === 4 ? 'bus-4' : ''}"></div>
+                <div class="pin-dot ${busClass(node.bits)}"></div>
               </div>
             </div>
           </div>
@@ -2250,7 +2567,7 @@
           <div class="px-2 py-1 flex items-center justify-between gap-2">
             <div class="pin-row">
               <div class="pin-hit" data-node="${node.id}" data-dir="IN" data-pin="IN" data-bits="${node.bits}">
-                <div class="pin-dot ${node.bits === 4 ? 'bus-4' : ''}"></div>
+                <div class="pin-dot ${busClass(node.bits)}"></div>
               </div>
             </div>
             <div data-out-val="${node.pinName}" class="px-3 py-1.5 rounded font-mono text-xs font-bold bg-slate-950 border border-slate-700 text-slate-400">X</div>
@@ -2271,7 +2588,7 @@
         const inHtml = def.inputs.map(p => `
           <div class="pin-row">
             <div class="pin-hit" data-node="${node.id}" data-dir="IN" data-pin="${p.name}" data-bits="${p.bits}">
-              <div class="pin-dot ${p.bits === 4 ? 'bus-4' : ''}"></div>
+              <div class="pin-dot ${busClass(p.bits)}"></div>
             </div>
             <span class="text-[10px] font-mono text-slate-300 pr-1">${p.name}</span>
           </div>
@@ -2281,7 +2598,7 @@
           <div class="pin-row justify-end">
             <span class="text-[10px] font-mono text-slate-300 pl-1">${p.name}</span>
             <div class="pin-hit" data-node="${node.id}" data-dir="OUT" data-pin="${p.name}" data-bits="${p.bits}">
-              <div class="pin-dot ${p.bits === 4 ? 'bus-4' : ''}"></div>
+              <div class="pin-dot ${busClass(p.bits)}"></div>
             </div>
           </div>
         `).join('');
@@ -2460,6 +2777,18 @@
         btn.className = `px-3 py-1.5 rounded font-mono text-xs font-bold border transition ${
           active ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300' : 'bg-slate-950 border-slate-700 text-slate-400'
         }`;
+        evaluateAndRedraw();
+      });
+    });
+
+    // Wide inputs: type a number
+    layer.querySelectorAll('[data-num-input]').forEach(inp => {
+      inp.addEventListener('pointerdown', (e) => e.stopPropagation());
+      inp.addEventListener('change', () => {
+        const bits = parseInt(inp.dataset.bits, 10);
+        const v = Math.max(0, Math.min((2 ** bits) - 1, parseInt(inp.value, 10) || 0));
+        inp.value = v;
+        state.manualInputs[inp.dataset.numInput] = v;
         evaluateAndRedraw();
       });
     });
@@ -2645,7 +2974,7 @@
       const vis = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       vis.setAttribute('d', d);
       vis.setAttribute('class', `wire-visible ${val === null ? 'wire-floating' : ''} ${isSelected ? 'wire-selected' : ''}`);
-      vis.setAttribute('stroke-width', bits > 1 ? '3.5' : '2.4');
+      vis.setAttribute('stroke-width', bits >= 16 ? '4.5' : bits > 1 ? '3.5' : '2.4');
       vis.setAttribute('stroke', val === null ? '#f59e0b' : (val > 0 ? (bits > 1 ? '#f59e0b' : '#10b981') : '#475569'));
       wireGroup.appendChild(vis);
 
@@ -3197,7 +3526,7 @@
     const N = PRIMITIVES.NAND.eval;
     check('NAND: a 0 input wins over X', () => N({ A: 0, B: null }).OUT === 1);
     check('NAND: 1 and X gives X', () => N({ A: 1, B: null }).OUT === null);
-    check('MUX: unknown SEL, equal inputs', () => PRIMITIVES.MUX.eval({ A: 1, B: 1, SEL: null }).OUT === 1);
+    check('MUX chip: unknown SEL, equal inputs gives that input', () => tableEval(state.unlockedChips.MUX, { A: 1, B: 1, SEL: null }).OUT === 1);
 
     for (const lvl of LEVELS.filter(l => l.mode === 'hardware' && !l.isCpuDesignLevel)) {
       check(`${lvl.title}: reference passes, no floating inputs`, () => {
@@ -3331,6 +3660,38 @@
       return (listedOk && !exhaustiveRow.pass) || `listed ok=${listedOk}, every-input row pass=${exhaustiveRow.pass}`;
     });
     check('Unlocked combinational chips get a fast table', () => ['NOT', 'AND', 'XOR', 'FULL_ADD', 'ADD4'].every(n => state.unlockedChips[n] && state.unlockedChips[n].table) || 'missing');
+    for (const t of ['NOT16', 'OR4', 'MUX16', 'DMUX4', 'ADD16', 'EQ0_16']) ensureChipType(t);
+    const rnd = (bits) => Math.floor(Math.random() * 2 ** bits);
+    check('Widen: ADD16 adds 16-bit numbers (500 random cases)', () => {
+      const d = state.unlockedChips.ADD16;
+      for (let k = 0; k < 500; k++) {
+        const a = rnd(16), b = rnd(16), c = rnd(1);
+        const r = widenEval(d, { A: a, B: b, CIN: c });
+        const t = a + b + c;
+        if (r.SUM !== (t & 0xFFFF) || r.COUT !== (t >> 16)) return `A=${a} B=${b} CIN=${c}: got ${r.SUM},${r.COUT}`;
+      }
+      return true;
+    });
+    check('Widen: MUX16 shares SEL across all bits', () => {
+      const d = state.unlockedChips.MUX16;
+      for (let k = 0; k < 200; k++) {
+        const a = rnd(16), b = rnd(16), s = rnd(1);
+        if (widenEval(d, { A: a, B: b, SEL: s }).OUT !== (s ? b : a)) return `A=${a} B=${b} SEL=${s}`;
+      }
+      return true;
+    });
+    check('Widen: NOT16, OR4, DMUX4, EQ0_16 behave', () => {
+      if (widenEval(state.unlockedChips.NOT16, { A: 0x1234 }).OUT !== (~0x1234 & 0xFFFF)) return 'NOT16';
+      if (widenEval(state.unlockedChips.OR4, { A: 5, B: 10 }).OUT !== 15) return 'OR4';
+      const dm = widenEval(state.unlockedChips.DMUX4, { IN: 9, SEL: 1 });
+      if (dm.A !== 0 || dm.B !== 9) return 'DMUX4';
+      const z = state.unlockedChips.EQ0_16;
+      if (widenEval(z, { IN: 0 }).Z !== 1 || widenEval(z, { IN: 0x0100 }).Z !== 0 || widenEval(z, { IN: 0x8000 }).Z !== 0) return 'EQ0_16';
+      if (widenEval(z, { IN: null }).Z !== null) return 'EQ0_16 with X input should be X';
+      return true;
+    });
+    check('Widen: cost is copies of your chip', () => state.unlockedChips.ADD16.nands === 4 * state.unlockedChips.ADD4.nands || `${state.unlockedChips.ADD16.nands}`);
+    check('Ready-made MUX, MUX4 and EQ0 are gone (players build them)', () => !PRIMITIVES.MUX && !PRIMITIVES.MUX4 && !PRIMITIVES.EQ0);
     check('Chips with memory do not get a table', () => !state.unlockedChips.SR_LATCH.table && !state.unlockedChips.REG4.table);
 
     const L7 = levelById(7);
