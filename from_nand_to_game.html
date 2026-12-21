@@ -657,6 +657,7 @@
       id: 1,
       mode: 'hardware',
       chipName: 'NOT',
+      spec: (i) => ({ OUT: i.A ? 0 : 1 }),
       title: 'NOT Gate',
       desc: 'Build a NOT gate using only NAND. Passing unlocks NOT as a reusable black-box chip.',
       inputs: [{ name: 'A', bits: 1 }],
@@ -683,6 +684,7 @@
       id: 2,
       mode: 'hardware',
       chipName: 'AND',
+      spec: (i) => ({ OUT: i.A & i.B }),
       title: 'AND Gate',
       desc: 'Build an AND gate using NAND and your unlocked NOT chip.',
       inputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }],
@@ -714,6 +716,7 @@
       id: 3,
       mode: 'hardware',
       chipName: 'XOR',
+      spec: (i) => ({ OUT: i.A ^ i.B }),
       title: 'XOR Gate',
       desc: 'Build an Exclusive-OR (XOR) gate. Outputs 1 when A and B differ.',
       inputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }],
@@ -752,6 +755,7 @@
       id: 4,
       mode: 'hardware',
       chipName: 'FULL_ADD',
+      spec: (i) => { const t = i.A + i.B + i.CIN; return { SUM: t & 1, COUT: t >> 1 }; },
       title: 'Full Adder',
       desc: 'Add three 1-bit inputs (A, B, CIN) to produce SUM and Carry-Out (COUT).',
       inputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }, { name: 'CIN', bits: 1 }],
@@ -804,6 +808,7 @@
       id: 5,
       mode: 'hardware',
       chipName: 'ADD4',
+      spec: (i) => { const t = i.A + i.B + i.CIN; return { SUM: t & 15, COUT: t >> 4 }; },
       title: '4-Bit Adder',
       desc: 'Chain 4 FULL_ADD chips with SPLIT4 and JOIN4 to add two 4-bit numbers + CIN.',
       inputs: [{ name: 'A', bits: 4 }, { name: 'B', bits: 4 }, { name: 'CIN', bits: 1 }],
@@ -1244,16 +1249,121 @@
     for (let i = 0; i < upToLevelIdx; i++) {
       const lvl = LEVELS[i];
       if (lvl.mode === 'hardware' && !lvl.isCpuDesignLevel && lvl.unlocks !== false && !state.unlockedChips[lvl.chipName]) {
-        const ref = lvl.refSolution();
-        state.unlockedChips[lvl.chipName] = {
-          name: lvl.chipName,
-          inputs: lvl.inputs,
-          outputs: lvl.outputs,
-          nodes: ref.nodes,
-          wires: ref.wires,
-          fromRef: true   // lent by the game because the player skipped ahead
-        };
+        // Lent by the game because the player skipped ahead.
+        state.unlockedChips[lvl.chipName] = makeChipRecord(lvl, lvl.refSolution(), true);
       }
+    }
+  }
+
+  // ---- Fast blocks -------------------------------------------------------
+  // A chip with no memory and at most MAX_TABLE_INPUT_BITS input bits is run
+  // on every possible input once; afterwards it simulates as one lookup.
+  const MAX_TABLE_INPUT_BITS = 12;
+  const portBits = (ports) => ports.reduce((n, p) => n + p.bits, 0);
+  function packPorts(ports, values) {
+    let v = 0;
+    let sh = 0;
+    for (const p of ports) { v += ((values[p.name] ?? 0) & ((1 << p.bits) - 1)) * 2 ** sh; sh += p.bits; }
+    return v;
+  }
+  function unpackPorts(ports, v) {
+    const o = {};
+    let sh = 0;
+    for (const p of ports) { o[p.name] = Math.floor(v / 2 ** sh) & ((1 << p.bits) - 1); sh += p.bits; }
+    return o;
+  }
+
+  // Run a board on every input combination. table = packed outputs per input
+  // (null if the board has memory, loops, X outputs or too many inputs).
+  // mismatch = first input where it disagrees with spec (if a spec is given).
+  function exhaustiveRun(inputs, outputs, board, spec) {
+    const nIn = portBits(inputs);
+    if (nIn > MAX_TABLE_INPUT_BITS) return { table: null, mismatch: null, cases: 0 };
+    const sim = compileNetlist(board);
+    const combinational = !sim.metrics.hasLoop && !sim.hasClockedParts;
+    let table = combinational ? new Array(2 ** nIn) : null;
+    let mismatch = null;
+    for (let idx = 0; idx < 2 ** nIn; idx++) {
+      const inp = unpackPorts(inputs, idx);
+      const out = sim.evaluate(inp);
+      if (table) {
+        if (!sim.status.settled || outputs.some(p => out[p.name] === null)) table = null;
+        else table[idx] = packPorts(outputs, out);
+      }
+      if (spec && !mismatch) {
+        const exp = spec(inp);
+        if (!sim.status.settled || outputs.some(p => exp[p.name] !== out[p.name])) mismatch = { inp, exp, got: out };
+      }
+      if (!table && (!spec || mismatch)) break;
+    }
+    return { table, mismatch, cases: 2 ** nIn };
+  }
+
+  function makeChipRecord(level, board, fromRef = false) {
+    const rec = {
+      name: level.chipName,
+      inputs: level.inputs,
+      outputs: level.outputs,
+      nodes: clone(board.nodes),
+      wires: clone(board.wires)
+    };
+    if (fromRef) rec.fromRef = true;
+    const m = compileNetlist(board).metrics;
+    rec.nands = m.nandCount;
+    rec.delay = m.criticalPath;
+    const ex = exhaustiveRun(level.inputs, level.outputs, board, null);
+    if (ex.table) rec.table = ex.table;
+    return rec;
+  }
+
+  // Look a fast chip up, even with unknown (X) inputs: an output is known
+  // only if every possible value of the unknown inputs gives the same answer.
+  function tableEval(def, inp) {
+    const ins = def.inputs;
+    const outs = def.outputs;
+    const isX = (v) => v === null || v === undefined;
+    if (!ins.some(p => isX(inp[p.name]))) return unpackPorts(outs, def.table[packPorts(ins, inp)]);
+    const result = {};
+    for (let idx = 0; idx < def.table.length; idx++) {
+      const cand = unpackPorts(ins, idx);
+      if (ins.some(p => !isX(inp[p.name]) && cand[p.name] !== inp[p.name])) continue;
+      const o = unpackPorts(outs, def.table[idx]);
+      for (const p of outs) {
+        const r = result[p.name];
+        if (r === undefined) result[p.name] = o[p.name];
+        else if (r !== null && r !== o[p.name]) result[p.name] = null;
+      }
+    }
+    for (const p of outs) if (result[p.name] === undefined) result[p.name] = null;
+    return result;
+  }
+
+  const fastPrimCache = new WeakMap();
+  function fastPrimFor(def) {
+    if (!fastPrimCache.has(def)) {
+      fastPrimCache.set(def, {
+        name: def.name,
+        nandCount: def.nands || 0,
+        delay: def.delay || 1,
+        sequential: false,
+        inputs: def.inputs,
+        outputs: def.outputs,
+        eval: (inp) => tableEval(def, inp)
+      });
+    }
+    return fastPrimCache.get(def);
+  }
+
+  // Older saves have chips without tables: add them now.
+  function upgradeChipTables() {
+    for (const lvl of LEVELS) {
+      const rec = state.unlockedChips[lvl.chipName];
+      if (!rec || rec.table || rec.noTable || !rec.nodes) continue;
+      const ex = exhaustiveRun(rec.inputs, rec.outputs, { nodes: rec.nodes, wires: rec.wires }, null);
+      if (ex.table) rec.table = ex.table; else rec.noTable = true;
+      const m = compileNetlist({ nodes: rec.nodes, wires: rec.wires }).metrics;
+      rec.nands = m.nandCount;
+      rec.delay = m.criticalPath;
     }
   }
 
@@ -1304,8 +1414,8 @@
             subOut.set(node.pinName, { id, pin: 'OUT' });
           }
           addIn(`${node.id}:IN`, { id, pin: 'IN' });
-        } else if (PRIMITIVES[node.type]) {
-          const prim = PRIMITIVES[node.type];
+        } else if (PRIMITIVES[node.type] || (getChipDef(node.type) && getChipDef(node.type).table)) {
+          const prim = PRIMITIVES[node.type] || fastPrimFor(getChipDef(node.type));
           const id = `${prefix}${node.id}`;
           const cfg = node.config ? { ...node.config } : {};
           if (node.type === 'ROM16' && customRom) cfg.rom = customRom;
@@ -1396,7 +1506,10 @@
 
     // ---- Metrics: silicon area and the longest gate chain (loops skipped) ----
     let totalNands = 0;
-    for (const n of real) if (n.prim) totalNands += n.prim.nandCount;
+    for (const n of real) {
+      if (!n.prim) continue;
+      totalNands += (n.primType === 'DFF' && state.dffNands) ? state.dffNands : n.prim.nandCount;
+    }
     const indeg = new Map(real.map(n => [n, 0]));
     const succ = new Map(real.map(n => [n, []]));
     for (const n of real) {
@@ -1552,6 +1665,7 @@
       getTopPinValue,
       getTopNodeState,
       hasCycle: false,   // loops are allowed now; "never settles" replaces this
+      hasClockedParts: seqNodes.length > 0,
       floatingInputs,
       metrics: { nandCount: totalNands, criticalPath: maxCriticalPath, hasLoop }
     };
@@ -2634,6 +2748,21 @@
       const gotStr = ([...Object.keys(expected), ...defined].map(k => `${k}=${fmtVal(out[k])}`).join(' ') || (settled ? 'settled' : '')) + (settled ? '' : ' (never settles)');
       return { pass, left: `#${i + 1} ${t.tick ? '[TICK] ' : ''}${inStr}`, right: `Exp: ${expStr} | Got: ${gotStr}` };
     });
+    if (level.spec) {
+      // The listed tests are examples; the real check is every possible input.
+      const ex = exhaustiveRun(level.inputs, level.outputs, board, level.spec);
+      if (ex.cases) {
+        const pass = !ex.mismatch;
+        if (!pass) allPass = false;
+        const show = (o, ports) => ports.map(p => `${p.name}=${fmtVal(o[p.name])}`).join(' ');
+        rows.push({
+          pass,
+          load: pass ? null : ex.mismatch.inp,
+          left: `Every input (${ex.cases} cases)`,
+          right: pass ? 'all correct' : `Wrong at ${show(ex.mismatch.inp, level.inputs)}: Exp ${show(ex.mismatch.exp, level.outputs)} | Got ${show(ex.mismatch.got, level.outputs)}`
+        });
+      }
+    }
     return { allPass, rows, sim };
   }
 
@@ -2697,7 +2826,7 @@
   // ---- UI ----
   function testRowsHtml(rows) {
     return rows.map((r, i) => `
-      <button data-load-test="${i}" class="w-full text-left flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-2.5 py-2 rounded border transition cursor-pointer hover:brightness-125 ${
+      <button data-load-test="${i}" ${r.load ? `data-load-inputs='${esc(JSON.stringify(r.load))}'` : ''} class="w-full text-left flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-2.5 py-2 rounded border transition cursor-pointer hover:brightness-125 ${
         r.pass ? 'bg-emerald-950/30 border-emerald-800/60 text-emerald-300' : 'bg-rose-950/30 border-rose-800/60 text-rose-300'
       }">
         <span>${esc(r.left)}${r.sub ? `<span class="block text-[10px] opacity-70">${esc(r.sub)}</span>` : ''}</span>
@@ -2864,6 +2993,7 @@
     const rows = testRowsHtml(res.rows);
     if (res.allPass && noFloating && level.unlocks === false) {
       state.savedBoards[level.id] = clone(state.board);
+      if (level.id === 12) state.dffNands = res.sim.metrics.nandCount;   // the DFF part now costs what yours did
       markSolved(level);
       showModal(`Level ${state.currentLevelIdx + 1} Passed!`, `
         <div class="text-emerald-300 mb-2">It works. (${res.sim.metrics.nandCount} NANDs.)</div>
@@ -2871,13 +3001,7 @@
         <div class="space-y-1.5">${rows}</div>
       `, state.currentLevelIdx < LEVELS.length - 1);
     } else if (res.allPass && noFloating) {
-      state.unlockedChips[level.chipName] = {
-        name: level.chipName,
-        inputs: level.inputs,
-        outputs: level.outputs,
-        nodes: clone(state.board.nodes),
-        wires: clone(state.board.wires)
-      };
+      state.unlockedChips[level.chipName] = makeChipRecord(level, state.board);
       state.savedBoards[level.id] = clone(state.board);
       renderToolbox();
       markSolved(level);
@@ -2898,7 +3022,18 @@
 
   function bindModalTestRows(level) {
     document.querySelectorAll('#modal-body [data-load-test]').forEach(btn => {
-      btn.addEventListener('click', () => loadTestCaseIntoWorkspace(level, parseInt(btn.dataset.loadTest, 10)));
+      btn.addEventListener('click', () => {
+        if (btn.dataset.loadInputs) {
+          document.getElementById('result-modal').classList.add('hidden');
+          state.manualInputs = JSON.parse(btn.dataset.loadInputs);
+          renderBoard();
+          evaluateAndRedraw();
+          showToast('Loaded the input where your chip is wrong.', 'info');
+          return;
+        }
+        const i = parseInt(btn.dataset.loadTest, 10);
+        if (i < (level.tests || level.cpuTests || []).length) loadTestCaseIntoWorkspace(level, i);
+      });
     });
   }
 
@@ -2995,6 +3130,7 @@
       cpu: state.cpu,
       cpuEncoding: state.cpuEncoding,
       isaTable: state.isaTable,
+      dffNands: state.dffNands || null,
       architectUnlocked: state.architectUnlocked,
       architectMode: state.architectMode,
       asmSource: state.asmSource,
@@ -3026,6 +3162,7 @@
       if (d.cpu && d.cpu.board && d.cpu.encoding) state.cpu = d.cpu;
       if (d.cpuEncoding && typeof d.cpuEncoding === 'object') state.cpuEncoding = { ...state.cpuEncoding, ...d.cpuEncoding };
       if (Array.isArray(d.isaTable)) state.isaTable = d.isaTable;
+      if (Number.isInteger(d.dffNands)) state.dffNands = d.dffNands;
       state.architectUnlocked = !!d.architectUnlocked || !!(d.solved && d.solved[8]); // older saves
       state.architectMode = state.architectUnlocked && !!d.architectMode;
       if (typeof d.asmSource === 'string') state.asmSource = d.asmSource;
@@ -3167,6 +3304,34 @@
       state.sim = saved.sim; state.slowMo = saved.slow;
       return (heldWhileMoving && acceptedWhenSettled) || `held=${heldWhileMoving} accepted=${acceptedWhenSettled}`;
     });
+
+    check('Fast XOR block matches gate-level XOR on every input, X included', () => {
+      const gate = compileNetlist(levelById(3).refSolution());
+      const def = state.unlockedChips.XOR;
+      if (!def || !def.table) return 'XOR has no table';
+      for (const a of [0, 1, null]) for (const b of [0, 1, null]) {
+        const g = gate.evaluate({ A: a ?? 0, B: b ?? 0 }).OUT;
+        const f = tableEval(def, { A: a, B: b }).OUT;
+        if (a !== null && b !== null && g !== f) return `A=${a} B=${b}: gates ${g}, block ${f}`;
+        if ((a === null || b === null) && f !== null) return `XOR with an X input should be X, got ${f}`;
+      }
+      return true;
+    });
+    check('Fast block: AND with a 0 input is 0 even if the other is X', () => tableEval(state.unlockedChips.AND, { A: 0, B: null }).OUT === 0);
+    check('Every-input check catches an adder that passes the listed tests', () => {
+      const lvl = levelById(5);
+      const b = lvl.refSolution();
+      b.wires = b.wires.filter(w => w.to !== 'out_COUT');
+      b.nodes.push({ id: 'bad', type: 'AND', x: 0, y: 0 });
+      b.wires.push({ from: 'spA', fromPin: 'B3', to: 'bad', toPin: 'A' }, { from: 'spB', fromPin: 'B3', to: 'bad', toPin: 'B' },
+                   { from: 'bad', fromPin: 'OUT', to: 'out_COUT', toPin: 'IN' });
+      const r = runHardwareTests(lvl, b);
+      const listedOk = r.rows.slice(0, lvl.tests.length).every(x => x.pass);
+      const exhaustiveRow = r.rows[r.rows.length - 1];
+      return (listedOk && !exhaustiveRow.pass) || `listed ok=${listedOk}, every-input row pass=${exhaustiveRow.pass}`;
+    });
+    check('Unlocked combinational chips get a fast table', () => ['NOT', 'AND', 'XOR', 'FULL_ADD', 'ADD4'].every(n => state.unlockedChips[n] && state.unlockedChips[n].table) || 'missing');
+    check('Chips with memory do not get a table', () => !state.unlockedChips.SR_LATCH.table && !state.unlockedChips.REG4.table);
 
     const L7 = levelById(7);
     check('L7 reference CPU + reference opcodes passes', () => {
@@ -3535,6 +3700,7 @@
 
     // Boot: restore progress, then open the saved level (or ?level=N for testing)
     const restored = loadSave();
+    upgradeChipTables();
     refreshLevelSelect();
     refreshArchitectButton();
     let startIdx = state.currentLevelIdx;
