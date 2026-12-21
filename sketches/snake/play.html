@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Snake on Mk III — playable sketch</title>
+<style>
+  :root { --bg:#0b1120; --panel:#0f172a; --line:#1e293b; --text:#e2e8f0; --dim:#94a3b8; --sky:#38bdf8; --green:#10b981; --amber:#f59e0b; --rose:#f43f5e; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family: ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace; }
+  header { padding:12px 16px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  header span { color:var(--dim); font-size:12px; }
+  main { display:flex; gap:16px; padding:16px; flex-wrap:wrap; align-items:flex-start; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; }
+  #screen { display:block; width:min(80vw, 480px); height:auto; aspect-ratio:1; image-rendering:pixelated; border-radius:6px; background:#020617; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px; font-size:12px; }
+  button { background:#1e293b; color:var(--text); border:1px solid #334155; border-radius:6px; padding:6px 10px; font:inherit; font-size:12px; cursor:pointer; }
+  button:hover { background:#334155; }
+  button.primary { background:#0284c7; border-color:#0284c7; }
+  #status { font-size:13px; margin-top:10px; min-height:18px; }
+  .pad { display:grid; grid-template-columns:repeat(3, 52px); grid-template-rows:repeat(2, 44px); gap:6px; margin-top:10px; justify-content:center; touch-action:none; }
+  .pad button { font-size:18px; padding:0; }
+  .pad .up { grid-column:2; } .pad .left { grid-column:1; grid-row:2; } .pad .down { grid-column:2; grid-row:2; } .pad .right { grid-column:3; grid-row:2; }
+  @media (pointer:fine) { .pad { display:none; } }
+  table { border-collapse:collapse; font-size:12px; }
+  td { padding:2px 8px; border-bottom:1px solid var(--line); }
+  td:first-child { color:var(--dim); }
+  .side { display:flex; flex-direction:column; gap:16px; min-width:260px; flex:1; max-width:640px; }
+  textarea { width:100%; height:340px; background:#020617; color:var(--text); border:1px solid #334155; border-radius:6px; padding:8px; font:inherit; font-size:12px; line-height:1.45; resize:vertical; }
+  .err { color:var(--rose); font-size:12px; margin-top:6px; min-height:16px; }
+  .hint { color:var(--dim); font-size:12px; line-height:1.5; margin:6px 0 0; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--sky); margin:0 0 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Snake on Mk III</h1>
+  <span>A design sketch: real assembly, running on an emulated 8-bit machine.</span>
+</header>
+<main>
+  <div class="card">
+    <canvas id="screen" width="16" height="16"></canvas>
+    <div id="status">Press an arrow key to steer.</div>
+    <div class="pad">
+      <button class="up" data-key="1">&#9650;</button>
+      <button class="left" data-key="4">&#9664;</button>
+      <button class="down" data-key="3">&#9660;</button>
+      <button class="right" data-key="2">&#9654;</button>
+    </div>
+    <div class="row">
+      <button id="btn-pause">Pause</button>
+      <button id="btn-reset">Reset machine</button>
+      <label>Speed <input id="speed" type="range" min="2" max="20" value="8" /></label>
+      <span id="speed-label">8 moves/s</span>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="card">
+      <h2>Inside the machine</h2>
+      <table>
+        <tr><td>RAM[SCORE]</td><td id="v-score">0</td></tr>
+        <tr><td>Registers A B C D</td><td id="v-regs">0 0 0 0</td></tr>
+        <tr><td>Flags</td><td id="v-flags">Z=0 C=0</td></tr>
+        <tr><td>PC</td><td id="v-pc">0</td></tr>
+        <tr><td>Work last frame</td><td id="v-work">0 instructions</td></tr>
+        <tr><td>Program size</td><td id="v-size">0 instructions</td></tr>
+      </table>
+      <p class="hint">The picture is just screen memory (page 0x40): 0 empty, 1 snake, 2 food, 3 wall. The game only sees the keyboard byte at 0x6000 and the frame counter at 0x6001.</p>
+    </div>
+    <div class="card">
+      <h2>Source (snake.asm)</h2>
+      <textarea id="source" spellcheck="false">; =====================================================================
+; SNAKE — design sketch for the "Mk III" machine (not final ISA)
+;
+; Machine: 4 registers A B C D (8-bit), flags Z (zero) and C (carry/borrow),
+; 64K bytes of RAM, a stack for CALL/RET/PUSH/POP.
+; Memory map:
+;   page 0x40  SCREEN  16x16 cells, 1 byte each. cell = y*16 + x
+;   0x6000     KEYS    key held now: 0 none, 1 up, 2 right, 3 down, 4 left
+;   0x6001     FRAME   counts up 1 per video frame (the game's clock)
+; "[PAGE:reg]" reads/writes address PAGE*256 + reg: one byte of the
+; address from the instruction, one from a register.
+;
+; Trick 1: a cell number fits in one byte, so moving is just
+;          "cell + step": right +1, left -1, down +16, up -16.
+; Trick 2: the walls are drawn as cells, so "did I crash?" is
+;          "is the next cell anything but EMPTY?".
+; Trick 3: the body is a 256-byte ring of cell numbers. HEAD and TAIL
+;          are byte indexes, so they wrap around on their own.
+; =====================================================================
+
+.equ SCREEN 0x40        ; page of the 16x16 screen
+.equ BODY   0x20        ; page of the body ring
+.equ KEYS   0x6000
+.equ FRAME  0x6001
+.equ HEAD   0x1000      ; ring index of the head
+.equ TAIL   0x1001      ; ring index of the tail
+.equ DIR    0x1002      ; step per move: 1, 255 (-1), 16, 240 (-16); 0 = not moving yet
+.equ GROW   0x1003      ; segments still to grow
+.equ SEED   0x1004      ; random number state
+.equ SCORE  0x1005
+
+.equ EMPTY  0
+.equ SNAKE  1
+.equ FOOD   2
+.equ WALL   3
+
+; ---------------------------------------------------------------- start
+start:
+        CALL draw_board
+        MOV  A, 0x88            ; head starts mid-screen (x=8, y=8)
+        MOV  B, 0
+        ST   [BODY:B], A        ; ring[0] = head cell
+        ST   [HEAD], B
+        ST   [TAIL], B
+        ST   [SCORE], B
+        MOV  C, SNAKE
+        ST   [SCREEN:A], C
+        MOV  A, 0
+        ST   [DIR], A           ; standing still until the first key
+        MOV  A, 2
+        ST   [GROW], A          ; grow to length 3 at the start
+        CALL place_food
+
+; ------------------------------------------------------------ main loop
+loop:
+        CALL wait_frame
+        CALL read_keys
+        LD   C, [DIR]
+        CMP  C, 0
+        JZ   loop               ; no direction yet: wait for the first key
+        LD   B, [HEAD]
+        LD   A, [BODY:B]        ; A = head cell
+        ADD  A, C               ; A = next cell
+        LD   D, [SCREEN:A]      ; what is there?
+        CMP  D, EMPTY
+        JZ   move
+        CMP  D, FOOD
+        JNZ  game_over          ; wall or snake: crash
+
+eat:    LD   C, [GROW]
+        ADD  C, 3               ; each food makes the snake 3 longer
+        ST   [GROW], C
+        LD   C, [SCORE]
+        ADD  C, 1
+        ST   [SCORE], C
+        PUSH A
+        PUSH B
+        CALL place_food         ; next cell still shows FOOD, so food lands elsewhere
+        POP  B
+        POP  A
+
+move:   ADD  B, 1               ; push the new head into the ring
+        ST   [HEAD], B
+        ST   [BODY:B], A
+        MOV  C, SNAKE
+        ST   [SCREEN:A], C
+        LD   C, [GROW]          ; still growing? then keep the tail
+        CMP  C, 0
+        JZ   shrink
+        SUB  C, 1
+        ST   [GROW], C
+        JMP  loop
+
+shrink: LD   B, [TAIL]          ; erase the tail and drop it from the ring
+        LD   A, [BODY:B]
+        MOV  C, EMPTY
+        ST   [SCREEN:A], C
+        ADD  B, 1
+        ST   [TAIL], B
+        JMP  loop
+
+; ------------------------------------------------------------ game over
+game_over:                      ; wait for all keys up, then any key: new game
+        LD   A, [KEYS]
+        CMP  A, 0
+        JNZ  game_over
+go_wait:
+        LD   A, [KEYS]
+        CMP  A, 0
+        JZ   go_wait
+        JMP  start
+
+; --------------------------------------------------------- subroutines
+
+; Walls around the edge, empty inside. Visits cells 0..255 once.
+draw_board:
+        MOV  A, 0
+db_loop:
+        MOV  C, WALL
+        CMP  A, 16
+        JC   db_put             ; top row (cell &lt; 16)
+        CMP  A, 240
+        JNC  db_put             ; bottom row (cell &gt;= 240)
+        MOV  B, A
+        AND  B, 15              ; B = x
+        JZ   db_put             ; left column
+        CMP  B, 15
+        JZ   db_put             ; right column
+        MOV  C, EMPTY
+db_put: ST   [SCREEN:A], C
+        ADD  A, 1
+        JNZ  db_loop            ; stops when the cell number wraps to 0
+        RET
+
+; Read the arrow keys. Ignore a key that would reverse the snake.
+read_keys:
+        LD   A, [KEYS]
+        MOV  B, 240             ; up    = -16
+        CMP  A, 1
+        JZ   rk_set
+        MOV  B, 1               ; right = +1
+        CMP  A, 2
+        JZ   rk_set
+        MOV  B, 16              ; down  = +16
+        CMP  A, 3
+        JZ   rk_set
+        MOV  B, 255             ; left  = -1
+        CMP  A, 4
+        JZ   rk_set
+        RET                     ; no key: keep going the same way
+rk_set: LD   C, [DIR]
+        ADD  C, B               ; opposite steps add up to 0
+        JZ   rk_done            ; so a reversal is ignored
+        ST   [DIR], B
+rk_done:
+        RET
+
+; Wait for the next frame. Stir the random seed while waiting, so the
+; food depends on the player's timing.
+wait_frame:
+        LD   A, [FRAME]
+wf_loop:
+        LD   C, [SEED]
+        ADD  C, 1
+        ST   [SEED], C
+        LD   B, [FRAME]
+        CMP  B, A
+        JZ   wf_loop
+        RET
+
+; Put food on a random empty cell. A*5+1 (mod 256) visits every cell,
+; so this always finds a spot while one is free.
+place_food:
+        LD   A, [SEED]
+pf_try: MOV  B, A
+        ADD  A, A
+        ADD  A, A
+        ADD  A, B
+        ADD  A, 1               ; A = A*5 + 1
+        LD   C, [SCREEN:A]
+        CMP  C, EMPTY
+        JNZ  pf_try
+        ST   [SEED], A
+        MOV  C, FOOD
+        ST   [SCREEN:A], C
+        RET
+</textarea>
+      <div class="row"><button class="primary" id="btn-assemble">Assemble &amp; restart</button></div>
+      <div class="err" id="asm-error"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+(() => {
+  'use strict';
+  const REGS = 'ABCD';
+  const SCREEN = 0x4000, KEYS = 0x6000, FRAME = 0x6001;
+  const ADDR_SCORE = 0x1005;
+
+  // ------------------------------------------------------------ assembler
+  function assemble(text) {
+    const consts = {}, labels = {}, prog = [];
+    text.split('\n').forEach((raw, i) => {
+      let line = raw.split(';')[0].trim();
+      if (!line) return;
+      if (line.startsWith('.equ')) {
+        const [, name, val] = line.split(/\s+/);
+        if (!name || val === undefined || isNaN(Number(val))) throw new Error(`Line ${i + 1}: bad .equ`);
+        consts[name] = Number(val);
+        return;
+      }
+      const m = line.match(/^(\w+):\s*(.*)$/);
+      if (m) {
+        if (m[1] in labels) throw new Error(`Line ${i + 1}: label ${m[1]} defined twice`);
+        labels[m[1]] = prog.length;
+        line = m[2].trim();
+        if (!line) return;
+      }
+      const sp = line.search(/\s/);
+      const op = (sp < 0 ? line : line.slice(0, sp)).toUpperCase();
+      const rest = sp < 0 ? '' : line.slice(sp + 1);
+      const args = rest.split(/,(?![^\[]*\])/).map(s => s.trim()).filter(Boolean);
+      prog.push({ op, args, line: i + 1 });
+    });
+
+    const value = (tok, line) => {
+      if (tok in consts) return consts[tok];
+      if (tok in labels) return labels[tok];
+      const n = Number(tok);
+      if (tok === '' || isNaN(n)) throw new Error(`Line ${line}: unknown name "${tok}"`);
+      return n;
+    };
+    const operand = (tok, line) => {
+      if (REGS.includes(tok) && tok.length === 1) return { k: 'reg', r: REGS.indexOf(tok) };
+      let m = tok.match(/^\[(\w+):([ABCD])\]$/);
+      if (m) return { k: 'paged', page: value(m[1], line), r: REGS.indexOf(m[2]) };
+      m = tok.match(/^\[(\w+)\]$/);
+      if (m) return { k: 'abs', addr: value(m[1], line) };
+      return { k: 'imm', v: value(tok, line) & 0xFFFF };
+    };
+    const known = ['MOV','ADD','SUB','AND','CMP','LD','ST','JMP','JZ','JNZ','JC','JNC','CALL','RET','PUSH','POP'];
+    const code = prog.map(p => {
+      if (!known.includes(p.op)) throw new Error(`Line ${p.line}: unknown instruction ${p.op}`);
+      return { op: p.op, a: p.args.map(t => operand(t, p.line)), line: p.line };
+    });
+    for (const need of ['wf_loop', 'game_over', 'go_wait']) {
+      if (!(need in labels)) throw new Error(`The page needs a label "${need}" to know when a frame ends.`);
+    }
+    return { code, labels };
+  }
+
+  // ------------------------------------------------------------- machine
+  function makeMachine(prog) {
+    const M = { code: prog.code, labels: prog.labels, mem: new Uint8Array(65536), r: [0, 0, 0, 0], z: false, c: false, pc: 0, stack: [], steps: 0 };
+    const addr = o => o.k === 'paged' ? o.page * 256 + M.r[o.r] : o.addr;
+    const val = o => o.k === 'reg' ? M.r[o.r] : (o.v & 0xFF);
+    M.step = () => {
+      const ins = M.code[M.pc];
+      if (!ins) throw new Error(`PC ran off the end of the program (${M.pc})`);
+      const a = ins.a;
+      M.pc++; M.steps++;
+      switch (ins.op) {
+        case 'MOV': M.r[a[0].r] = val(a[1]); break;
+        case 'ADD': case 'SUB': case 'AND': case 'CMP': {
+          const x = M.r[a[0].r], y = val(a[1]);
+          let res;
+          if (ins.op === 'ADD') { res = x + y; M.c = res > 255; }
+          else if (ins.op === 'AND') { res = x & y; M.c = false; }
+          else { res = x - y; M.c = x < y; }
+          res &= 0xFF; M.z = res === 0;
+          if (ins.op !== 'CMP') M.r[a[0].r] = res;
+          break;
+        }
+        case 'LD': M.r[a[0].r] = M.mem[addr(a[1])]; break;
+        case 'ST': M.mem[addr(a[0])] = M.r[a[1].r]; break;
+        case 'JMP': M.pc = a[0].v; break;
+        case 'JZ': if (M.z) M.pc = a[0].v; break;
+        case 'JNZ': if (!M.z) M.pc = a[0].v; break;
+        case 'JC': if (M.c) M.pc = a[0].v; break;
+        case 'JNC': if (!M.c) M.pc = a[0].v; break;
+        case 'CALL': M.stack.push(M.pc); M.pc = a[0].v; break;
+        case 'RET': if (!M.stack.length) throw new Error('RET with an empty stack'); M.pc = M.stack.pop(); break;
+        case 'PUSH': M.stack.push(M.r[a[0].r]); break;
+        case 'POP': if (!M.stack.length) throw new Error('POP with an empty stack'); M.r[a[0].r] = M.stack.pop(); break;
+      }
+      if (M.stack.length > 256) throw new Error('Stack overflow');
+    };
+    M.inGameOver = () => M.pc >= M.labels.game_over && M.pc <= M.labels.go_wait + 3;
+    // Run until the program waits for the next frame (or sits on game over).
+    M.runFrame = () => {
+      const start = M.steps;
+      for (;;) {
+        if (M.pc === M.labels.wf_loop && M.mem[FRAME] === M.r[0]) return { work: M.steps - start, over: false };
+        if (M.inGameOver() && M.steps - start > 50) return { work: 0, over: true };
+        M.step();
+        if (M.steps - start > 200000) throw new Error('A frame took over 200,000 instructions: stuck in a loop?');
+      }
+    };
+    return M;
+  }
+
+  // ------------------------------------------------------------------ UI
+  const $ = id => document.getElementById(id);
+  const canvas = $('screen'), ctx = canvas.getContext('2d');
+  const COLORS = ['#0b1120', '#10b981', '#f59e0b', '#334155'];
+  let machine = null, prog = null, timer = null, paused = false;
+  let held = 0, pending = 0, lastWork = 0;
+
+  function draw() {
+    const img = ctx.createImageData(16, 16);
+    for (let i = 0; i < 256; i++) {
+      const v = machine.mem[SCREEN + i];
+      const hex = COLORS[v] || '#f43f5e';
+      img.data[i * 4] = parseInt(hex.slice(1, 3), 16);
+      img.data[i * 4 + 1] = parseInt(hex.slice(3, 5), 16);
+      img.data[i * 4 + 2] = parseInt(hex.slice(5, 7), 16);
+      img.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    $('v-score').textContent = machine.mem[ADDR_SCORE];
+    $('v-regs').textContent = machine.r.join(' ');
+    $('v-flags').textContent = `Z=${+machine.z} C=${+machine.c}`;
+    $('v-pc').textContent = `${machine.pc} (line ${machine.code[machine.pc] ? machine.code[machine.pc].line : '?'})`;
+    $('v-work').textContent = `${lastWork} instructions`;
+  }
+
+  function tick() {
+    if (paused || !machine) return;
+    try {
+      machine.mem[KEYS] = pending || held;
+      pending = 0;
+      machine.mem[FRAME] = (machine.mem[FRAME] + 1) & 0xFF;
+      const res = machine.runFrame();
+      if (res.work) lastWork = res.work;
+      $('status').textContent = res.over
+        ? `Game over! Score ${machine.mem[ADDR_SCORE]}. Press any arrow to play again.`
+        : (machine.mem[0x1002] === 0 ? 'Press an arrow key (or WASD) to start.' : 'Arrow keys to steer. Eat the orange food.');
+      draw();
+    } catch (e) {
+      stop();
+      $('status').textContent = `Machine stopped: ${e.message}`;
+    }
+  }
+
+  function stop() { clearInterval(timer); timer = null; }
+  function start() {
+    stop();
+    const hz = Number($('speed').value);
+    $('speed-label').textContent = `${hz} moves/s`;
+    timer = setInterval(tick, 1000 / hz);
+  }
+
+  function boot() {
+    try {
+      prog = assemble($('source').value);
+      $('asm-error').textContent = '';
+    } catch (e) {
+      $('asm-error').textContent = e.message;
+      return;
+    }
+    machine = makeMachine(prog);
+    $('v-size').textContent = `${prog.code.length} instructions`;
+    try { machine.runFrame(); } catch (e) { $('status').textContent = `Machine stopped: ${e.message}`; }
+    draw();
+    paused = false;
+    $('btn-pause').textContent = 'Pause';
+    $('status').textContent = 'Press an arrow key (or WASD) to start.';
+    start();
+  }
+
+  // Keyboard: remember a tap even if it falls between two frames.
+  const KEYMAP = { ArrowUp: 1, ArrowRight: 2, ArrowDown: 3, ArrowLeft: 4, w: 1, d: 2, s: 3, a: 4 };
+  window.addEventListener('keydown', e => {
+    if (e.target === $('source')) return;
+    const k = KEYMAP[e.key];
+    if (!k) return;
+    e.preventDefault();
+    held = k; pending = k;
+  });
+  window.addEventListener('keyup', e => { if (KEYMAP[e.key] === held) held = 0; });
+  document.querySelectorAll('.pad button').forEach(b => {
+    b.addEventListener('pointerdown', e => { e.preventDefault(); held = pending = Number(b.dataset.key); });
+    b.addEventListener('pointerup', () => { held = 0; });
+    b.addEventListener('pointerleave', () => { held = 0; });
+  });
+
+  $('btn-pause').addEventListener('click', () => {
+    paused = !paused;
+    $('btn-pause').textContent = paused ? 'Resume' : 'Pause';
+  });
+  $('btn-reset').addEventListener('click', boot);
+  $('btn-assemble').addEventListener('click', boot);
+  $('speed').addEventListener('input', start);
+
+  // Served over http(s)? Use the real snake.asm file. Opened from disk? Use the copy above.
+  fetch('snake.asm').then(r => (r.ok ? r.text() : null)).then(t => {
+    if (t) $('source').value = t;
+  }).catch(() => {}).finally(() => { boot(); if (new URLSearchParams(location.search).has('selftest')) selfTest(); });
+
+  // ?selftest: a robot plays a whole game, to check this machine matches mk3sim.py.
+  function selfTest() {
+    stop();
+    const m = makeMachine(assemble($('source').value));
+    m.runFrame();
+    const results = [];
+    const check = (name, ok, extra) => results.push(`${ok ? 'PASS' : 'FAIL'} ${name}${!ok && extra ? ' (' + extra + ')' : ''}`);
+    const count = v => { let n = 0; for (let i = 0; i < 256; i++) if (m.mem[SCREEN + i] === v) n++; return n; };
+    check('60 wall cells', count(3) === 60, count(3));
+    check('one food', count(2) === 1);
+    const moves = { 1: -16, 2: 1, 3: 16, 4: -1 };
+    const free = c => m.mem[SCREEN + c] === 0 || m.mem[SCREEN + c] === 2;
+    const room = s0 => { const seen = new Set([s0]), todo = [s0]; while (todo.length) { const c = todo.pop(); for (const d of [-16, 1, 16, -1]) { const n = (c + d) & 255; if (!seen.has(n) && free(n)) { seen.add(n); todo.push(n); } } } return seen.size; };
+    let frames = 0, consistent = true;
+    while (frames < 3000) {
+      const head = m.mem[0x2000 + m.mem[0x1000]];
+      let food = 0; for (let i = 0; i < 256; i++) if (m.mem[SCREEN + i] === 2) food = i;
+      const len = ((m.mem[0x1000] - m.mem[0x1001]) & 255) + 1;
+      const prefs = [];
+      if (food % 16 > head % 16) prefs.push(2);
+      if (food % 16 < head % 16) prefs.push(4);
+      if ((food >> 4) > (head >> 4)) prefs.push(3);
+      if ((food >> 4) < (head >> 4)) prefs.push(1);
+      for (const k of [1, 2, 3, 4]) if (!prefs.includes(k)) prefs.push(k);
+      const safe = prefs.map(k => ({ k, n: (head + moves[k]) & 255 }))
+        .filter(o => free(o.n) && ((moves[o.k] + m.mem[0x1002]) & 255) !== 0)
+        .map(o => ({ k: o.k, r: room(o.n) }));
+      const pick = safe.find(o => o.r > len + 3) || safe.sort((x, y) => y.r - x.r)[0];
+      m.mem[KEYS] = pick ? pick.k : 0;
+      m.mem[FRAME] = (m.mem[FRAME] + 1) & 255;
+      const res = m.runFrame();
+      frames++;
+      if (res.over) break;
+      const len2 = ((m.mem[0x1000] - m.mem[0x1001]) & 255) + 1;
+      if (count(1) !== len2 || count(2) !== 1) { consistent = false; break; }
+    }
+    check('screen always matches the body ring', consistent);
+    check('robot scores at least 15', m.mem[ADDR_SCORE] >= 15, `score ${m.mem[ADDR_SCORE]}`);
+    machine = m; draw();
+    const allOk = results.every(r => r.startsWith('PASS'));
+    document.title = `SELFTEST ${allOk ? 'PASS' : 'FAIL'}`;
+    $('status').innerHTML = `<strong style="color:${allOk ? '#10b981' : '#f43f5e'}">SELFTEST ${allOk ? 'ALL PASS' : 'FAILED'}</strong><br>${results.join('<br>')}<br>Score ${m.mem[ADDR_SCORE]} in ${frames} frames`;
+  }
+})();
+</script>
+</body>
+</html>
