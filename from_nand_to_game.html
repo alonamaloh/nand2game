@@ -933,6 +933,91 @@
       })
     },
     {
+      id: 11,
+      mode: 'hardware',
+      chipName: 'D_LATCH',
+      sequential: true,
+      powerCycle: true,
+      title: 'D Latch',
+      desc: 'A friendlier memory: while EN=1, Q follows D; while EN=0, Q keeps its value. Your SR_LATCH can help.',
+      inputs: [{ name: 'D', bits: 1 }, { name: 'EN', bits: 1 }],
+      outputs: [{ name: 'Q', bits: 1 }],
+      primitives: ['NAND', 'GND', 'VCC'],
+      tests: [
+        { inputs: { D: 1, EN: 1 }, expected: { Q: 1 } },
+        { inputs: { D: 0, EN: 1 }, expected: { Q: 0 } },
+        { inputs: { D: 1, EN: 1 }, expected: { Q: 1 } },
+        { inputs: { D: 1, EN: 0 }, expected: { Q: 1 } },
+        { inputs: { D: 0, EN: 0 }, expected: { Q: 1 } },
+        { inputs: { D: 0, EN: 1 }, expected: { Q: 0 } },
+        { inputs: { D: 0, EN: 0 }, expected: { Q: 0 } },
+        { inputs: { D: 1, EN: 0 }, expected: { Q: 0 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_D', type: 'INPUT', pinName: 'D', bits: 1, x: 60, y: 90 },
+          { id: 'in_EN', type: 'INPUT', pinName: 'EN', bits: 1, x: 60, y: 290 },
+          { id: 'nd', type: 'NOT', x: 240, y: 180 },
+          { id: 'aS', type: 'AND', x: 420, y: 70 },
+          { id: 'aR', type: 'AND', x: 420, y: 250 },
+          { id: 'sr', type: 'SR_LATCH', x: 620, y: 150 },
+          { id: 'out_Q', type: 'OUTPUT', pinName: 'Q', bits: 1, x: 840, y: 165 }
+        ],
+        wires: [
+          { from: 'in_D', fromPin: 'OUT', to: 'nd', toPin: 'A' },
+          { from: 'in_D', fromPin: 'OUT', to: 'aS', toPin: 'A' },
+          { from: 'in_EN', fromPin: 'OUT', to: 'aS', toPin: 'B' },
+          { from: 'nd', fromPin: 'OUT', to: 'aR', toPin: 'A' },
+          { from: 'in_EN', fromPin: 'OUT', to: 'aR', toPin: 'B' },
+          { from: 'aS', fromPin: 'OUT', to: 'sr', toPin: 'SET' },
+          { from: 'aR', fromPin: 'OUT', to: 'sr', toPin: 'RESET' },
+          { from: 'sr', fromPin: 'Q', to: 'out_Q', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 12,
+      mode: 'hardware',
+      chipName: 'DFF_MS',
+      unlocks: false,
+      sequential: true,
+      powerCycle: true,
+      title: 'Flip-Flop (DFF)',
+      desc: 'Q may change only at the instant CLK goes from 0 to 1, and then it takes the value of D. Hint: two D latches, one open while CLK=0, the other while CLK=1.',
+      passNote: "This is the flip-flop inside every register: it reacts only at the clock's rising edge. From now on the game's DFF part works the same way, with the Tick button as its clock.",
+      inputs: [{ name: 'D', bits: 1 }, { name: 'CLK', bits: 1 }],
+      outputs: [{ name: 'Q', bits: 1 }],
+      primitives: ['NAND', 'GND', 'VCC'],
+      tests: [
+        { inputs: { D: 1, CLK: 0 } },
+        { inputs: { D: 1, CLK: 1 }, expected: { Q: 1 } },
+        { inputs: { D: 0, CLK: 1 }, expected: { Q: 1 } },
+        { inputs: { D: 0, CLK: 0 }, expected: { Q: 1 } },
+        { inputs: { D: 0, CLK: 1 }, expected: { Q: 0 } },
+        { inputs: { D: 1, CLK: 1 }, expected: { Q: 0 } },
+        { inputs: { D: 1, CLK: 0 }, expected: { Q: 0 } },
+        { inputs: { D: 1, CLK: 1 }, expected: { Q: 1 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_D', type: 'INPUT', pinName: 'D', bits: 1, x: 60, y: 90 },
+          { id: 'in_CLK', type: 'INPUT', pinName: 'CLK', bits: 1, x: 60, y: 290 },
+          { id: 'nclk', type: 'NOT', x: 240, y: 200 },
+          { id: 'master', type: 'D_LATCH', x: 420, y: 80 },
+          { id: 'slave', type: 'D_LATCH', x: 640, y: 160 },
+          { id: 'out_Q', type: 'OUTPUT', pinName: 'Q', bits: 1, x: 860, y: 175 }
+        ],
+        wires: [
+          { from: 'in_CLK', fromPin: 'OUT', to: 'nclk', toPin: 'A' },
+          { from: 'in_D', fromPin: 'OUT', to: 'master', toPin: 'D' },
+          { from: 'nclk', fromPin: 'OUT', to: 'master', toPin: 'EN' },
+          { from: 'master', fromPin: 'Q', to: 'slave', toPin: 'D' },
+          { from: 'in_CLK', fromPin: 'OUT', to: 'slave', toPin: 'EN' },
+          { from: 'slave', fromPin: 'Q', to: 'out_Q', toPin: 'IN' }
+        ]
+      })
+    },
+    {
       id: 6,
       mode: 'hardware',
       chipName: 'REG4',
@@ -2515,8 +2600,8 @@
         && Object.entries(expected).every(([k, v]) => out[k] === v)
         && defined.every(k => out[k] === 0 || out[k] === 1);
       if (!pass) allPass = false;
-      const expStr = [...Object.entries(expected).map(([k, v]) => `${k}=${v}`), ...defined.map(k => `${k}=0 or 1, still`)].join(' ');
-      const gotStr = [...Object.keys(expected), ...defined].map(k => `${k}=${fmtVal(out[k])}`).join(' ') + (settled ? '' : ' (never settles)');
+      const expStr = [...Object.entries(expected).map(([k, v]) => `${k}=${v}`), ...defined.map(k => `${k}=0 or 1, still`)].join(' ') || 'settles';
+      const gotStr = ([...Object.keys(expected), ...defined].map(k => `${k}=${fmtVal(out[k])}`).join(' ') || (settled ? 'settled' : '')) + (settled ? '' : ' (never settles)');
       return { pass, left: `#${i + 1} ${t.tick ? '[TICK] ' : ''}${inStr}`, right: `Exp: ${expStr} | Got: ${gotStr}` };
     });
     return { allPass, rows, sim };
@@ -2752,6 +2837,7 @@
       markSolved(level);
       showModal(`Level ${state.currentLevelIdx + 1} Passed!`, `
         <div class="text-emerald-300 mb-2">It works. (${res.sim.metrics.nandCount} NANDs.)</div>
+        ${level.passNote ? `<div class="text-slate-300 mb-2">${esc(level.passNote)}</div>` : ''}
         <div class="space-y-1.5">${rows}</div>
       `, state.currentLevelIdx < LEVELS.length - 1);
     } else if (res.allPass && noFloating) {
@@ -3008,6 +3094,22 @@
       return sim.status.sinceChange === 3 || `took ${sim.status.sinceChange}`;
     });
 
+    const DFFL = levelById(12);
+    const oneLatch = (invertClock) => {
+      const b = createEmptyBoardForLevel(DFFL);
+      b.nodes.push({ id: 'l', type: 'D_LATCH', x: 0, y: 0 });
+      b.wires.push({ from: 'in_D', fromPin: 'OUT', to: 'l', toPin: 'D' }, { from: 'l', fromPin: 'Q', to: 'out_Q', toPin: 'IN' });
+      if (invertClock) {
+        b.nodes.push({ id: 'n', type: 'NOT', x: 0, y: 0 });
+        b.wires.push({ from: 'in_CLK', fromPin: 'OUT', to: 'n', toPin: 'A' }, { from: 'n', fromPin: 'OUT', to: 'l', toPin: 'EN' });
+      } else {
+        b.wires.push({ from: 'in_CLK', fromPin: 'OUT', to: 'l', toPin: 'EN' });
+      }
+      return b;
+    };
+    check('One latch open while CLK=1 fails the DFF level', () => !runHardwareTests(DFFL, oneLatch(false)).allPass || 'passed');
+    check('One latch open while CLK=0 fails the DFF level', () => !runHardwareTests(DFFL, oneLatch(true)).allPass || 'passed');
+
     const L7 = levelById(7);
     check('L7 reference CPU + reference opcodes passes', () => {
       const r = runCpuTests(L7, L7.refSolution(), REF_ENCODING);
@@ -3153,7 +3255,7 @@
       renderBoard();
       fitBoardToView();
       evaluateAndRedraw();
-      showToast(level.isCpuDesignLevel ? 'Loaded CPU Mk I + sample Multiply program in ROM!' : `Loaded reference for ${level.chipName}.`, 'info');
+      showToast(level.isCpuDesignLevel ? 'Loaded CPU Mk I + sample Multiply program in ROM!' : `Loaded reference for ${level.title}.`, 'info');
     });
 
     // Clock & Zoom controls
