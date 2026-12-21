@@ -31,6 +31,7 @@ Inspired by *From NAND to Tetris*, *Turing Complete* and the Zachtronics games (
 | Finale | **Snake**, written in assembly from small function levels. Tetris is dropped as the goal. |
 | Free instruction set | Guided by default; Architect mode unlocks after the first program level. |
 | CPU progression | Mk I hand-wired, **Mk II microcoded**, Mk III adds I/O. See §4. |
+| Instruction set (Mk II/III) | **PDP-11 style.** 8 registers (R6 = SP, R7 = PC), one 16-bit word per instruction (opcode 6 bits, source 5, destination 5), 4 addressing modes per operand: `R`, `(R)`, `(R)+`, `-(R)`. Constants are `(PC)+`, push/pop are `-(SP)` / `(SP)+`. Prototyped in `sketches/snake/`. |
 | Software depth | Main campaign stops at assembly (+ functions, + macros). VM/compiler only as optional post-game. |
 | Platform | Browser, touch and desktop. Single HTML file for now. |
 
@@ -67,7 +68,24 @@ A 16-bit word also holds a full address, so the CPU needs no register pairs: any
   - a screen (16×16 cells to start, one word per cell; maybe a pixel mode later)
   - a keyboard word
   - a frame counter, the game's clock
-- This is the machine Snake runs on. The sketch in `sketches/snake/` was written for an 8-bit version of it (4 registers, add / subtract / compare / AND, Z and C flags, stack). Porting it to 16 bits is small: the "wraps at 256 by itself" tricks become an `AND x, 255`.
+- This is the machine Snake runs on. `sketches/snake/` has a working version: Snake in **100 instructions (176 words)**, about 37 instructions per move (100 at most), playable in the browser.
+
+### The instruction set (Mk II and Mk III)
+
+PDP-11 style. Each operand is a register plus an addressing mode:
+
+| Mode | Meaning | With PC (R7) | With SP (R6) |
+|---|---|---|---|
+| `R` | the register itself | `MOV #x, PC` is a jump | |
+| `(R)` | memory at R | | top of stack |
+| `(R)+` | memory at R, then R + 1 | `#n`, an inline constant | pop |
+| `-(R)` | R − 1, then memory at R | | push |
+
+So constants, the stack, push / pop, jumps and returns need no special hardware. `JMP`, `RET`, `PUSH` and `POP` are just names for `MOV`s. Real instructions in the sketch: `MOV ADD SUB CMP AND`, `JZ JNZ JC JNC CALL`. With a 6-bit opcode there's room for 64, which leaves space for Architect players.
+
+The full PDP-11 also had index and "deferred" modes (for example, absolute addresses). They are left out on purpose: it's a natural Architect challenge to add them in microcode.
+
+This is also a good "aha" level: the player discovers that an immediate value is just `(PC)+`.
 
 ## 5. Campaign outline
 
@@ -143,9 +161,9 @@ Each with a suggested answer, to be decided:
 
 1. **Build the DFF from NAND?** The current simulator rejects feedback loops (it calls them a "combinational loop"), so a latch made from NANDs can't run today. *Suggestion:* yes, one special level with a simulator mode that settles loops step by step. After that, use DFF as a part.
 2. **Fast models for passed chips.** Simulating every NAND of a full CPU may be too slow for Snake. *Suggestion:* once a 4-bit chip passes, check it against every possible input (cheap at 4 bits), then run it, and its widened 16-bit version, as a formula.
-3. **Registers in Mk II/III.** *Suggestion:* 4 general 16-bit registers (A, B, C, D); any of them can be used as an address.
+3. ~~Registers in Mk II/III.~~ **Decided:** 8 registers, R6 = SP, R7 = PC (see §4).
 4. **Separate program ROM or one shared memory?** *Suggestion:* separate in Mk I (simpler), shared from Mk II (bigger programs, data tables next to code).
-5. **Instruction format.** *Suggestion:* fixed 16-bit instruction words (opcode, register fields, small constant), plus an optional second word for a full 16-bit constant or address. Fixed width keeps fetching simple; microcode handles the multi-step instructions.
+5. ~~Instruction format.~~ **Decided:** one 16-bit word (opcode 6 | source 5 | destination 5); constants and addresses follow as extra words read through `(PC)+`.
 6. **Exactly which chips can Widen handle?** *Suggestion:* the three shapes in §7 (bit-by-bit, chains, reductions). The game checks that the 4-bit design really has that shape before offering Widen.
 7. **Microcode format in guided mode.** *Suggestion:* one bit per control line ("horizontal"). Easy to read, wasteful, which leaves room for Architect players to optimise.
 8. **Level count and length.** About 35–40 levels in the main campaign. Is that the right size?

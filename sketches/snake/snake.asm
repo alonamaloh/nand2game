@@ -1,33 +1,55 @@
 ; =====================================================================
-; SNAKE — design sketch for the "Mk III" machine (not final ISA)
+; SNAKE — design sketch for the 16-bit "Mk III" machine (not final ISA)
 ;
-; Machine: 4 registers A B C D (8-bit), flags Z (zero) and C (carry/borrow),
-; 64K bytes of RAM, a stack for CALL/RET/PUSH/POP.
+; Machine: 16-bit words, 64K words of memory shared by code and data.
+;   8 registers R0..R7. R6 = SP (stack pointer), R7 = PC.
+;   Flags: Z (result was zero), C (carry on ADD, borrow on SUB/CMP).
+;
+; Every instruction is one 16-bit word: opcode | source | destination.
+; Each operand is a register plus one of 4 addressing modes:
+;     R       the register itself
+;     (R)     memory at address R
+;     (R)+    memory at address R, then R = R + 1
+;     -(R)    R = R - 1, then memory at address R
+; The PDP-11 trick: with R = PC, "(PC)+" reads the word right after the
+; instruction and skips it. That is how constants work:
+;     #5          means (PC)+ with the word 5 after the instruction
+; and with R = SP you get the stack for free:
+;     -(SP)       push        (SP)+       pop
+; So these are not real instructions, just shorthand (see the assembler):
+;     JMP #x  = MOV #x, PC      RET = MOV (SP)+, PC
+;     PUSH x  = MOV x, -(SP)    POP x = MOV (SP)+, x
+;
+; Real instructions: MOV ADD SUB CMP AND, and JZ JNZ JC JNC CALL.
+; "CMP a, b" sets the flags of b - a without storing it.
+;
 ; Memory map:
-;   page 0x40  SCREEN  16x16 cells, 1 byte each. cell = y*16 + x
-;   0x6000     KEYS    key held now: 0 none, 1 up, 2 right, 3 down, 4 left
-;   0x6001     FRAME   counts up 1 per video frame (the game's clock)
-; "[PAGE:reg]" reads/writes address PAGE*256 + reg: one byte of the
-; address from the instruction, one from a register.
+;   0x4000-0x40FF  SCREEN  16x16 cells, one word each. cell = y*16 + x
+;   0x6000         KEYS    key held now: 0 none, 1 up, 2 right, 3 down, 4 left
+;   0x6001         FRAME   counts up 1 per video frame (the game's clock)
 ;
-; Trick 1: a cell number fits in one byte, so moving is just
-;          "cell + step": right +1, left -1, down +16, up -16.
+; Registers during the game:
+;   R0 = screen address of the head      R1 = step per move (0 = not moving)
+;   R2 = next free slot in the body ring R3 = oldest slot (the tail)
+;   R4, R5 = scratch (subroutines may change them)
+;
+; Trick 1: the body ring stores screen addresses, so moving is just
+;          "address + step": right +1, left -1, down +16, up -16.
 ; Trick 2: the walls are drawn as cells, so "did I crash?" is
 ;          "is the next cell anything but EMPTY?".
-; Trick 3: the body is a 256-byte ring of cell numbers. HEAD and TAIL
-;          are byte indexes, so they wrap around on their own.
 ; =====================================================================
 
-.equ SCREEN 0x40        ; page of the 16x16 screen
-.equ BODY   0x20        ; page of the body ring
-.equ KEYS   0x6000
-.equ FRAME  0x6001
-.equ HEAD   0x1000      ; ring index of the head
-.equ TAIL   0x1001      ; ring index of the tail
-.equ DIR    0x1002      ; step per move: 1, 255 (-1), 16, 240 (-16); 0 = not moving yet
-.equ GROW   0x1003      ; segments still to grow
-.equ SEED   0x1004      ; random number state
-.equ SCORE  0x1005
+.equ SCREEN     0x4000
+.equ SCREEN_END 0x4100
+.equ START_CELL 0x4088      ; x=8, y=8
+.equ BODY       0x2000      ; ring of 256 screen addresses
+.equ RING_MASK  0x20FF      ; "AND RING_MASK" wraps 0x2100 back to 0x2000
+.equ KEYS       0x6000
+.equ FRAME      0x6001
+.equ GROW       0x1000      ; segments still to grow
+.equ SEED       0x1001      ; random number state
+.equ SCORE      0x1002
+.equ STACK_TOP  0x8000
 
 .equ EMPTY  0
 .equ SNAKE  1
@@ -35,152 +57,134 @@
 .equ WALL   3
 
 ; ---------------------------------------------------------------- start
-start:
-        CALL draw_board
-        MOV  A, 0x88            ; head starts mid-screen (x=8, y=8)
-        MOV  B, 0
-        ST   [BODY:B], A        ; ring[0] = head cell
-        ST   [HEAD], B
-        ST   [TAIL], B
-        ST   [SCORE], B
-        MOV  C, SNAKE
-        ST   [SCREEN:A], C
-        MOV  A, 0
-        ST   [DIR], A           ; standing still until the first key
-        MOV  A, 2
-        ST   [GROW], A          ; grow to length 3 at the start
-        CALL place_food
+start:  MOV  #STACK_TOP, SP
+        CALL #draw_board
+        MOV  #BODY, R2
+        MOV  R2, R3             ; empty ring: head slot = tail slot
+        MOV  #START_CELL, R0
+        MOV  #SNAKE, (R0)       ; draw the head
+        MOV  R0, (R2)+          ; and remember it in the ring
+        MOV  #0, R1             ; standing still until the first key
+        MOV  #GROW, R5
+        MOV  #2, (R5)           ; grow to length 3 at the start
+        MOV  #SCORE, R5
+        MOV  #0, (R5)
+        CALL #place_food
 
 ; ------------------------------------------------------------ main loop
-loop:
-        CALL wait_frame
-        CALL read_keys
-        LD   C, [DIR]
-        CMP  C, 0
-        JZ   loop               ; no direction yet: wait for the first key
-        LD   B, [HEAD]
-        LD   A, [BODY:B]        ; A = head cell
-        ADD  A, C               ; A = next cell
-        LD   D, [SCREEN:A]      ; what is there?
-        CMP  D, EMPTY
-        JZ   move
-        CMP  D, FOOD
-        JNZ  game_over          ; wall or snake: crash
+loop:   CALL #wait_frame
+        CALL #read_keys
+        CMP  #0, R1
+        JZ   #loop              ; no direction yet: wait for the first key
+        MOV  R0, R4
+        ADD  R1, R4             ; R4 = next cell
+        CMP  #EMPTY, (R4)
+        JZ   #move
+        CMP  #FOOD, (R4)
+        JNZ  #game_over         ; wall or snake: crash
 
-eat:    LD   C, [GROW]
-        ADD  C, 3               ; each food makes the snake 3 longer
-        ST   [GROW], C
-        LD   C, [SCORE]
-        ADD  C, 1
-        ST   [SCORE], C
-        PUSH A
-        PUSH B
-        CALL place_food         ; next cell still shows FOOD, so food lands elsewhere
-        POP  B
-        POP  A
+eat:    MOV  #GROW, R5
+        ADD  #3, (R5)           ; each food makes the snake 3 longer
+        MOV  #SCORE, R5
+        ADD  #1, (R5)
+        PUSH R4
+        CALL #place_food        ; next cell still shows FOOD, so food lands elsewhere
+        POP  R4
 
-move:   ADD  B, 1               ; push the new head into the ring
-        ST   [HEAD], B
-        ST   [BODY:B], A
-        MOV  C, SNAKE
-        ST   [SCREEN:A], C
-        LD   C, [GROW]          ; still growing? then keep the tail
-        CMP  C, 0
-        JZ   shrink
-        SUB  C, 1
-        ST   [GROW], C
-        JMP  loop
+move:   MOV  R4, R0             ; the head moves
+        MOV  #SNAKE, (R0)
+        MOV  R0, (R2)+          ; push it into the ring...
+        AND  #RING_MASK, R2     ; ...which wraps around
+        MOV  #GROW, R5
+        CMP  #0, (R5)           ; still growing? then keep the tail
+        JZ   #shrink
+        SUB  #1, (R5)
+        JMP  #loop
 
-shrink: LD   B, [TAIL]          ; erase the tail and drop it from the ring
-        LD   A, [BODY:B]
-        MOV  C, EMPTY
-        ST   [SCREEN:A], C
-        ADD  B, 1
-        ST   [TAIL], B
-        JMP  loop
+shrink: MOV  (R3)+, R5          ; take the oldest body cell off the ring
+        AND  #RING_MASK, R3
+        MOV  #EMPTY, (R5)       ; and erase it
+        JMP  #loop
 
 ; ------------------------------------------------------------ game over
 game_over:                      ; wait for all keys up, then any key: new game
-        LD   A, [KEYS]
-        CMP  A, 0
-        JNZ  game_over
-go_wait:
-        LD   A, [KEYS]
-        CMP  A, 0
-        JZ   go_wait
-        JMP  start
+        MOV  #KEYS, R5
+go_up:  CMP  #0, (R5)
+        JNZ  #go_up
+go_key: CMP  #0, (R5)
+        JZ   #go_key
+        JMP  #start
+game_over_end:
 
 ; --------------------------------------------------------- subroutines
 
-; Walls around the edge, empty inside. Visits cells 0..255 once.
+; Walls around the edge, empty inside. R4 walks over all 256 cells.
 draw_board:
-        MOV  A, 0
+        MOV  #SCREEN, R4
 db_loop:
-        MOV  C, WALL
-        CMP  A, 16
-        JC   db_put             ; top row (cell < 16)
-        CMP  A, 240
-        JNC  db_put             ; bottom row (cell >= 240)
-        MOV  B, A
-        AND  B, 15              ; B = x
-        JZ   db_put             ; left column
-        CMP  B, 15
-        JZ   db_put             ; right column
-        MOV  C, EMPTY
-db_put: ST   [SCREEN:A], C
-        ADD  A, 1
-        JNZ  db_loop            ; stops when the cell number wraps to 0
+        MOV  R4, R5
+        AND  #255, R5           ; R5 = cell number
+        CMP  #16, R5
+        JC   #db_wall           ; top row (cell < 16)
+        CMP  #240, R5
+        JNC  #db_wall           ; bottom row (cell >= 240)
+        AND  #15, R5            ; R5 = x
+        JZ   #db_wall           ; left column
+        CMP  #15, R5
+        JZ   #db_wall           ; right column
+        MOV  #EMPTY, (R4)+
+        JMP  #db_next
+db_wall:
+        MOV  #WALL, (R4)+
+db_next:
+        CMP  #SCREEN_END, R4
+        JNZ  #db_loop
         RET
 
-; Read the arrow keys. Ignore a key that would reverse the snake.
+; Read the arrow keys into R1. Ignore a key that would reverse the snake.
 read_keys:
-        LD   A, [KEYS]
-        MOV  B, 240             ; up    = -16
-        CMP  A, 1
-        JZ   rk_set
-        MOV  B, 1               ; right = +1
-        CMP  A, 2
-        JZ   rk_set
-        MOV  B, 16              ; down  = +16
-        CMP  A, 3
-        JZ   rk_set
-        MOV  B, 255             ; left  = -1
-        CMP  A, 4
-        JZ   rk_set
-        RET                     ; no key: keep going the same way
-rk_set: LD   C, [DIR]
-        ADD  C, B               ; opposite steps add up to 0
-        JZ   rk_done            ; so a reversal is ignored
-        ST   [DIR], B
+        MOV  #KEYS, R5
+        MOV  (R5), R5           ; R5 = key code (MOV sets Z)
+        JZ   #rk_done           ; no key: keep going the same way
+        ADD  #DIRS, R5
+        MOV  (R5), R4           ; R4 = step for that key, from the table
+        MOV  R4, R5
+        ADD  R1, R5             ; opposite steps add up to 0
+        JZ   #rk_done           ; so a reversal is ignored
+        MOV  R4, R1
 rk_done:
         RET
+DIRS:   .word 0, -16, 1, 16, -1 ; step for: none, up, right, down, left
 
 ; Wait for the next frame. Stir the random seed while waiting, so the
 ; food depends on the player's timing.
 wait_frame:
-        LD   A, [FRAME]
+        MOV  #FRAME, R4
+        PUSH (R4)               ; remember the frame number we started in
+        MOV  #SEED, R5
 wf_loop:
-        LD   C, [SEED]
-        ADD  C, 1
-        ST   [SEED], C
-        LD   B, [FRAME]
-        CMP  B, A
-        JZ   wf_loop
+        ADD  #1, (R5)
+        CMP  (SP), (R4)         ; has the frame number changed?
+        JZ   #wf_loop
+        POP  R5                 ; drop the remembered frame number
         RET
 
-; Put food on a random empty cell. A*5+1 (mod 256) visits every cell,
-; so this always finds a spot while one is free.
+; Put food on a random empty cell. cell*5+1 (mod 256) visits every
+; cell, so this always finds a spot while one is free.
 place_food:
-        LD   A, [SEED]
-pf_try: MOV  B, A
-        ADD  A, A
-        ADD  A, A
-        ADD  A, B
-        ADD  A, 1               ; A = A*5 + 1
-        LD   C, [SCREEN:A]
-        CMP  C, EMPTY
-        JNZ  pf_try
-        ST   [SEED], A
-        MOV  C, FOOD
-        ST   [SCREEN:A], C
+        MOV  #SEED, R5
+        MOV  (R5), R4
+pf_try: MOV  R4, R5
+        ADD  R4, R4
+        ADD  R4, R4
+        ADD  R5, R4
+        ADD  #1, R4
+        AND  #255, R4           ; R4 = next cell number
+        MOV  R4, R5
+        ADD  #SCREEN, R5        ; R5 = its screen address
+        CMP  #EMPTY, (R5)
+        JNZ  #pf_try
+        MOV  #FOOD, (R5)
+        MOV  #SEED, R5
+        MOV  R4, (R5)
         RET
