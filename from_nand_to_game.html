@@ -220,6 +220,9 @@
       <span>&bull;</span>
       <span>Pinch / drag empty to pan</span>
     </div>
+    <button id="btn-architect" class="hidden shrink-0 px-2 py-0.5 rounded border text-[10px] font-mono transition" title="Architect mode: choose your own opcodes and instruction names">
+      Architect: OFF
+    </button>
     <button id="btn-reset-progress" class="shrink-0 px-2 py-0.5 rounded border border-slate-700 text-[10px] font-mono text-slate-400 hover:text-rose-300 hover:border-rose-700 transition" title="Erase all saved progress on this device">
       Reset progress
     </button>
@@ -246,8 +249,8 @@
       <div id="toolbox-list" class="flex-1 overflow-y-auto p-2.5 space-y-2"></div>
       <!-- Level 7 only: the player's own opcode choices -->
       <div id="encoding-panel" class="hidden p-2.5 border-t border-slate-800 bg-slate-950/40 max-h-[50%] overflow-y-auto">
-        <div class="text-[11px] font-mono font-bold uppercase tracking-wider text-sky-400">Your Opcodes</div>
-        <div class="text-[10px] text-slate-400 mt-0.5 mb-2 leading-snug">Pick any 4-bit code for each instruction. Your decoder must react to it. Verify runs test programs built from these codes.</div>
+        <div id="encoding-title" class="text-[11px] font-mono font-bold uppercase tracking-wider text-sky-400">Opcodes</div>
+        <div id="encoding-desc" class="text-[10px] text-slate-400 mt-0.5 mb-2 leading-snug"></div>
         <div id="encoding-list" class="space-y-1.5"></div>
       </div>
       <div class="p-2.5 border-t border-slate-800 text-[11px] text-slate-400 bg-slate-950/50">
@@ -325,7 +328,7 @@
     <aside id="software-panel" class="hidden w-full md:w-[410px] lg:w-[470px] shrink-0 bg-slate-900 border-l border-slate-800 flex flex-col overflow-hidden z-20">
       <div class="p-3 border-b border-slate-800 bg-slate-950/40">
         <div class="flex items-center justify-between mb-2">
-          <h3 class="text-xs font-mono font-bold uppercase tracking-wider text-sky-400">1. Custom ISA Opcode Table</h3>
+          <h3 class="text-xs font-mono font-bold uppercase tracking-wider text-sky-400">1. Instruction Set</h3>
           <button id="btn-add-opcode" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-mono text-slate-200">
             + Add Opcode
           </button>
@@ -909,8 +912,9 @@
       id: 7,
       mode: 'hardware',
       chipName: 'CPU_MK1',
-      title: 'Level 7: CPU Mk I (Custom ISA)',
-      desc: 'Wire a 4-bit CPU (OUT = ACC) from PC4, ROM16, REG4 and ADD4. Choose your own opcodes in the left panel; Verify runs test programs built from them.',
+      title: 'Level 7: CPU Mk I',
+      desc: 'Wire a 4-bit CPU (OUT = ACC) from PC4, ROM16, REG4 and ADD4. It must understand the opcodes in the left panel; Verify runs test programs built from them.',
+      descArchitect: 'Wire a 4-bit CPU (OUT = ACC) from PC4, ROM16, REG4 and ADD4. Choose your own opcodes in the left panel; Verify runs test programs built from them.',
       inputs: [{ name: 'IN_A', bits: 4 }, { name: 'IN_B', bits: 4 }],
       outputs: [{ name: 'OUT', bits: 4 }, { name: 'HALT', bits: 1 }],
       primitives: ['NAND', 'GND', 'VCC', 'DFF', 'MUX', 'MUX4', 'SPLIT4', 'JOIN4', 'CONST4', 'EQ0', 'PC4', 'ROM16'],
@@ -991,7 +995,8 @@
       mode: 'software',
       chipName: 'MULTIPLY',
       title: 'Level 8: First Program — Multiply',
-      desc: 'Name your instructions, write a Multiply program (OUT = IN_A * IN_B), and run it on your own CPU Mk I.',
+      desc: 'Write a Multiply program (OUT = IN_A * IN_B) and run it on your own CPU Mk I.',
+      descArchitect: 'Name your instructions, write a Multiply program (OUT = IN_A * IN_B), and run it on your own CPU Mk I.',
       inputs: [{ name: 'IN_A', bits: 4 }, { name: 'IN_B', bits: 4 }],
       outputs: [{ name: 'OUT', bits: 4 }, { name: 'HALT', bits: 1 }],
       tests: [
@@ -1030,8 +1035,23 @@
     // Progress (saved to localStorage)
     solved: {},                               // levelId -> true
     cpuEncoding: { INIT: '', STEP: '', JNZ: '', HALT: '' }, // Level 7 draft opcodes
-    cpu: null                                 // { board, encoding } of the last CPU that passed Level 7
+    cpu: null,                                // { board, encoding } of the last CPU that passed Level 7
+    architectUnlocked: false,                 // earned by beating Level 8
+    architectMode: false                      // player's on/off switch once unlocked
   };
+
+  // Guided mode (default): opcodes are fixed by the game. Architect mode: the player's choice.
+  function isArchitect() { return state.architectUnlocked && state.architectMode; }
+
+  // Opcodes Level 7 builds and tests against.
+  function l7Encoding() { return isArchitect() ? state.cpuEncoding : REF_ENCODING; }
+
+  // Instruction table Level 8 assembles with. Guided: fixed names, bits of the CPU in use.
+  function effectiveIsa() {
+    if (isArchitect()) return state.isaTable;
+    const enc = activeCpu().encoding;
+    return CPU_BEHAVIORS.map(b => ({ mnemonic: b.key, bin: enc[b.key] }));
+  }
 
   // The CPU Level 8 runs on: the player's verified CPU, or the reference one.
   function activeCpu() {
@@ -1385,7 +1405,7 @@
   // =========================================================================
   // 6. CUSTOM ISA ASSEMBLER (LEVEL 8)
   // =========================================================================
-  function assembleProgram(isaTable = state.isaTable, source = state.asmSource) {
+  function assembleProgram(isaTable = effectiveIsa(), source = state.asmSource) {
     const opcodeMap = new Map();
     for (const row of isaTable) {
       const mn = row.mnemonic.trim().toUpperCase();
@@ -1528,14 +1548,14 @@
   function opcodeNames() {
     const names = new Map();
     if (getCurrentLevel().mode === 'software') {
-      for (const row of state.isaTable) {
+      for (const row of effectiveIsa()) {
         const bin = (row.bin || '').trim();
         const mn = (row.mnemonic || '').trim().toUpperCase();
         if (mn && /^[01]{4}$/.test(bin) && !names.has(parseInt(bin, 2))) names.set(parseInt(bin, 2), mn);
       }
     } else {
       for (const b of CPU_BEHAVIORS) {
-        const bin = (state.cpuEncoding[b.key] || '').trim();
+        const bin = (l7Encoding()[b.key] || '').trim();
         if (/^[01]{4}$/.test(bin) && !names.has(parseInt(bin, 2))) names.set(parseInt(bin, 2), b.key);
       }
     }
@@ -1544,7 +1564,7 @@
 
   function sampleRomForLevel() {
     const lvl = getCurrentLevel();
-    const enc = lvl.mode === 'software' ? activeCpu().encoding : state.cpuEncoding;
+    const enc = lvl.mode === 'software' ? activeCpu().encoding : l7Encoding();
     const v = validateEncoding(enc);
     return v.ok ? { rom: buildRom(MULTIPLY_PROG, v.codes), own: true } : { rom: [...SAMPLE_MULTIPLY_ROM], own: false };
   }
@@ -1679,7 +1699,7 @@
     state.tickCount = 0;
 
     document.getElementById('level-select').value = String(idx);
-    document.getElementById('level-desc').textContent = level.desc;
+    document.getElementById('level-desc').textContent = (isArchitect() && level.descArchitect) || level.desc;
     const badge = document.getElementById('level-badge');
     badge.textContent = level.mode === 'software' ? 'SW' : 'HW';
     badge.className = level.mode === 'software'
@@ -1793,6 +1813,23 @@
 
   function renderEncodingPanel() {
     const list = document.getElementById('encoding-list');
+    const free = isArchitect();
+    document.getElementById('encoding-title').textContent = free ? 'Your Opcodes' : 'Opcodes (fixed)';
+    document.getElementById('encoding-desc').textContent = free
+      ? 'Pick any 4-bit code for each instruction. Your decoder must react to it. Verify runs test programs built from these codes.'
+      : 'Your CPU must understand these codes. Verify runs test programs built from them. Hint: look at which bits are 1 in each code.';
+    if (!free) {
+      list.innerHTML = CPU_BEHAVIORS.map(b => `
+        <div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-mono text-xs font-bold text-emerald-300">${b.key}</span>
+            <span class="whitespace-nowrap px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-xs text-amber-300 text-center" title="Fixed in guided mode">&#128274; ${REF_ENCODING[b.key]}</span>
+          </div>
+          <div class="text-[10px] font-mono text-slate-500">${esc(b.desc)}</div>
+        </div>
+      `).join('');
+      return;
+    }
     list.innerHTML = CPU_BEHAVIORS.map(b => `
       <div>
         <div class="flex items-center justify-between gap-2">
@@ -1818,6 +1855,15 @@
       });
     });
     showStatus();
+  }
+
+  function refreshArchitectButton() {
+    const btn = document.getElementById('btn-architect');
+    btn.classList.toggle('hidden', !state.architectUnlocked);
+    btn.textContent = `Architect: ${state.architectMode ? 'ON' : 'OFF'}`;
+    btn.className = btn.className
+      .replace(/ ?(border-violet-500 text-violet-200 bg-violet-950\/60|border-slate-700 text-slate-400 hover:text-violet-300)/g, '')
+      + (state.architectMode ? ' border-violet-500 text-violet-200 bg-violet-950/60' : ' border-slate-700 text-slate-400 hover:text-violet-300');
   }
 
   function refreshLevelSelect() {
@@ -2498,7 +2544,7 @@
 
     // ---- Level 8: program on the verified CPU ----
     if (level.mode === 'software') {
-      const res = runProgramTests(level, state.board, state.isaTable, state.asmSource);
+      const res = runProgramTests(level, state.board, effectiveIsa(), state.asmSource);
       if (res.error) {
         showModal('Assembly Error', `<div class="text-rose-400">${esc(res.error)}</div>`, false);
         return;
@@ -2519,18 +2565,29 @@
           </div>
         </div>
       ` : '';
+      let unlockNote = '';
+      if (res.allPass && !state.architectUnlocked) {
+        state.architectUnlocked = true;
+        refreshArchitectButton();
+        unlockNote = `
+          <div class="mt-3 p-3 rounded-lg bg-violet-950/50 border border-violet-500/70 text-violet-200 space-y-1">
+            <div class="font-bold text-violet-300">&#128275; Architect mode unlocked</div>
+            <div class="text-[11px] leading-relaxed">So far the game chose your opcodes. In Architect mode you pick them yourself in Level 7, then name your instructions in Level 8. Any design works, as long as the CPU does what the tests ask. Switch it on with the <strong>Architect</strong> button at the top.</div>
+          </div>`;
+      }
       if (res.allPass) markSolved(level);
       const cpuNote = activeCpu().own ? 'your CPU Mk I' : 'the reference CPU Mk I (beat Level 7 to use your own)';
       showModal(res.allPass ? 'Campaign Complete! Multiply Verified' : 'Some Tests Failed', `
         <div class="text-[11px] text-slate-400">Running on ${cpuNote}. Click a test case to load its inputs:</div>
-        <div class="space-y-1.5">${testRowsHtml(res.rows)}</div>${scorecard}`, false);
+        <div class="space-y-1.5">${testRowsHtml(res.rows)}</div>${scorecard}${unlockNote}`, false);
       bindModalTestRows(level);
       return;
     }
 
     // ---- Level 7: behaviour tests with the player's own opcodes ----
     if (level.isCpuDesignLevel) {
-      const res = runCpuTests(level, state.board, state.cpuEncoding);
+      const usedEnc = { ...l7Encoding() };
+      const res = runCpuTests(level, state.board, usedEnc);
       if (res.error) {
         showModal('CPU Not Ready', `${floatingBanner}<div class="text-rose-400">${esc(res.error)}</div>`, false);
         return;
@@ -2544,14 +2601,14 @@
           const row = state.isaTable.find(r => (r.bin || '').trim() === oldEnc[key]);
           return (row && row.mnemonic.trim()) || key;
         };
-        state.isaTable = CPU_BEHAVIORS.map(b => ({ mnemonic: oldName(b.key), bin: state.cpuEncoding[b.key] }));
-        state.cpu = { board: clone(state.board), encoding: { ...state.cpuEncoding } };
+        state.isaTable = CPU_BEHAVIORS.map(b => ({ mnemonic: oldName(b.key), bin: usedEnc[b.key] }));
+        state.cpu = { board: clone(state.board), encoding: { ...usedEnc } };
         state.savedBoards[level.id] = clone(state.board);
         markSolved(level);
-        const encStr = CPU_BEHAVIORS.map(b => `${b.key}=${state.cpuEncoding[b.key]}`).join(', ');
+        const encStr = CPU_BEHAVIORS.map(b => `${b.key}=${usedEnc[b.key]}`).join(', ');
         showModal('CPU Mk I Works!', `
-          <div class="text-emerald-300">Every behaviour test passed using <strong>your</strong> opcodes (${esc(encStr)}): ${state.sim.metrics.nandCount} NANDs, critical path ${state.sim.metrics.criticalPath}.</div>
-          <div class="text-slate-300">Level 8 will run on this exact circuit, and its opcode table now uses these bits.</div>
+          <div class="text-emerald-300">Every behaviour test passed using ${isArchitect() ? '<strong>your</strong> ' : 'the '}opcodes (${esc(encStr)}): ${state.sim.metrics.nandCount} NANDs, critical path ${state.sim.metrics.criticalPath}.</div>
+          <div class="text-slate-300">Level 8 will run on this exact circuit.</div>
           <div class="space-y-1.5">${rows}</div>
         `, true);
       } else {
@@ -2610,6 +2667,26 @@
   function renderIsaTable() {
     const container = document.getElementById('isa-table');
     container.innerHTML = '';
+    const free = isArchitect();
+    document.getElementById('btn-add-opcode').classList.toggle('hidden', !free);
+    if (!free) {
+      effectiveIsa().forEach(row => {
+        const div = document.createElement('div');
+        div.className = 'flex items-center gap-2';
+        div.innerHTML = `
+          <span class="w-28 bg-slate-900 border border-slate-800 rounded px-2 py-1 font-mono text-xs text-emerald-300">${esc(row.mnemonic)}</span>
+          <span class="text-slate-500 font-mono text-xs">=</span>
+          <span class="w-20 bg-slate-900 border border-slate-800 rounded px-2 py-1 font-mono text-xs text-amber-300">&#128274; ${esc(row.bin)}</span>
+        `;
+        container.appendChild(div);
+      });
+      const cpu = activeCpu();
+      document.getElementById('isa-hint').textContent =
+        (cpu.own ? 'Running on your CPU Mk I. ' : 'Running on the reference CPU Mk I (beat Level 7 to use yours). ')
+        + 'These are the instructions it understands. Write your program with them.'
+        + (state.architectUnlocked ? '' : ' (Beat this level to unlock Architect mode: your own names and codes.)');
+      return;
+    }
     state.isaTable.forEach((row, idx) => {
       const div = document.createElement('div');
       div.className = 'flex items-center gap-2';
@@ -2673,6 +2750,8 @@
       cpu: state.cpu,
       cpuEncoding: state.cpuEncoding,
       isaTable: state.isaTable,
+      architectUnlocked: state.architectUnlocked,
+      architectMode: state.architectMode,
       asmSource: state.asmSource,
       romData: state.romData
     };
@@ -2702,6 +2781,8 @@
       if (d.cpu && d.cpu.board && d.cpu.encoding) state.cpu = d.cpu;
       if (d.cpuEncoding && typeof d.cpuEncoding === 'object') state.cpuEncoding = { ...state.cpuEncoding, ...d.cpuEncoding };
       if (Array.isArray(d.isaTable)) state.isaTable = d.isaTable;
+      state.architectUnlocked = !!d.architectUnlocked || !!(d.solved && d.solved[8]); // older saves
+      state.architectMode = state.architectUnlocked && !!d.architectMode;
       if (typeof d.asmSource === 'string') state.asmSource = d.asmSource;
       if (Array.isArray(d.romData) && d.romData.length === 16) state.romData = d.romData;
       if (Number.isInteger(d.currentLevelIdx) && d.currentLevelIdx >= 0 && d.currentLevelIdx < LEVELS.length) {
@@ -2798,6 +2879,21 @@
       const r = runProgramTests(L8, L7.refSolution(), refIsa, 'INIT 0\nHALT 0');
       return (!r.allPass && !r.error) || 'expected a test failure';
     });
+    {
+      const saved = { u: state.architectUnlocked, m: state.architectMode, e: state.cpuEncoding, t: state.isaTable };
+      state.cpuEncoding = { INIT: '1111', STEP: '0000', JNZ: '', HALT: '' };
+      state.isaTable = [{ mnemonic: 'FOO', bin: '0001' }];
+      state.architectUnlocked = false; state.architectMode = true;
+      check('Guided: L7 uses fixed opcodes, ignores draft', () => JSON.stringify(l7Encoding()) === JSON.stringify(REF_ENCODING));
+      check('Guided: L8 table is the fixed one', () => effectiveIsa().map(r => r.mnemonic).join() === 'INIT,STEP,JNZ,HALT');
+      check('Guided: reference program assembles', () => assembleProgram(undefined, REF_ASM).ok);
+      state.architectUnlocked = true;
+      check('Architect: L7 uses the player draft', () => l7Encoding() === state.cpuEncoding);
+      check('Architect: L8 uses the player table', () => effectiveIsa() === state.isaTable);
+      state.architectMode = false;
+      check('Unlocked but switched off acts guided', () => JSON.stringify(l7Encoding()) === JSON.stringify(REF_ENCODING));
+      state.architectUnlocked = saved.u; state.architectMode = saved.m; state.cpuEncoding = saved.e; state.isaTable = saved.t;
+    }
     check('Assembler rejects unknown mnemonic', () => !assembleProgram([{ mnemonic: 'A', bin: '0001' }], 'B 1').ok);
     check('Assembler rejects duplicate mnemonic', () => !assembleProgram([{ mnemonic: 'A', bin: '0001' }, { mnemonic: 'A', bin: '0010' }], 'A').ok);
     check('Save data survives JSON round trip', () => {
@@ -2871,7 +2967,7 @@
       ensureDependenciesUnlocked(state.currentLevelIdx);
       state.board = level.refSolution();
       if (level.isCpuDesignLevel) {
-        state.cpuEncoding = { ...REF_ENCODING };
+        if (isArchitect()) state.cpuEncoding = { ...REF_ENCODING };
         renderEncodingPanel();
         state.romData = sampleRomForLevel().rom;
         state.manualInputs = { IN_A: 3, IN_B: 4 };
@@ -3082,6 +3178,16 @@
       zoomBy(e.deltaY < 0 ? 1.1 : 0.9);
     }, { passive: false });
 
+    // Architect mode switch (visible once unlocked)
+    document.getElementById('btn-architect').addEventListener('click', () => {
+      if (!state.architectUnlocked) return;
+      state.architectMode = !state.architectMode;
+      refreshArchitectButton();
+      loadLevel(state.currentLevelIdx);
+      persist();
+      showToast(state.architectMode ? 'Architect mode ON: opcodes and names are yours to choose.' : 'Architect mode OFF: back to the fixed opcodes.', 'info');
+    });
+
     // Reset progress
     document.getElementById('btn-reset-progress').addEventListener('click', () => {
       if (!confirm('Erase all saved progress on this device? This cannot be undone.')) return;
@@ -3093,6 +3199,7 @@
     // Boot: restore progress, then open the saved level (or ?level=N for testing)
     const restored = loadSave();
     refreshLevelSelect();
+    refreshArchitectButton();
     let startIdx = state.currentLevelIdx;
     const lp = parseInt(params.get('level'), 10);
     if (lp >= 1 && lp <= LEVELS.length) startIdx = lp - 1;
