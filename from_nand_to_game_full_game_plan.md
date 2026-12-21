@@ -95,7 +95,7 @@ Level names are working titles. Counts are rough.
 NOT, AND, OR, XOR, MUX, DMUX → half adder, full adder → **4-bit adder** (then Widen unlocks the 16-bit one) → subtract and compare (flags Z and C) → **4-bit ALU**, widened to 16. Optional: carry-lookahead adder for speed.
 
 ### Act II — Memory and time (≈8 levels)
-Latch → DFF → 1-bit register → **4-bit register** (widened to 16) → counter → small RAM (8 words) → **manual datapath**: wire registers and the ALU, then work the control switches by hand, tick by tick, to compute something. *Pain: "I'm the control unit, and it's boring."*
+Ring oscillator (build a clock) → SR latch → D latch → DFF (master-slave) → 1-bit register → **4-bit register** (widened to 16) → counter → small RAM (8 words) → **manual datapath**: wire registers and the ALU, then work the control switches by hand, tick by tick, to compute something. *Pain: "I'm the control unit, and it's boring."*
 
 ### Act III — CPU Mk I (≈6 levels)
 Decoder, program counter, putting Mk I together, then first programs (multiply, divide, Fibonacci). *Pain: 256-word programs, rewiring for every new instruction, copy-pasted code.*
@@ -159,7 +159,7 @@ These are what keep the game fun. Each one appears right after the player has do
 
 Each with a suggested answer, to be decided:
 
-1. **Build the DFF from NAND?** The current simulator rejects feedback loops (it calls them a "combinational loop"), so a latch made from NANDs can't run today. *Suggestion:* yes, one special level with a simulator mode that settles loops step by step. After that, use DFF as a part.
+1. ~~Build the DFF from NAND?~~ **Decided: yes, and loops are allowed everywhere.** The simulator gives every gate a small delay and moves in time steps: each step, every gate reacts to what its inputs were one step before. Normal circuits settle (the number of steps is their delay). Latches settle and remember. An odd ring of NOT gates never settles: it's a clock. Wires start unknown (`X`) at power-on, so a latch nobody has set reads `X`, and a ring needs a "start" input to begin oscillating. This is a lesson, not a bug. "Never settles" replaces the old "combinational loop" error. Finished chips run as fast blocks (question 2), so the slower stepping only costs time inside the levels that are about loops. New Act II levels: ring oscillator (a clock), SR latch, D latch, master-slave DFF.
 2. **Fast models for passed chips.** Simulating every NAND of a full CPU may be too slow for Snake. *Suggestion:* once a 4-bit chip passes, check it against every possible input (cheap at 4 bits), then run it, and its widened 16-bit version, as a formula.
 3. ~~Registers in Mk II/III.~~ **Decided:** 8 registers, R6 = SP, R7 = PC (see §4).
 4. **Separate program ROM or one shared memory?** *Suggestion:* separate in Mk I (simpler), shared from Mk II (bigger programs, data tables next to code).
