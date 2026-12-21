@@ -1,0 +1,2014 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>From NAND to Game — Vertical Slice</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #0b1120;
+      color: #e2e8f0;
+      user-select: none;
+    }
+    .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .blueprint-grid {
+      background-color: #0b1120;
+      background-image:
+        linear-gradient(to right, rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+        linear-gradient(to right, rgba(56, 189, 248, 0.12) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(56, 189, 248, 0.12) 1px, transparent 1px);
+      background-size: 20px 20px, 20px 20px, 100px 100px, 100px 100px;
+    }
+    .pin-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 9999px;
+      background-color: #334155;
+      border: 2px solid #94a3b8;
+      cursor: crosshair;
+      transition: transform 0.1s, background-color 0.12s, border-color 0.12s, box-shadow 0.12s;
+      flex-shrink: 0;
+    }
+    .pin-dot:hover {
+      transform: scale(1.3);
+      border-color: #38bdf8;
+    }
+    .pin-dot.bus-4 {
+      border-radius: 3px;
+      border-color: #fbbf24;
+    }
+    .pin-dot.active-1 {
+      background-color: #10b981;
+      border-color: #6ee7b7;
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.85);
+    }
+    .pin-dot.active-bus {
+      background-color: #f59e0b;
+      border-color: #fde68a;
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.85);
+    }
+    .pin-dot.selected-pin {
+      background-color: #38bdf8;
+      border-color: #ffffff;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.95);
+      transform: scale(1.35);
+    }
+    .wire-path {
+      fill: none;
+      stroke-linecap: round;
+      transition: stroke 0.12s;
+      cursor: pointer;
+    }
+    .wire-path:hover {
+      stroke: #f43f5e !important;
+      stroke-width: 4.5 !important;
+    }
+    .chip-node {
+      position: absolute;
+      min-width: 96px;
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid #334155;
+      border-radius: 8px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      z-index: 10;
+    }
+    .chip-node:hover {
+      border-color: #475569;
+    }
+    .chip-node.dragging {
+      z-index: 30;
+      border-color: #38bdf8;
+      box-shadow: 0 12px 28px rgba(14, 165, 233, 0.25);
+    }
+    textarea, input {
+      user-select: text;
+    }
+  </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col">
+
+  <!-- TOP NAVIGATION BAR -->
+  <header class="h-14 shrink-0 bg-slate-900 border-b border-slate-800 px-3 sm:px-4 flex items-center justify-between gap-2 z-30">
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-emerald-500 flex items-center justify-center font-mono font-bold text-slate-950 text-sm shadow">
+          N2G
+        </div>
+        <div class="hidden md:block leading-tight">
+          <div class="font-bold text-sm text-slate-100 tracking-tight">From NAND to Game</div>
+          <div class="text-[10px] font-mono text-sky-400">Vertical Slice Prototype</div>
+        </div>
+      </div>
+
+      <select id="level-select" class="bg-slate-800 border border-slate-700 text-slate-100 text-xs sm:text-sm font-mono rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-sky-500 max-w-[210px] sm:max-w-xs truncate">
+      </select>
+    </div>
+
+    <!-- Live Metrics -->
+    <div class="hidden lg:flex items-center gap-3 text-xs font-mono bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-1.5">
+      <div class="flex items-center gap-1.5" title="Total recursive NAND gate count">
+        <span class="text-slate-400">SILICON:</span>
+        <span id="metric-nands" class="text-emerald-400 font-bold">0</span>
+        <span class="text-slate-500">NANDs</span>
+      </div>
+      <div class="w-px h-3.5 bg-slate-800"></div>
+      <div class="flex items-center gap-1.5" title="Longest combinational NAND chain between clocked elements">
+        <span class="text-slate-400">CRIT PATH:</span>
+        <span id="metric-delay" class="text-amber-400 font-bold">0</span>
+        <span class="text-slate-500">d</span>
+      </div>
+    </div>
+
+    <!-- Action Buttons -->
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <button id="btn-load-ref" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition" title="Load a verified working solution for this level">
+        Load Reference
+      </button>
+      <button id="btn-clear" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/70 border border-slate-700 hover:border-rose-700 text-slate-300 hover:text-rose-300 text-xs font-medium transition" title="Clear all chips and wires on the board">
+        Clear
+      </button>
+      <button id="btn-verify" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm shadow-emerald-950 transition flex items-center gap-1.5">
+        <span>&#10003;</span>
+        <span id="btn-verify-label">Test &amp; Verify</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- LEVEL GOAL BANNER -->
+  <div id="goal-banner" class="bg-slate-900/70 border-b border-slate-800/80 px-4 py-1.5 flex items-center justify-between gap-4 text-xs shrink-0">
+    <div class="flex items-center gap-2 min-w-0">
+      <span id="level-badge" class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[10px] font-bold uppercase shrink-0">HW</span>
+      <p id="level-desc" class="text-slate-300 truncate"></p>
+    </div>
+    <div class="hidden sm:flex items-center gap-2 text-[11px] text-slate-400 shrink-0 font-mono">
+      <span>Click output &rarr; input to wire</span>
+      <span>&bull;</span>
+      <span>Click wire to cut</span>
+    </div>
+  </div>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="flex-1 flex min-h-0 overflow-hidden">
+
+    <!-- LEFT TOOLBOX (Levels 1-7) -->
+    <aside id="toolbox-panel" class="w-48 sm:w-56 shrink-0 bg-slate-900/95 border-r border-slate-800 flex flex-col overflow-hidden z-20">
+      <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between">
+        <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400">Component Toolbox</span>
+      </div>
+      <div id="toolbox-list" class="flex-1 overflow-y-auto p-2.5 space-y-2">
+        <!-- Populated dynamically -->
+      </div>
+      <div class="p-2.5 border-t border-slate-800 text-[11px] text-slate-400 bg-slate-950/50">
+        <div class="font-mono text-slate-300 mb-1">Unlocked Chips</div>
+        <div id="unlocked-chips-summary" class="text-[10px] font-mono text-emerald-400/90 leading-relaxed">
+          None yet
+        </div>
+      </div>
+    </aside>
+
+    <!-- CIRCUIT EDITOR CANVAS (Levels 1-7 + Left Pane of Level 8) -->
+    <section id="canvas-section" class="flex-1 flex flex-col min-w-0 relative">
+      <!-- Always-visible Clock & Simulation Toolbar -->
+      <div id="sim-toolbar" class="h-11 shrink-0 bg-slate-900/90 border-b border-slate-800 px-3 flex items-center justify-between gap-2 z-20">
+        <div class="flex items-center gap-2">
+          <button id="btn-clock-step" class="px-3 py-1 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-xs font-mono font-semibold shadow-sm transition flex items-center gap-1.5" title="Two-phase clock tick: settle D -> sample -> commit Q">
+            <span>&#9654;|</span> Tick Clock
+          </button>
+          <button id="btn-clock-run" class="hidden px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold transition">
+            Run
+          </button>
+          <button id="btn-clock-reset" class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-mono transition" title="Reset all DFFs and PC registers to 0">
+            Reset State
+          </button>
+          <div id="speed-control" class="hidden items-center gap-1.5 ml-1 text-xs font-mono text-slate-400">
+            <span>Hz:</span>
+            <input id="sim-speed" type="range" min="1" max="20" value="6" class="w-16 sm:w-20 accent-sky-500" />
+          </div>
+        </div>
+        <div class="flex items-center gap-3 text-xs font-mono text-slate-300">
+          <span>TICK: <strong id="readout-tick" class="text-sky-400">0</strong></span>
+        </div>
+      </div>
+
+      <!-- Blueprint Board -->
+      <div id="circuit-board" class="flex-1 relative overflow-auto blueprint-grid">
+        <div id="board-inner" class="relative w-[1400px] h-[900px]">
+          <svg id="wire-svg" class="absolute inset-0 w-full h-full pointer-events-none" style="z-index: 5;">
+            <g id="wire-group" class="pointer-events-auto"></g>
+            <path id="temp-wire" class="hidden" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-dasharray="6 4" stroke-linecap="round"></path>
+          </svg>
+          <div id="node-layer" class="absolute inset-0"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SOFTWARE SPLIT PANE (Level 8 Only) -->
+    <aside id="software-panel" class="hidden w-full md:w-[430px] lg:w-[480px] shrink-0 bg-slate-900 border-l border-slate-800 flex flex-col overflow-hidden z-20">
+      <!-- Custom ISA Assembler Table -->
+      <div class="p-3 border-b border-slate-800 bg-slate-950/40">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-xs font-mono font-bold uppercase tracking-wider text-sky-400">1. Custom ISA Opcode Table</h3>
+          <button id="btn-add-opcode" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-mono text-slate-200">
+            + Add Opcode
+          </button>
+        </div>
+        <div id="isa-table" class="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <!-- Assembly Editor -->
+      <div class="flex-1 flex flex-col min-h-0 p-3">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-xs font-mono font-bold uppercase tracking-wider text-emerald-400">2. Assembly Program (ROM 0..15)</h3>
+          <button id="btn-assemble" class="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-mono font-semibold transition">
+            Assemble &amp; Load ROM
+          </button>
+        </div>
+        <textarea id="asm-editor" spellcheck="false" class="flex-1 w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 font-mono text-xs text-slate-100 leading-relaxed focus:outline-none focus:border-sky-500 resize-none" placeholder="; Example:&#10;INIT 0&#10;JNZ 3&#10;HALT 0&#10;STEP 0&#10;JNZ 3&#10;HALT 0"></textarea>
+        <div id="asm-status" class="mt-2 text-[11px] font-mono text-slate-400 min-h-[16px]">
+          Ready to assemble.
+        </div>
+      </div>
+    </aside>
+
+  </main>
+
+  <!-- MODAL FOR TEST RESULTS & ENGINEERING SCORECARD -->
+  <div id="result-modal" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-xl max-w-xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+      <div id="modal-header" class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <h2 id="modal-title" class="font-bold text-base text-slate-100">Verification Result</h2>
+        <button id="btn-close-modal" class="text-slate-400 hover:text-white text-lg leading-none px-1">&times;</button>
+      </div>
+      <div id="modal-body" class="p-4 overflow-y-auto space-y-3 text-xs font-mono">
+      </div>
+      <div class="px-4 py-3 border-t border-slate-800 bg-slate-950/60 flex items-center justify-end gap-2">
+        <button id="btn-modal-ok" class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">
+          Close
+        </button>
+        <button id="btn-modal-next" class="hidden px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">
+          Next Level &rarr;
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="hidden fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 text-xs font-mono shadow-xl">
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. PRIMITIVE DEFINITIONS
+  // =========================================================================
+  const PRIMITIVES = {
+    NAND: {
+      name: 'NAND',
+      desc: 'Universal logic gate',
+      nandCount: 1,
+      delay: 1,
+      sequential: false,
+      inputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }],
+      outputs: [{ name: 'OUT', bits: 1 }],
+      eval: (inp) => ({ OUT: ((inp.A & 1) & (inp.B & 1)) ? 0 : 1 })
+    },
+    DFF: {
+      name: 'DFF',
+      desc: '1-bit Data Flip-Flop',
+      nandCount: 4,
+      delay: 1,
+      sequential: true,
+      inputs: [{ name: 'D', bits: 1 }],
+      outputs: [{ name: 'Q', bits: 1 }],
+      initState: () => ({ q: 0 }),
+      eval: (_inp, st) => ({ Q: st.q & 1 }),
+      tick: (inp) => ({ q: inp.D & 1 })
+    },
+    MUX: {
+      name: 'MUX',
+      desc: '1-bit 2:1 Multiplexer',
+      nandCount: 4,
+      delay: 3,
+      sequential: false,
+      inputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }, { name: 'SEL', bits: 1 }],
+      outputs: [{ name: 'OUT', bits: 1 }],
+      eval: (inp) => ({ OUT: (inp.SEL & 1) ? (inp.B & 1) : (inp.A & 1) })
+    },
+    MUX4: {
+      name: 'MUX4',
+      desc: '4-bit 2:1 Multiplexer',
+      nandCount: 16,
+      delay: 3,
+      sequential: false,
+      inputs: [{ name: 'A', bits: 4 }, { name: 'B', bits: 4 }, { name: 'SEL', bits: 1 }],
+      outputs: [{ name: 'OUT', bits: 4 }],
+      eval: (inp) => ({ OUT: (inp.SEL & 1) ? (inp.B & 15) : (inp.A & 15) })
+    },
+    SPLIT4: {
+      name: 'SPLIT4',
+      desc: 'Split 4-bit bus into 4 bits',
+      nandCount: 0,
+      delay: 0,
+      sequential: false,
+      inputs: [{ name: 'IN', bits: 4 }],
+      outputs: [
+        { name: 'B0', bits: 1 },
+        { name: 'B1', bits: 1 },
+        { name: 'B2', bits: 1 },
+        { name: 'B3', bits: 1 }
+      ],
+      eval: (inp) => {
+        const v = inp.IN & 15;
+        return { B0: (v >> 0) & 1, B1: (v >> 1) & 1, B2: (v >> 2) & 1, B3: (v >> 3) & 1 };
+      }
+    },
+    JOIN4: {
+      name: 'JOIN4',
+      desc: 'Join 4 bits into 4-bit bus',
+      nandCount: 0,
+      delay: 0,
+      sequential: false,
+      inputs: [
+        { name: 'B0', bits: 1 },
+        { name: 'B1', bits: 1 },
+        { name: 'B2', bits: 1 },
+        { name: 'B3', bits: 1 }
+      ],
+      outputs: [{ name: 'OUT', bits: 4 }],
+      eval: (inp) => ({
+        OUT: ((inp.B0 & 1) << 0) | ((inp.B1 & 1) << 1) | ((inp.B2 & 1) << 2) | ((inp.B3 & 1) << 3)
+      })
+    },
+    CONST4: {
+      name: 'CONST4',
+      desc: '4-bit constant (click value)',
+      nandCount: 0,
+      delay: 0,
+      sequential: false,
+      configurable: true,
+      inputs: [],
+      outputs: [{ name: 'OUT', bits: 4 }],
+      eval: (_inp, _st, cfg) => ({ OUT: (cfg && cfg.val !== undefined ? cfg.val : 0) & 15 })
+    },
+    EQ0: {
+      name: 'EQ0',
+      desc: '1 if 4-bit input == 0',
+      nandCount: 5,
+      delay: 3,
+      sequential: false,
+      inputs: [{ name: 'IN', bits: 4 }],
+      outputs: [{ name: 'Z', bits: 1 }],
+      eval: (inp) => ({ Z: (inp.IN & 15) === 0 ? 1 : 0 })
+    },
+    PC4: {
+      name: 'PC4',
+      desc: '4-bit Program Counter',
+      nandCount: 24,
+      delay: 2,
+      sequential: true,
+      inputs: [{ name: 'D', bits: 4 }, { name: 'LOAD', bits: 1 }],
+      outputs: [{ name: 'OUT', bits: 4 }],
+      initState: () => ({ pc: 0 }),
+      eval: (_inp, st) => ({ OUT: st.pc & 15 }),
+      tick: (inp, st) => ({ pc: (inp.LOAD & 1) ? (inp.D & 15) : ((st.pc + 1) & 15) })
+    },
+    ROM16: {
+      name: 'ROM16',
+      desc: '16x8-bit Program ROM',
+      nandCount: 0,
+      delay: 2,
+      sequential: false,
+      inputs: [{ name: 'ADDR', bits: 4 }],
+      outputs: [{ name: 'OP', bits: 4 }, { name: 'ARG', bits: 4 }],
+      eval: (inp, _st, cfg) => {
+        const rom = (cfg && cfg.rom) ? cfg.rom : state.romData;
+        const word = rom[inp.ADDR & 15] || 0;
+        return { OP: (word >> 4) & 15, ARG: word & 15 };
+      }
+    }
+  };
+
+  // =========================================================================
+  // 2. CAMPAIGN LEVELS (8-LEVEL VERTICAL SLICE)
+  // =========================================================================
+  const LEVELS = [
+    {
+      id: 1,
+      mode: 'hardware',
+      chipName: 'NOT',
+      title: 'Level 1: NOT Gate',
+      desc: 'Build a NOT gate using only NAND. Passing unlocks NOT as a reusable black-box chip.',
+      inputs: [{ name: 'A', bits: 1 }],
+      outputs: [{ name: 'OUT', bits: 1 }],
+      primitives: ['NAND'],
+      tests: [
+        { inputs: { A: 0 }, expected: { OUT: 1 } },
+        { inputs: { A: 1 }, expected: { OUT: 0 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_A', type: 'INPUT', pinName: 'A', bits: 1, x: 80, y: 180 },
+          { id: 'g1', type: 'NAND', x: 280, y: 170 },
+          { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 1, x: 500, y: 180 }
+        ],
+        wires: [
+          { from: 'in_A', fromPin: 'OUT', to: 'g1', toPin: 'A' },
+          { from: 'in_A', fromPin: 'OUT', to: 'g1', toPin: 'B' },
+          { from: 'g1', fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 2,
+      mode: 'hardware',
+      chipName: 'AND',
+      title: 'Level 2: AND Gate',
+      desc: 'Build an AND gate using NAND and your unlocked NOT chip.',
+      inputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }],
+      outputs: [{ name: 'OUT', bits: 1 }],
+      primitives: ['NAND'],
+      tests: [
+        { inputs: { A: 0, B: 0 }, expected: { OUT: 0 } },
+        { inputs: { A: 0, B: 1 }, expected: { OUT: 0 } },
+        { inputs: { A: 1, B: 0 }, expected: { OUT: 0 } },
+        { inputs: { A: 1, B: 1 }, expected: { OUT: 1 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_A', type: 'INPUT', pinName: 'A', bits: 1, x: 80, y: 140 },
+          { id: 'in_B', type: 'INPUT', pinName: 'B', bits: 1, x: 80, y: 230 },
+          { id: 'g1', type: 'NAND', x: 260, y: 175 },
+          { id: 'g2', type: 'NOT', x: 430, y: 180 },
+          { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 1, x: 610, y: 180 }
+        ],
+        wires: [
+          { from: 'in_A', fromPin: 'OUT', to: 'g1', toPin: 'A' },
+          { from: 'in_B', fromPin: 'OUT', to: 'g1', toPin: 'B' },
+          { from: 'g1', fromPin: 'OUT', to: 'g2', toPin: 'A' },
+          { from: 'g2', fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 3,
+      mode: 'hardware',
+      chipName: 'XOR',
+      title: 'Level 3: XOR Gate',
+      desc: 'Build an Exclusive-OR (XOR) gate. Outputs 1 when A and B differ.',
+      inputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }],
+      outputs: [{ name: 'OUT', bits: 1 }],
+      primitives: ['NAND'],
+      tests: [
+        { inputs: { A: 0, B: 0 }, expected: { OUT: 0 } },
+        { inputs: { A: 0, B: 1 }, expected: { OUT: 1 } },
+        { inputs: { A: 1, B: 0 }, expected: { OUT: 1 } },
+        { inputs: { A: 1, B: 1 }, expected: { OUT: 0 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_A', type: 'INPUT', pinName: 'A', bits: 1, x: 60, y: 130 },
+          { id: 'in_B', type: 'INPUT', pinName: 'B', bits: 1, x: 60, y: 270 },
+          { id: 'n1', type: 'NAND', x: 220, y: 200 },
+          { id: 'n2', type: 'NAND', x: 380, y: 120 },
+          { id: 'n3', type: 'NAND', x: 380, y: 280 },
+          { id: 'n4', type: 'NAND', x: 550, y: 200 },
+          { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 1, x: 720, y: 200 }
+        ],
+        wires: [
+          { from: 'in_A', fromPin: 'OUT', to: 'n1', toPin: 'A' },
+          { from: 'in_B', fromPin: 'OUT', to: 'n1', toPin: 'B' },
+          { from: 'in_A', fromPin: 'OUT', to: 'n2', toPin: 'A' },
+          { from: 'n1', fromPin: 'OUT', to: 'n2', toPin: 'B' },
+          { from: 'n1', fromPin: 'OUT', to: 'n3', toPin: 'A' },
+          { from: 'in_B', fromPin: 'OUT', to: 'n3', toPin: 'B' },
+          { from: 'n2', fromPin: 'OUT', to: 'n4', toPin: 'A' },
+          { from: 'n3', fromPin: 'OUT', to: 'n4', toPin: 'B' },
+          { from: 'n4', fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 4,
+      mode: 'hardware',
+      chipName: 'FULL_ADD',
+      title: 'Level 4: Full Adder',
+      desc: 'Add three 1-bit inputs (A, B, CIN) to produce SUM and Carry-Out (COUT).',
+      inputs: [{ name: 'A', bits: 1 }, { name: 'B', bits: 1 }, { name: 'CIN', bits: 1 }],
+      outputs: [{ name: 'SUM', bits: 1 }, { name: 'COUT', bits: 1 }],
+      primitives: ['NAND'],
+      tests: [
+        { inputs: { A: 0, B: 0, CIN: 0 }, expected: { SUM: 0, COUT: 0 } },
+        { inputs: { A: 0, B: 0, CIN: 1 }, expected: { SUM: 1, COUT: 0 } },
+        { inputs: { A: 0, B: 1, CIN: 0 }, expected: { SUM: 1, COUT: 0 } },
+        { inputs: { A: 0, B: 1, CIN: 1 }, expected: { SUM: 0, COUT: 1 } },
+        { inputs: { A: 1, B: 0, CIN: 0 }, expected: { SUM: 1, COUT: 0 } },
+        { inputs: { A: 1, B: 0, CIN: 1 }, expected: { SUM: 0, COUT: 1 } },
+        { inputs: { A: 1, B: 1, CIN: 0 }, expected: { SUM: 0, COUT: 1 } },
+        { inputs: { A: 1, B: 1, CIN: 1 }, expected: { SUM: 1, COUT: 1 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_A', type: 'INPUT', pinName: 'A', bits: 1, x: 50, y: 100 },
+          { id: 'in_B', type: 'INPUT', pinName: 'B', bits: 1, x: 50, y: 200 },
+          { id: 'in_CIN', type: 'INPUT', pinName: 'CIN', bits: 1, x: 50, y: 310 },
+          { id: 'x1', type: 'XOR', x: 220, y: 120 },
+          { id: 'x2', type: 'XOR', x: 430, y: 120 },
+          { id: 'a1', type: 'AND', x: 220, y: 250 },
+          { id: 'a2', type: 'AND', x: 430, y: 250 },
+          { id: 'n1', type: 'NOT', x: 600, y: 210 },
+          { id: 'n2', type: 'NOT', x: 600, y: 290 },
+          { id: 'or1', type: 'NAND', x: 750, y: 250 },
+          { id: 'out_SUM', type: 'OUTPUT', pinName: 'SUM', bits: 1, x: 920, y: 120 },
+          { id: 'out_COUT', type: 'OUTPUT', pinName: 'COUT', bits: 1, x: 920, y: 250 }
+        ],
+        wires: [
+          { from: 'in_A', fromPin: 'OUT', to: 'x1', toPin: 'A' },
+          { from: 'in_B', fromPin: 'OUT', to: 'x1', toPin: 'B' },
+          { from: 'x1', fromPin: 'OUT', to: 'x2', toPin: 'A' },
+          { from: 'in_CIN', fromPin: 'OUT', to: 'x2', toPin: 'B' },
+          { from: 'x2', fromPin: 'OUT', to: 'out_SUM', toPin: 'IN' },
+          { from: 'in_A', fromPin: 'OUT', to: 'a1', toPin: 'A' },
+          { from: 'in_B', fromPin: 'OUT', to: 'a1', toPin: 'B' },
+          { from: 'x1', fromPin: 'OUT', to: 'a2', toPin: 'A' },
+          { from: 'in_CIN', fromPin: 'OUT', to: 'a2', toPin: 'B' },
+          { from: 'a1', fromPin: 'OUT', to: 'n1', toPin: 'A' },
+          { from: 'a2', fromPin: 'OUT', to: 'n2', toPin: 'A' },
+          { from: 'n1', fromPin: 'OUT', to: 'or1', toPin: 'A' },
+          { from: 'n2', fromPin: 'OUT', to: 'or1', toPin: 'B' },
+          { from: 'or1', fromPin: 'OUT', to: 'out_COUT', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 5,
+      mode: 'hardware',
+      chipName: 'ADD4',
+      title: 'Level 5: 4-Bit Adder',
+      desc: 'Chain 4 FULL_ADD chips with SPLIT4 and JOIN4 to add two 4-bit numbers + CIN.',
+      inputs: [{ name: 'A', bits: 4 }, { name: 'B', bits: 4 }, { name: 'CIN', bits: 1 }],
+      outputs: [{ name: 'SUM', bits: 4 }, { name: 'COUT', bits: 1 }],
+      primitives: ['NAND', 'SPLIT4', 'JOIN4'],
+      tests: [
+        { inputs: { A: 0, B: 0, CIN: 0 }, expected: { SUM: 0, COUT: 0 } },
+        { inputs: { A: 3, B: 4, CIN: 0 }, expected: { SUM: 7, COUT: 0 } },
+        { inputs: { A: 7, B: 8, CIN: 0 }, expected: { SUM: 15, COUT: 0 } },
+        { inputs: { A: 9, B: 8, CIN: 0 }, expected: { SUM: 1, COUT: 1 } },
+        { inputs: { A: 15, B: 15, CIN: 1 }, expected: { SUM: 15, COUT: 1 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_A', type: 'INPUT', pinName: 'A', bits: 4, x: 40, y: 100 },
+          { id: 'in_B', type: 'INPUT', pinName: 'B', bits: 4, x: 40, y: 280 },
+          { id: 'in_CIN', type: 'INPUT', pinName: 'CIN', bits: 1, x: 40, y: 450 },
+          { id: 'spA', type: 'SPLIT4', x: 200, y: 80 },
+          { id: 'spB', type: 'SPLIT4', x: 200, y: 260 },
+          { id: 'fa0', type: 'FULL_ADD', x: 420, y: 60 },
+          { id: 'fa1', type: 'FULL_ADD', x: 420, y: 185 },
+          { id: 'fa2', type: 'FULL_ADD', x: 420, y: 310 },
+          { id: 'fa3', type: 'FULL_ADD', x: 420, y: 435 },
+          { id: 'jn', type: 'JOIN4', x: 660, y: 160 },
+          { id: 'out_SUM', type: 'OUTPUT', pinName: 'SUM', bits: 4, x: 860, y: 175 },
+          { id: 'out_COUT', type: 'OUTPUT', pinName: 'COUT', bits: 1, x: 860, y: 445 }
+        ],
+        wires: [
+          { from: 'in_A', fromPin: 'OUT', to: 'spA', toPin: 'IN' },
+          { from: 'in_B', fromPin: 'OUT', to: 'spB', toPin: 'IN' },
+          { from: 'spA', fromPin: 'B0', to: 'fa0', toPin: 'A' },
+          { from: 'spB', fromPin: 'B0', to: 'fa0', toPin: 'B' },
+          { from: 'in_CIN', fromPin: 'OUT', to: 'fa0', toPin: 'CIN' },
+          { from: 'spA', fromPin: 'B1', to: 'fa1', toPin: 'A' },
+          { from: 'spB', fromPin: 'B1', to: 'fa1', toPin: 'B' },
+          { from: 'fa0', fromPin: 'COUT', to: 'fa1', toPin: 'CIN' },
+          { from: 'spA', fromPin: 'B2', to: 'fa2', toPin: 'A' },
+          { from: 'spB', fromPin: 'B2', to: 'fa2', toPin: 'B' },
+          { from: 'fa1', fromPin: 'COUT', to: 'fa2', toPin: 'CIN' },
+          { from: 'spA', fromPin: 'B3', to: 'fa3', toPin: 'A' },
+          { from: 'spB', fromPin: 'B3', to: 'fa3', toPin: 'B' },
+          { from: 'fa2', fromPin: 'COUT', to: 'fa3', toPin: 'CIN' },
+          { from: 'fa0', fromPin: 'SUM', to: 'jn', toPin: 'B0' },
+          { from: 'fa1', fromPin: 'SUM', to: 'jn', toPin: 'B1' },
+          { from: 'fa2', fromPin: 'SUM', to: 'jn', toPin: 'B2' },
+          { from: 'fa3', fromPin: 'SUM', to: 'jn', toPin: 'B3' },
+          { from: 'jn', fromPin: 'OUT', to: 'out_SUM', toPin: 'IN' },
+          { from: 'fa3', fromPin: 'COUT', to: 'out_COUT', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 6,
+      mode: 'hardware',
+      chipName: 'REG4',
+      title: 'Level 6: 4-Bit Loadable Register',
+      desc: 'Use 4 DFFs and 4 MUXes: when LOAD=1, store D on clock tick; when LOAD=0, hold previous value.',
+      inputs: [{ name: 'D', bits: 4 }, { name: 'LOAD', bits: 1 }],
+      outputs: [{ name: 'OUT', bits: 4 }],
+      primitives: ['NAND', 'DFF', 'MUX', 'SPLIT4', 'JOIN4'],
+      tests: [
+        { tick: true, inputs: { D: 5, LOAD: 1 }, expected: { OUT: 5 } },
+        { tick: true, inputs: { D: 12, LOAD: 0 }, expected: { OUT: 5 } },
+        { tick: true, inputs: { D: 11, LOAD: 1 }, expected: { OUT: 11 } },
+        { tick: true, inputs: { D: 0, LOAD: 0 }, expected: { OUT: 11 } }
+      ],
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_D', type: 'INPUT', pinName: 'D', bits: 4, x: 40, y: 150 },
+          { id: 'in_LOAD', type: 'INPUT', pinName: 'LOAD', bits: 1, x: 40, y: 360 },
+          { id: 'sp', type: 'SPLIT4', x: 180, y: 130 },
+          { id: 'm0', type: 'MUX', x: 350, y: 50 },
+          { id: 'm1', type: 'MUX', x: 350, y: 175 },
+          { id: 'm2', type: 'MUX', x: 350, y: 300 },
+          { id: 'm3', type: 'MUX', x: 350, y: 425 },
+          { id: 'd0', type: 'DFF', x: 540, y: 60 },
+          { id: 'd1', type: 'DFF', x: 540, y: 185 },
+          { id: 'd2', type: 'DFF', x: 540, y: 310 },
+          { id: 'd3', type: 'DFF', x: 540, y: 435 },
+          { id: 'jn', type: 'JOIN4', x: 740, y: 200 },
+          { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 4, x: 920, y: 215 }
+        ],
+        wires: [
+          { from: 'in_D', fromPin: 'OUT', to: 'sp', toPin: 'IN' },
+          { from: 'sp', fromPin: 'B0', to: 'm0', toPin: 'B' },
+          { from: 'sp', fromPin: 'B1', to: 'm1', toPin: 'B' },
+          { from: 'sp', fromPin: 'B2', to: 'm2', toPin: 'B' },
+          { from: 'sp', fromPin: 'B3', to: 'm3', toPin: 'B' },
+          { from: 'in_LOAD', fromPin: 'OUT', to: 'm0', toPin: 'SEL' },
+          { from: 'in_LOAD', fromPin: 'OUT', to: 'm1', toPin: 'SEL' },
+          { from: 'in_LOAD', fromPin: 'OUT', to: 'm2', toPin: 'SEL' },
+          { from: 'in_LOAD', fromPin: 'OUT', to: 'm3', toPin: 'SEL' },
+          { from: 'm0', fromPin: 'OUT', to: 'd0', toPin: 'D' },
+          { from: 'm1', fromPin: 'OUT', to: 'd1', toPin: 'D' },
+          { from: 'm2', fromPin: 'OUT', to: 'd2', toPin: 'D' },
+          { from: 'm3', fromPin: 'OUT', to: 'd3', toPin: 'D' },
+          { from: 'd0', fromPin: 'Q', to: 'm0', toPin: 'A' },
+          { from: 'd1', fromPin: 'Q', to: 'm1', toPin: 'A' },
+          { from: 'd2', fromPin: 'Q', to: 'm2', toPin: 'A' },
+          { from: 'd3', fromPin: 'Q', to: 'm3', toPin: 'A' },
+          { from: 'd0', fromPin: 'Q', to: 'jn', toPin: 'B0' },
+          { from: 'd1', fromPin: 'Q', to: 'jn', toPin: 'B1' },
+          { from: 'd2', fromPin: 'Q', to: 'jn', toPin: 'B2' },
+          { from: 'd3', fromPin: 'Q', to: 'jn', toPin: 'B3' },
+          { from: 'jn', fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 7,
+      mode: 'hardware',
+      chipName: 'CPU_MK1',
+      title: 'Level 7: CPU Mk I (Custom ISA)',
+      desc: 'Wire your own 4-bit CPU using PC4, ROM16, REG4, and ADD4. Verify that it boots and can assert HALT, then program it in Level 8!',
+      inputs: [{ name: 'IN_A', bits: 4 }, { name: 'IN_B', bits: 4 }],
+      outputs: [{ name: 'OUT', bits: 4 }, { name: 'HALT', bits: 1 }],
+      primitives: ['NAND', 'DFF', 'MUX', 'MUX4', 'SPLIT4', 'JOIN4', 'CONST4', 'EQ0', 'PC4', 'ROM16'],
+      // Level 7 verifies structural validity (has PC4 + ROM16 and no combinational cycle)
+      isCpuDesignLevel: true,
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_IN_A', type: 'INPUT', pinName: 'IN_A', bits: 4, x: 40, y: 300 },
+          { id: 'in_IN_B', type: 'INPUT', pinName: 'IN_B', bits: 4, x: 40, y: 520 },
+          { id: 'pc', type: 'PC4', x: 60, y: 60 },
+          { id: 'rom', type: 'ROM16', x: 230, y: 50 },
+          { id: 'opSp', type: 'SPLIT4', x: 410, y: 40 },
+          // OR(B0, B1) for register load enable using NOT + NOT + NAND
+          { id: 'notB0', type: 'NOT', x: 590, y: 30 },
+          { id: 'notB1', type: 'NOT', x: 590, y: 100 },
+          { id: 'ldEn', type: 'NAND', x: 740, y: 60 },
+          // ACC datapath: ADD4(ACC, IN_A), MUX4(sum, 0, B0) -> ACC
+          { id: 'c0', type: 'CONST4', config: { val: 0 }, x: 240, y: 240 },
+          { id: 'addAcc', type: 'ADD4', x: 240, y: 320 },
+          { id: 'muxAcc', type: 'MUX4', x: 450, y: 280 },
+          { id: 'acc', type: 'REG4', x: 660, y: 280 },
+          // CNT datapath: ADD4(CNT, 15), MUX4(dec, IN_B, B0) -> CNT
+          { id: 'c15', type: 'CONST4', config: { val: 15 }, x: 240, y: 450 },
+          { id: 'addCnt', type: 'ADD4', x: 240, y: 530 },
+          { id: 'muxCnt', type: 'MUX4', x: 450, y: 500 },
+          { id: 'cnt', type: 'REG4', x: 660, y: 500 },
+          // JNZ logic: PC.LOAD = AND(B2, NOT(EQ0(CNT)))
+          { id: 'eq0', type: 'EQ0', x: 840, y: 490 },
+          { id: 'nz', type: 'NOT', x: 980, y: 490 },
+          { id: 'jnzAnd', type: 'AND', x: 1120, y: 420 },
+          { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 4, x: 980, y: 280 },
+          { id: 'out_HALT', type: 'OUTPUT', pinName: 'HALT', bits: 1, x: 980, y: 160 }
+        ],
+        wires: [
+          { from: 'pc', fromPin: 'OUT', to: 'rom', toPin: 'ADDR' },
+          { from: 'rom', fromPin: 'OP', to: 'opSp', toPin: 'IN' },
+          { from: 'rom', fromPin: 'ARG', to: 'pc', toPin: 'D' },
+          // HALT = B3
+          { from: 'opSp', fromPin: 'B3', to: 'out_HALT', toPin: 'IN' },
+          // Load enable = OR(B0, B1)
+          { from: 'opSp', fromPin: 'B0', to: 'notB0', toPin: 'A' },
+          { from: 'opSp', fromPin: 'B1', to: 'notB1', toPin: 'A' },
+          { from: 'notB0', fromPin: 'OUT', to: 'ldEn', toPin: 'A' },
+          { from: 'notB1', fromPin: 'OUT', to: 'ldEn', toPin: 'B' },
+          // ACC
+          { from: 'acc', fromPin: 'OUT', to: 'addAcc', toPin: 'A' },
+          { from: 'in_IN_A', fromPin: 'OUT', to: 'addAcc', toPin: 'B' },
+          { from: 'addAcc', fromPin: 'SUM', to: 'muxAcc', toPin: 'A' },
+          { from: 'c0', fromPin: 'OUT', to: 'muxAcc', toPin: 'B' },
+          { from: 'opSp', fromPin: 'B0', to: 'muxAcc', toPin: 'SEL' },
+          { from: 'muxAcc', fromPin: 'OUT', to: 'acc', toPin: 'D' },
+          { from: 'ldEn', fromPin: 'OUT', to: 'acc', toPin: 'LOAD' },
+          { from: 'acc', fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' },
+          // CNT
+          { from: 'cnt', fromPin: 'OUT', to: 'addCnt', toPin: 'A' },
+          { from: 'c15', fromPin: 'OUT', to: 'addCnt', toPin: 'B' },
+          { from: 'addCnt', fromPin: 'SUM', to: 'muxCnt', toPin: 'A' },
+          { from: 'in_IN_B', fromPin: 'OUT', to: 'muxCnt', toPin: 'B' },
+          { from: 'opSp', fromPin: 'B0', to: 'muxCnt', toPin: 'SEL' },
+          { from: 'muxCnt', fromPin: 'OUT', to: 'cnt', toPin: 'D' },
+          { from: 'ldEn', fromPin: 'OUT', to: 'cnt', toPin: 'LOAD' },
+          // JNZ
+          { from: 'cnt', fromPin: 'OUT', to: 'eq0', toPin: 'IN' },
+          { from: 'eq0', fromPin: 'Z', to: 'nz', toPin: 'A' },
+          { from: 'opSp', fromPin: 'B2', to: 'jnzAnd', toPin: 'A' },
+          { from: 'nz', fromPin: 'OUT', to: 'jnzAnd', toPin: 'B' },
+          { from: 'jnzAnd', fromPin: 'OUT', to: 'pc', toPin: 'LOAD' }
+        ]
+      })
+    },
+    {
+      id: 8,
+      mode: 'software',
+      chipName: 'MULTIPLY',
+      title: 'Level 8: First Program — Multiply',
+      desc: 'Map your Custom ISA mnemonics, write a Multiply program (OUT = IN_A * IN_B), and run it live on your CPU Mk I!',
+      inputs: [{ name: 'IN_A', bits: 4 }, { name: 'IN_B', bits: 4 }],
+      outputs: [{ name: 'OUT', bits: 4 }, { name: 'HALT', bits: 1 }],
+      tests: [
+        { a: 3, b: 4, expected: 12 },
+        { a: 5, b: 3, expected: 15 },
+        { a: 0, b: 7, expected: 0 },
+        { a: 6, b: 0, expected: 0 },
+        { a: 2, b: 7, expected: 14 }
+      ],
+      refIsa: [
+        { mnemonic: 'INIT', bin: '0001' },
+        { mnemonic: 'STEP', bin: '0010' },
+        { mnemonic: 'JNZ',  bin: '0100' },
+        { mnemonic: 'HALT', bin: '1000' }
+      ],
+      refAsm: `; Multiply IN_A * IN_B on CPU Mk I\nINIT 0\nJNZ 3\nHALT 0\nSTEP 0\nJNZ 3\nHALT 0`
+    }
+  ];
+
+  // =========================================================================
+  // 3. APPLICATION STATE
+  // =========================================================================
+  const state = {
+    currentLevelIdx: 0,
+    unlockedChips: {}, // chipName -> { name, inputs, outputs, nodes, wires }
+    savedBoards: {},   // levelId -> { nodes, wires }
+    board: { nodes: [], wires: [] },
+    manualInputs: {},  // pinName -> number
+    sim: null,
+    tickCount: 0,
+    selectedPin: null, // { nodeId, dir, pinName, bits }
+    dragging: null,
+    romData: new Array(16).fill(0),
+    isaTable: [
+      { mnemonic: 'INIT', bin: '0001' },
+      { mnemonic: 'STEP', bin: '0010' },
+      { mnemonic: 'JNZ',  bin: '0100' },
+      { mnemonic: 'HALT', bin: '1000' }
+    ],
+    asmSource: `; Multiply IN_A * IN_B on CPU Mk I\nINIT 0\nJNZ 3\nHALT 0\nSTEP 0\nJNZ 3\nHALT 0`,
+    runTimer: null,
+    nodeIdCounter: 1
+  };
+
+  function getCurrentLevel() {
+    return LEVELS[state.currentLevelIdx];
+  }
+
+  function getChipDef(type) {
+    if (PRIMITIVES[type]) return PRIMITIVES[type];
+    if (state.unlockedChips[type]) return state.unlockedChips[type];
+    return null;
+  }
+
+  // Ensure prerequisite chips exist if user jumps ahead or loads a reference solution
+  function ensureDependenciesUnlocked(upToLevelIdx) {
+    for (let i = 0; i < upToLevelIdx; i++) {
+      const lvl = LEVELS[i];
+      if (lvl.mode === 'hardware' && !lvl.isCpuDesignLevel && !state.unlockedChips[lvl.chipName]) {
+        const ref = lvl.refSolution();
+        state.unlockedChips[lvl.chipName] = {
+          name: lvl.chipName,
+          inputs: lvl.inputs,
+          outputs: lvl.outputs,
+          nodes: ref.nodes,
+          wires: ref.wires
+        };
+      }
+    }
+  }
+
+  // =========================================================================
+  // 4. STRICT TWO-PHASE CLOCKED SIMULATOR ENGINE
+  // =========================================================================
+  function compileNetlist(netlist, customRom = null) {
+    const flatNodes = new Map();
+    const flatWires = [];
+    const topPinMap = new Map();  // "nodeId:dir:pinName" -> { flatId, pinName }
+    const topNodeMap = new Map(); // nodeId -> flatId
+    let uid = 0;
+
+    function expand(nl, prefix, isTop) {
+      const localOutMap = new Map();
+      const localInTargets = new Map();
+
+      const addInTarget = (key, target) => {
+        if (!localInTargets.has(key)) localInTargets.set(key, []);
+        localInTargets.get(key).push(target);
+      };
+
+      for (const node of nl.nodes) {
+        if (node.type === 'INPUT') {
+          const flatId = `${prefix}IN_${node.pinName}`;
+          flatNodes.set(flatId, {
+            id: flatId,
+            primType: 'PORT_IN',
+            pinName: node.pinName,
+            bits: node.bits,
+            isTopInput: isTop,
+            inputs: {},
+            outputs: { OUT: 0 }
+          });
+          localOutMap.set(`${node.id}:OUT`, { flatId, pinName: 'OUT' });
+          if (isTop) topPinMap.set(`${node.id}:OUT:OUT`, { flatId, pinName: 'OUT' });
+        } else if (node.type === 'OUTPUT') {
+          const flatId = `${prefix}OUT_${node.pinName}`;
+          flatNodes.set(flatId, {
+            id: flatId,
+            primType: 'PORT_OUT',
+            pinName: node.pinName,
+            bits: node.bits,
+            isTopOutput: isTop,
+            inputs: { IN: 0 },
+            outputs: { OUT: 0 }
+          });
+          addInTarget(`${node.id}:IN`, { flatId, pinName: 'IN' });
+          if (isTop) topPinMap.set(`${node.id}:IN:IN`, { flatId, pinName: 'IN' });
+        } else if (PRIMITIVES[node.type]) {
+          const prim = PRIMITIVES[node.type];
+          const flatId = `${prefix}${node.id}`;
+          const cfg = node.config ? { ...node.config } : {};
+          if (node.type === 'ROM16' && customRom) cfg.rom = customRom;
+          const fNode = {
+            id: flatId,
+            primType: node.type,
+            config: cfg,
+            state: prim.initState ? prim.initState() : null,
+            inputs: {},
+            outputs: {}
+          };
+          prim.inputs.forEach(p => {
+            fNode.inputs[p.name] = 0;
+            addInTarget(`${node.id}:${p.name}`, { flatId, pinName: p.name });
+            if (isTop) topPinMap.set(`${node.id}:IN:${p.name}`, { flatId, pinName: p.name });
+          });
+          prim.outputs.forEach(p => {
+            fNode.outputs[p.name] = 0;
+            localOutMap.set(`${node.id}:${p.name}`, { flatId, pinName: p.name });
+            if (isTop) topPinMap.set(`${node.id}:OUT:${p.name}`, { flatId, pinName: p.name });
+          });
+          flatNodes.set(flatId, fNode);
+          if (isTop) topNodeMap.set(node.id, flatId);
+        } else {
+          // Recursively expand black-box chip
+          const def = getChipDef(node.type);
+          if (!def) continue;
+          const subPrefix = `${prefix}${node.id}_${uid++}__`;
+          const subPorts = expand(def, subPrefix, false);
+          def.inputs.forEach(p => {
+            const target = subPorts.inputs.get(p.name);
+            if (target) {
+              addInTarget(`${node.id}:${p.name}`, target);
+              if (isTop) topPinMap.set(`${node.id}:IN:${p.name}`, target);
+            }
+          });
+          def.outputs.forEach(p => {
+            const source = subPorts.outputs.get(p.name);
+            if (source) {
+              localOutMap.set(`${node.id}:${p.name}`, source);
+              if (isTop) topPinMap.set(`${node.id}:OUT:${p.name}`, source);
+            }
+          });
+        }
+      }
+
+      for (const w of nl.wires) {
+        const src = localOutMap.get(`${w.from}:${w.fromPin}`);
+        const targets = localInTargets.get(`${w.to}:${w.toPin}`);
+        if (src && targets) {
+          for (const tgt of targets) {
+            flatWires.push({ fromId: src.flatId, fromPin: src.pinName, toId: tgt.flatId, toPin: tgt.pinName });
+          }
+        }
+      }
+
+      // Return port maps for sub-circuit boundary wiring
+      const subIn = new Map();
+      const subOut = new Map();
+      if (!isTop) {
+        for (const node of nl.nodes) {
+          if (node.type === 'INPUT') {
+            const flatId = `${prefix}IN_${node.pinName}`;
+            const fNode = flatNodes.get(flatId);
+            fNode.primType = 'BUF';
+            fNode.inputs = { IN: 0 };
+            subIn.set(node.pinName, { flatId, pinName: 'IN' });
+          } else if (node.type === 'OUTPUT') {
+            const flatId = `${prefix}OUT_${node.pinName}`;
+            subOut.set(node.pinName, { flatId, pinName: 'OUT' });
+          }
+        }
+      }
+      return { inputs: subIn, outputs: subOut };
+    }
+
+    expand(netlist, '', true);
+
+    // Build adjacency & incoming maps (sequential primitives break combinational cycles)
+    const incoming = new Map();
+    const outgoing = new Map();
+    const inDegree = new Map();
+    for (const id of flatNodes.keys()) {
+      incoming.set(id, []);
+      outgoing.set(id, []);
+      inDegree.set(id, 0);
+    }
+
+    for (const w of flatWires) {
+      incoming.get(w.toId).push(w);
+      const dstNode = flatNodes.get(w.toId);
+      const dstPrim = PRIMITIVES[dstNode.primType];
+      // Do not add combinational dependency edge INTO a sequential node
+      if (!(dstPrim && dstPrim.sequential)) {
+        outgoing.get(w.fromId).push(w.toId);
+        inDegree.set(w.toId, inDegree.get(w.toId) + 1);
+      }
+    }
+
+    // Kahn's topological sort
+    const queue = [];
+    for (const [id, deg] of inDegree.entries()) {
+      if (deg === 0) queue.push(id);
+    }
+    const topoOrder = [];
+    while (queue.length > 0) {
+      const id = queue.shift();
+      topoOrder.push(id);
+      for (const nextId of outgoing.get(id)) {
+        const nd = inDegree.get(nextId) - 1;
+        inDegree.set(nextId, nd);
+        if (nd === 0) queue.push(nextId);
+      }
+    }
+    const hasCycle = topoOrder.length < flatNodes.size;
+
+    // Compute Silicon Area (NAND count) & Critical Path Delay
+    let totalNands = 0;
+    const nodeDelay = new Map();
+    for (const [id, node] of flatNodes.entries()) {
+      const prim = PRIMITIVES[node.primType];
+      if (prim) totalNands += prim.nandCount;
+      nodeDelay.set(id, 0);
+    }
+    let maxCriticalPath = 0;
+    for (const id of topoOrder) {
+      const node = flatNodes.get(id);
+      const prim = PRIMITIVES[node.primType];
+      if (prim && prim.sequential) {
+        nodeDelay.set(id, prim.delay);
+      } else {
+        let maxIn = 0;
+        for (const w of incoming.get(id)) {
+          maxIn = Math.max(maxIn, nodeDelay.get(w.fromId) || 0);
+        }
+        const d = maxIn + (prim ? prim.delay : 0);
+        nodeDelay.set(id, d);
+        if (d > maxCriticalPath) maxCriticalPath = d;
+      }
+    }
+    // Also check delay arriving at sequential inputs
+    for (const [id, node] of flatNodes.entries()) {
+      const prim = PRIMITIVES[node.primType];
+      if (prim && prim.sequential) {
+        for (const w of incoming.get(id)) {
+          const d = nodeDelay.get(w.fromId) || 0;
+          if (d > maxCriticalPath) maxCriticalPath = d;
+        }
+      }
+    }
+
+    let lastInputValues = {};
+
+    // Combinational evaluation
+    function evaluate(inputValues = lastInputValues) {
+      lastInputValues = { ...inputValues };
+
+      // 1. Set top-level inputs and expose current stored state on all sequential nodes
+      for (const node of flatNodes.values()) {
+        if (node.isTopInput) {
+          const val = inputValues[node.pinName] ?? 0;
+          const mask = (1 << node.bits) - 1;
+          node.outputs.OUT = val & mask;
+        } else if (PRIMITIVES[node.primType]?.sequential) {
+          const prim = PRIMITIVES[node.primType];
+          node.outputs = prim.eval(node.inputs, node.state, node.config);
+        }
+      }
+
+      // 2. Propagate combinational logic in topological order
+      for (const id of topoOrder) {
+        const node = flatNodes.get(id);
+        if (node.isTopInput) continue;
+        const prim = PRIMITIVES[node.primType];
+        if (prim && prim.sequential) continue;
+
+        for (const k in node.inputs) node.inputs[k] = 0;
+        for (const w of incoming.get(id)) {
+          const srcNode = flatNodes.get(w.fromId);
+          node.inputs[w.toPin] = srcNode.outputs[w.fromPin] ?? 0;
+        }
+
+        if (node.primType === 'BUF' || node.primType === 'PORT_OUT') {
+          node.outputs.OUT = node.inputs.IN ?? 0;
+        } else if (prim) {
+          node.outputs = prim.eval(node.inputs, node.state, node.config);
+        }
+      }
+
+      // 3. Settle inputs on all sequential nodes (including nested DFFs)
+      for (const [id, node] of flatNodes.entries()) {
+        const prim = PRIMITIVES[node.primType];
+        if (prim && prim.sequential) {
+          for (const k in node.inputs) node.inputs[k] = 0;
+          for (const w of incoming.get(id)) {
+            const srcNode = flatNodes.get(w.fromId);
+            node.inputs[w.toPin] = srcNode.outputs[w.fromPin] ?? 0;
+          }
+        }
+      }
+
+      // Collect primary outputs
+      const out = {};
+      for (const node of flatNodes.values()) {
+        if (node.isTopOutput) {
+          out[node.pinName] = node.outputs.OUT ?? 0;
+        }
+      }
+      return out;
+    }
+
+    // Strict Two-Phase Clocked Tick
+    function tick(inputValues = lastInputValues) {
+      // Phase 1: Combinational evaluation so all D / LOAD inputs settle
+      evaluate(inputValues);
+
+      // Phase 2: Sample nextState across all sequential nodes simultaneously
+      const nextStates = [];
+      for (const node of flatNodes.values()) {
+        const prim = PRIMITIVES[node.primType];
+        if (prim && prim.sequential) {
+          nextStates.push({ node, next: prim.tick(node.inputs, node.state) });
+        }
+      }
+
+      // Phase 3: Commit all states simultaneously and re-evaluate combinational outputs
+      for (const item of nextStates) {
+        item.node.state = item.next;
+      }
+      return evaluate(inputValues);
+    }
+
+    function reset() {
+      for (const node of flatNodes.values()) {
+        const prim = PRIMITIVES[node.primType];
+        if (prim && prim.sequential && prim.initState) {
+          node.state = prim.initState();
+        }
+      }
+    }
+
+    function getTopPinValue(nodeId, dir, pinName) {
+      const ref = topPinMap.get(`${nodeId}:${dir}:${pinName}`);
+      if (!ref) return 0;
+      const fNode = flatNodes.get(ref.flatId);
+      if (!fNode) return 0;
+      return dir === 'OUT' ? (fNode.outputs[ref.pinName] ?? 0) : (fNode.inputs[ref.pinName] ?? 0);
+    }
+
+    function getTopNodeState(nodeId) {
+      const flatId = topNodeMap.get(nodeId);
+      if (!flatId) return null;
+      const fNode = flatNodes.get(flatId);
+      return fNode ? fNode.state : null;
+    }
+
+    return {
+      evaluate,
+      tick,
+      reset,
+      getTopPinValue,
+      getTopNodeState,
+      hasCycle,
+      metrics: { nandCount: totalNands, criticalPath: maxCriticalPath }
+    };
+  }
+
+  // =========================================================================
+  // 5. CUSTOM ISA ASSEMBLER (LEVEL 8)
+  // =========================================================================
+  function assembleProgram() {
+    const opcodeMap = new Map();
+    for (const row of state.isaTable) {
+      const mn = row.mnemonic.trim().toUpperCase();
+      const bin = row.bin.trim();
+      if (!mn) continue;
+      if (!/^[01]{4}$/.test(bin)) {
+        return { ok: false, error: `Invalid 4-bit binary "${bin}" for ${mn}` };
+      }
+      opcodeMap.set(mn, parseInt(bin, 2));
+    }
+
+    const rom = new Array(16).fill(0);
+    const lines = state.asmSource.split('\n');
+    let addr = 0;
+
+    for (let i = 0; i < lines.length; i++) {
+      const clean = lines[i].split(';')[0].trim();
+      if (!clean) continue;
+      if (addr >= 16) {
+        return { ok: false, error: `Program exceeds 16 ROM words at line ${i + 1}` };
+      }
+      const parts = clean.split(/\s+/);
+      const mn = parts[0].toUpperCase();
+      if (!opcodeMap.has(mn)) {
+        return { ok: false, error: `Unknown mnemonic "${mn}" on line ${i + 1}` };
+      }
+      const op = opcodeMap.get(mn);
+      const arg = parts.length > 1 ? parseInt(parts[1], 10) : 0;
+      if (isNaN(arg) || arg < 0 || arg > 15) {
+        return { ok: false, error: `Argument must be 0..15 on line ${i + 1}` };
+      }
+      rom[addr] = ((op & 15) << 4) | (arg & 15);
+      addr++;
+    }
+
+    return { ok: true, rom, count: addr };
+  }
+
+  // =========================================================================
+  // 6. UI RENDERING & INTERACTION
+  // =========================================================================
+  function showToast(msg, tone = 'info') {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = `fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg text-xs font-mono shadow-xl border ${
+      tone === 'error' ? 'bg-rose-950 border-rose-700 text-rose-200' :
+      tone === 'success' ? 'bg-emerald-950 border-emerald-700 text-emerald-200' :
+      'bg-slate-800 border-slate-700 text-slate-100'
+    }`;
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.add('hidden'), 2600);
+  }
+
+  function createEmptyBoardForLevel(level) {
+    const nodes = [];
+    level.inputs.forEach((inp, idx) => {
+      nodes.push({ id: `in_${inp.name}`, type: 'INPUT', pinName: inp.name, bits: inp.bits, x: 60, y: 110 + idx * 110 });
+    });
+    level.outputs.forEach((out, idx) => {
+      nodes.push({ id: `out_${out.name}`, type: 'OUTPUT', pinName: out.name, bits: out.bits, x: 760, y: 110 + idx * 110 });
+    });
+    return { nodes, wires: [] };
+  }
+
+  function loadLevel(idx) {
+    stopRunLoop();
+    // Save current hardware board before switching
+    const prevLvl = getCurrentLevel();
+    if (prevLvl && prevLvl.mode === 'hardware' && state.board.nodes.length > 0) {
+      state.savedBoards[prevLvl.id] = JSON.parse(JSON.stringify(state.board));
+    }
+
+    state.currentLevelIdx = idx;
+    const level = getCurrentLevel();
+    state.selectedPin = null;
+    state.tickCount = 0;
+
+    // Update top bar & banner
+    document.getElementById('level-select').value = String(idx);
+    document.getElementById('level-desc').textContent = level.desc;
+    const badge = document.getElementById('level-badge');
+    badge.textContent = level.mode === 'software' ? 'SW' : 'HW';
+    badge.className = level.mode === 'software'
+      ? 'px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[10px] font-bold uppercase shrink-0'
+      : 'px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[10px] font-bold uppercase shrink-0';
+
+    const isSw = level.mode === 'software';
+    document.getElementById('toolbox-panel').classList.toggle('hidden', isSw);
+    document.getElementById('software-panel').classList.toggle('hidden', !isSw);
+    document.getElementById('btn-clear').classList.toggle('hidden', isSw);
+    document.getElementById('btn-clock-run').classList.toggle('hidden', !isSw);
+    document.getElementById('speed-control').classList.toggle('hidden', !isSw);
+    document.getElementById('speed-control').classList.toggle('flex', isSw);
+    document.getElementById('btn-verify-label').textContent = isSw ? 'Run Test Suite' : 'Test & Verify';
+
+    // Initialize manual inputs
+    state.manualInputs = {};
+    level.inputs.forEach(inp => {
+      state.manualInputs[inp.name] = isSw ? (inp.name === 'IN_A' ? 3 : 4) : 0;
+    });
+
+    if (isSw) {
+      ensureDependenciesUnlocked(6);
+      // Use player's Level 7 CPU if saved, otherwise load Level 7 reference CPU
+      const cpuLvl = LEVELS[6];
+      state.board = state.savedBoards[cpuLvl.id]
+        ? JSON.parse(JSON.stringify(state.savedBoards[cpuLvl.id]))
+        : cpuLvl.refSolution();
+      renderIsaTable();
+      document.getElementById('asm-editor').value = state.asmSource;
+      const res = assembleProgram();
+      if (res.ok) state.romData = res.rom;
+    } else {
+      if (state.savedBoards[level.id]) {
+        state.board = JSON.parse(JSON.stringify(state.savedBoards[level.id]));
+      } else {
+        state.board = createEmptyBoardForLevel(level);
+      }
+      renderToolbox();
+    }
+
+    rebuildSim();
+    renderBoard();
+    evaluateAndRedraw();
+  }
+
+  function renderToolbox() {
+    const level = getCurrentLevel();
+    const list = document.getElementById('toolbox-list');
+    list.innerHTML = '';
+
+    const items = [...level.primitives];
+    // Add unlocked black-box chips from previous levels
+    for (let i = 0; i < state.currentLevelIdx; i++) {
+      const prev = LEVELS[i];
+      if (prev.mode === 'hardware' && state.unlockedChips[prev.chipName]) {
+        items.push(prev.chipName);
+      }
+    }
+
+    items.forEach(type => {
+      const def = getChipDef(type);
+      if (!def) return;
+      const isCustom = !PRIMITIVES[type];
+      const btn = document.createElement('button');
+      btn.className = `w-full text-left px-2.5 py-2 rounded-lg border transition flex items-center justify-between gap-2 ${
+        isCustom
+          ? 'bg-emerald-950/40 hover:bg-emerald-900/50 border-emerald-800/70 text-emerald-200'
+          : 'bg-slate-800/80 hover:bg-slate-700/80 border-slate-700 text-slate-200'
+      }`;
+      btn.innerHTML = `
+        <div class="min-w-0">
+          <div class="font-mono text-xs font-bold truncate">${def.name}</div>
+          <div class="text-[10px] text-slate-400 truncate">${isCustom ? 'Unlocked Black-Box' : def.desc}</div>
+        </div>
+        <span class="text-xs font-mono text-sky-400 shrink-0">+</span>
+      `;
+      btn.addEventListener('click', () => spawnChip(type));
+      list.appendChild(btn);
+    });
+
+    const unlockedNames = Object.keys(state.unlockedChips);
+    document.getElementById('unlocked-chips-summary').textContent =
+      unlockedNames.length > 0 ? unlockedNames.join(', ') : 'None yet — beat Level 1!';
+  }
+
+  function spawnChip(type) {
+    const id = `n_${Date.now().toString(36)}_${state.nodeIdCounter++}`;
+    const offset = (state.board.nodes.length % 8) * 24;
+    const node = {
+      id,
+      type,
+      x: 260 + offset,
+      y: 120 + offset
+    };
+    if (type === 'CONST4') node.config = { val: 1 };
+    state.board.nodes.push(node);
+    rebuildSim();
+    renderBoard();
+    evaluateAndRedraw();
+  }
+
+  function rebuildSim() {
+    state.sim = compileNetlist(state.board);
+    document.getElementById('metric-nands').textContent = state.sim.metrics.nandCount;
+    document.getElementById('metric-delay').textContent = state.sim.metrics.criticalPath;
+    if (state.sim.hasCycle) {
+      showToast('Warning: Combinational loop detected!', 'error');
+    }
+  }
+
+  function renderBoard() {
+    const layer = document.getElementById('node-layer');
+    layer.innerHTML = '';
+    const readOnly = getCurrentLevel().mode === 'software';
+
+    for (const node of state.board.nodes) {
+      const el = document.createElement('div');
+      el.className = 'chip-node';
+      el.dataset.nodeId = node.id;
+      el.style.left = `${node.x}px`;
+      el.style.top = `${node.y}px`;
+
+      if (node.type === 'INPUT') {
+        const val = state.manualInputs[node.pinName] ?? 0;
+        el.innerHTML = `
+          <div class="px-2.5 py-1 border-b border-sky-800/60 bg-sky-950/60 rounded-t-[7px] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing" data-drag="${node.id}">
+            <span class="text-[11px] font-mono font-bold text-sky-300">IN: ${node.pinName}</span>
+            <span class="text-[9px] font-mono text-slate-400">${node.bits}b</span>
+          </div>
+          <div class="px-2.5 py-2 flex items-center justify-between gap-3">
+            <button data-toggle-input="${node.pinName}" data-bits="${node.bits}" class="px-2.5 py-1 rounded font-mono text-xs font-bold border transition ${
+              val ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300' : 'bg-slate-950 border-slate-700 text-slate-400'
+            }" title="Click to toggle / increment input value">${val}</button>
+            <div class="pin-dot ${node.bits === 4 ? 'bus-4' : ''}" data-node="${node.id}" data-dir="OUT" data-pin="OUT" data-bits="${node.bits}"></div>
+          </div>
+        `;
+      } else if (node.type === 'OUTPUT') {
+        el.innerHTML = `
+          <div class="px-2.5 py-1 border-b border-amber-800/60 bg-amber-950/50 rounded-t-[7px] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing" data-drag="${node.id}">
+            <span class="text-[11px] font-mono font-bold text-amber-300">OUT: ${node.pinName}</span>
+            <span class="text-[9px] font-mono text-slate-400">${node.bits}b</span>
+          </div>
+          <div class="px-2.5 py-2 flex items-center justify-between gap-3">
+            <div class="pin-dot ${node.bits === 4 ? 'bus-4' : ''}" data-node="${node.id}" data-dir="IN" data-pin="IN" data-bits="${node.bits}"></div>
+            <div data-out-val="${node.pinName}" class="px-2.5 py-1 rounded font-mono text-xs font-bold bg-slate-950 border border-slate-700 text-slate-400">0</div>
+          </div>
+        `;
+      } else {
+        const def = getChipDef(node.type);
+        if (!def) continue;
+        const isCustom = !PRIMITIVES[node.type];
+        const headerCls = isCustom
+          ? 'bg-emerald-950/60 border-emerald-800/70 text-emerald-300'
+          : node.type === 'DFF' || node.type === 'PC4'
+            ? 'bg-violet-950/60 border-violet-800/70 text-violet-300'
+            : 'bg-slate-800/80 border-slate-700 text-slate-200';
+
+        const inHtml = def.inputs.map(p => `
+          <div class="flex items-center gap-1.5 py-0.5">
+            <div class="pin-dot ${p.bits === 4 ? 'bus-4' : ''}" data-node="${node.id}" data-dir="IN" data-pin="${p.name}" data-bits="${p.bits}"></div>
+            <span class="text-[10px] font-mono text-slate-300">${p.name}</span>
+          </div>
+        `).join('');
+
+        const outHtml = def.outputs.map(p => `
+          <div class="flex items-center justify-end gap-1.5 py-0.5">
+            <span class="text-[10px] font-mono text-slate-300">${p.name}</span>
+            <div class="pin-dot ${p.bits === 4 ? 'bus-4' : ''}" data-node="${node.id}" data-dir="OUT" data-pin="${p.name}" data-bits="${p.bits}"></div>
+          </div>
+        `).join('');
+
+        // Special center display for DFF (stored bit + clock triangle), PC4, or CONST4
+        let centerHtml = '';
+        if (node.type === 'DFF') {
+          centerHtml = `
+            <div class="flex flex-col items-center justify-center px-1.5">
+              <div data-dff-state="${node.id}" class="w-6 h-6 rounded bg-slate-950 border border-slate-700 flex items-center justify-center font-mono text-xs font-bold text-slate-400">0</div>
+              <div class="flex items-center gap-0.5 mt-0.5 text-[9px] font-mono text-violet-400" title="Clocked on Tick">
+                <svg width="8" height="8" viewBox="0 0 10 10"><polygon points="1,1 9,5 1,9" fill="currentColor"/></svg>
+                <span>CLK</span>
+              </div>
+            </div>
+          `;
+        } else if (node.type === 'PC4') {
+          centerHtml = `
+            <div class="flex flex-col items-center justify-center px-1.5">
+              <span class="text-[8px] font-mono text-slate-500">PC</span>
+              <div data-pc-state="${node.id}" class="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 font-mono text-xs font-bold text-sky-400">0</div>
+            </div>
+          `;
+        } else if (node.type === 'CONST4') {
+          const v = node.config ? node.config.val : 0;
+          centerHtml = `
+            <button data-const-node="${node.id}" class="px-2 py-0.5 rounded bg-slate-950 border border-amber-700/70 font-mono text-xs font-bold text-amber-300 hover:bg-amber-950/60" title="Click to increment constant (0-15)">${v}</button>
+          `;
+        }
+
+        el.innerHTML = `
+          <div class="px-2 py-1 border-b rounded-t-[7px] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing ${headerCls}" data-drag="${node.id}">
+            <span class="text-[11px] font-mono font-bold tracking-tight">${def.name}</span>
+            ${!readOnly ? `<button data-del-node="${node.id}" class="text-slate-400 hover:text-rose-400 text-xs leading-none px-0.5" title="Delete chip">&times;</button>` : ''}
+          </div>
+          <div class="px-2 py-1.5 flex items-center justify-between gap-2">
+            <div class="flex flex-col">${inHtml}</div>
+            ${centerHtml}
+            <div class="flex flex-col">${outHtml}</div>
+          </div>
+        `;
+      }
+
+      layer.appendChild(el);
+    }
+
+    attachNodeEvents();
+  }
+
+  function attachNodeEvents() {
+    const layer = document.getElementById('node-layer');
+    const readOnly = getCurrentLevel().mode === 'software';
+
+    // Input toggle / increment
+    layer.querySelectorAll('[data-toggle-input]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const name = btn.dataset.toggleInput;
+        const bits = parseInt(btn.dataset.bits, 10);
+        const max = (1 << bits) - 1;
+        state.manualInputs[name] = ((state.manualInputs[name] ?? 0) + 1) & max;
+        btn.textContent = state.manualInputs[name];
+        const active = state.manualInputs[name] > 0;
+        btn.className = `px-2.5 py-1 rounded font-mono text-xs font-bold border transition ${
+          active ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300' : 'bg-slate-950 border-slate-700 text-slate-400'
+        }`;
+        evaluateAndRedraw();
+      });
+    });
+
+    // CONST4 click to increment
+    layer.querySelectorAll('[data-const-node]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (readOnly) return;
+        const node = state.board.nodes.find(n => n.id === btn.dataset.constNode);
+        if (!node) return;
+        if (!node.config) node.config = { val: 0 };
+        node.config.val = (node.config.val + 1) & 15;
+        btn.textContent = node.config.val;
+        rebuildSim();
+        evaluateAndRedraw();
+      });
+    });
+
+    // Delete chip
+    layer.querySelectorAll('[data-del-node]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.delNode;
+        state.board.nodes = state.board.nodes.filter(n => n.id !== id);
+        state.board.wires = state.board.wires.filter(w => w.from !== id && w.to !== id);
+        state.selectedPin = null;
+        rebuildSim();
+        renderBoard();
+        evaluateAndRedraw();
+      });
+    });
+
+    // Dragging chips
+    layer.querySelectorAll('[data-drag]').forEach(handle => {
+      handle.addEventListener('mousedown', (e) => {
+        if (e.target.closest('button')) return;
+        const id = handle.dataset.drag;
+        const node = state.board.nodes.find(n => n.id === id);
+        const el = layer.querySelector(`[data-node-id="${id}"]`);
+        if (!node || !el) return;
+        el.classList.add('dragging');
+        state.dragging = {
+          node,
+          el,
+          startX: e.clientX,
+          startY: e.clientY,
+          origX: node.x,
+          origY: node.y
+        };
+      });
+    });
+
+    // Pin wiring
+    if (!readOnly) {
+      layer.querySelectorAll('.pin-dot').forEach(dot => {
+        dot.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const pin = {
+            nodeId: dot.dataset.node,
+            dir: dot.dataset.dir,
+            pinName: dot.dataset.pin,
+            bits: parseInt(dot.dataset.bits, 10)
+          };
+
+          if (!state.selectedPin) {
+            state.selectedPin = pin;
+            dot.classList.add('selected-pin');
+            return;
+          }
+
+          // Clicking same pin cancels
+          if (state.selectedPin.nodeId === pin.nodeId && state.selectedPin.pinName === pin.pinName && state.selectedPin.dir === pin.dir) {
+            clearSelectedPin();
+            return;
+          }
+
+          // Must connect OUT -> IN (either order)
+          if (state.selectedPin.dir === pin.dir) {
+            showToast('Connect an Output pin to an Input pin.', 'error');
+            clearSelectedPin();
+            return;
+          }
+
+          const from = state.selectedPin.dir === 'OUT' ? state.selectedPin : pin;
+          const to = state.selectedPin.dir === 'IN' ? state.selectedPin : pin;
+
+          if (from.bits !== to.bits) {
+            showToast(`Bit-width mismatch: ${from.bits}-bit to ${to.bits}-bit.`, 'error');
+            clearSelectedPin();
+            return;
+          }
+
+          // Replace any existing wire driving the same input pin
+          state.board.wires = state.board.wires.filter(w => !(w.to === to.nodeId && w.toPin === to.pinName));
+          state.board.wires.push({
+            from: from.nodeId,
+            fromPin: from.pinName,
+            to: to.nodeId,
+            toPin: to.pinName
+          });
+
+          clearSelectedPin();
+          rebuildSim();
+          evaluateAndRedraw();
+        });
+      });
+    }
+  }
+
+  function clearSelectedPin() {
+    state.selectedPin = null;
+    document.querySelectorAll('.pin-dot.selected-pin').forEach(d => d.classList.remove('selected-pin'));
+    document.getElementById('temp-wire').classList.add('hidden');
+  }
+
+  function getPinCenter(nodeId, dir, pinName) {
+    const inner = document.getElementById('board-inner');
+    const dot = inner.querySelector(`.pin-dot[data-node="${nodeId}"][data-dir="${dir}"][data-pin="${pinName}"]`);
+    if (!dot) return null;
+    const innerRect = inner.getBoundingClientRect();
+    const dotRect = dot.getBoundingClientRect();
+    return {
+      x: dotRect.left - innerRect.left + dotRect.width / 2,
+      y: dotRect.top - innerRect.top + dotRect.height / 2
+    };
+  }
+
+  function makeBezier(p1, p2) {
+    const dx = Math.max(40, Math.abs(p2.x - p1.x) * 0.55);
+    return `M ${p1.x} ${p1.y} C ${p1.x + dx} ${p1.y}, ${p2.x - dx} ${p2.y}, ${p2.x} ${p2.y}`;
+  }
+
+  function evaluateAndRedraw() {
+    if (!state.sim) return;
+    const outputs = state.sim.evaluate(state.manualInputs);
+    document.getElementById('readout-tick').textContent = state.tickCount;
+
+    const layer = document.getElementById('node-layer');
+
+    // Update output port badges
+    layer.querySelectorAll('[data-out-val]').forEach(el => {
+      const name = el.dataset.outVal;
+      const val = outputs[name] ?? 0;
+      el.textContent = val;
+      el.className = val > 0
+        ? 'px-2.5 py-1 rounded font-mono text-xs font-bold bg-emerald-500/20 border border-emerald-500 text-emerald-300'
+        : 'px-2.5 py-1 rounded font-mono text-xs font-bold bg-slate-950 border border-slate-700 text-slate-400';
+    });
+
+    // Update DFF stored-bit indicators
+    layer.querySelectorAll('[data-dff-state]').forEach(el => {
+      const st = state.sim.getTopNodeState(el.dataset.dffState);
+      const q = st ? (st.q & 1) : 0;
+      el.textContent = q;
+      el.className = q
+        ? 'w-6 h-6 rounded bg-emerald-500/20 border border-emerald-500 text-emerald-300 flex items-center justify-center font-mono text-xs font-bold shadow-sm'
+        : 'w-6 h-6 rounded bg-slate-950 border border-slate-700 text-slate-400 flex items-center justify-center font-mono text-xs font-bold';
+    });
+
+    // Update PC4 indicators
+    layer.querySelectorAll('[data-pc-state]').forEach(el => {
+      const st = state.sim.getTopNodeState(el.dataset.pcState);
+      el.textContent = st ? (st.pc & 15) : 0;
+    });
+
+    // Update pin dot glow
+    layer.querySelectorAll('.pin-dot').forEach(dot => {
+      const val = state.sim.getTopPinValue(dot.dataset.node, dot.dataset.dir, dot.dataset.pin);
+      const bits = parseInt(dot.dataset.bits, 10);
+      dot.classList.toggle('active-1', bits === 1 && val > 0);
+      dot.classList.toggle('active-bus', bits > 1 && val > 0);
+    });
+
+    // Redraw SVG wires
+    const wireGroup = document.getElementById('wire-group');
+    wireGroup.innerHTML = '';
+    const readOnly = getCurrentLevel().mode === 'software';
+
+    state.board.wires.forEach((w, idx) => {
+      const p1 = getPinCenter(w.from, 'OUT', w.fromPin);
+      const p2 = getPinCenter(w.to, 'IN', w.toPin);
+      if (!p1 || !p2) return;
+
+      const val = state.sim.getTopPinValue(w.from, 'OUT', w.fromPin);
+      const fromDot = layer.querySelector(`.pin-dot[data-node="${w.from}"][data-dir="OUT"][data-pin="${w.fromPin}"]`);
+      const bits = fromDot ? parseInt(fromDot.dataset.bits, 10) : 1;
+
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', makeBezier(p1, p2));
+      path.setAttribute('class', 'wire-path');
+      path.setAttribute('stroke-width', bits > 1 ? '3.5' : '2.2');
+      path.setAttribute('stroke', val > 0 ? (bits > 1 ? '#f59e0b' : '#10b981') : '#475569');
+
+      if (!readOnly) {
+        path.addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.board.wires.splice(idx, 1);
+          rebuildSim();
+          evaluateAndRedraw();
+        });
+      }
+      wireGroup.appendChild(path);
+    });
+  }
+
+  // =========================================================================
+  // 7. CLOCK CONTROLS & SOFTWARE RUNNER
+  // =========================================================================
+  function stepClock() {
+    if (!state.sim) return;
+    const level = getCurrentLevel();
+    if (level.mode === 'software') {
+      const cur = state.sim.evaluate(state.manualInputs);
+      if (cur.HALT) {
+        stopRunLoop();
+        return;
+      }
+    }
+    state.sim.tick(state.manualInputs);
+    state.tickCount++;
+    evaluateAndRedraw();
+  }
+
+  function resetClock() {
+    stopRunLoop();
+    if (!state.sim) return;
+    state.sim.reset();
+    state.tickCount = 0;
+    evaluateAndRedraw();
+  }
+
+  function stopRunLoop() {
+    if (state.runTimer) {
+      clearInterval(state.runTimer);
+      state.runTimer = null;
+      document.getElementById('btn-clock-run').textContent = 'Run';
+    }
+  }
+
+  function toggleRunLoop() {
+    if (state.runTimer) {
+      stopRunLoop();
+      return;
+    }
+    const hz = parseInt(document.getElementById('sim-speed').value, 10) || 6;
+    document.getElementById('btn-clock-run').textContent = 'Pause';
+    state.runTimer = setInterval(() => {
+      const cur = state.sim.evaluate(state.manualInputs);
+      if (cur.HALT) {
+        stopRunLoop();
+        showToast(`Halted at tick ${state.tickCount} (OUT = ${cur.OUT})`, 'success');
+        return;
+      }
+      stepClock();
+    }, Math.max(40, Math.floor(1000 / hz)));
+  }
+
+  // =========================================================================
+  // 8. VERIFICATION & SCORECARD
+  // =========================================================================
+  function runVerification() {
+    const level = getCurrentLevel();
+    if (!state.sim) return;
+    if (state.sim.hasCycle) {
+      showModal('Verification Failed', `<div class="text-rose-400">Combinational loop detected! Break the cycle with a DFF or remove the feedback wire.</div>`, false);
+      return;
+    }
+
+    if (level.mode === 'software') {
+      const asmRes = assembleProgram();
+      if (!asmRes.ok) {
+        showModal('Assembly Error', `<div class="text-rose-400">${asmRes.error}</div>`, false);
+        return;
+      }
+      state.romData = asmRes.rom;
+      const testSim = compileNetlist(state.board, asmRes.rom);
+      let allPass = true;
+      let totalCycles = 0;
+
+      const rows = level.tests.map(t => {
+        testSim.reset();
+        let cycles = 0;
+        let out = testSim.evaluate({ IN_A: t.a, IN_B: t.b });
+        while (!out.HALT && cycles < 200) {
+          out = testSim.tick({ IN_A: t.a, IN_B: t.b });
+          cycles++;
+        }
+        const pass = Boolean(out.HALT) && out.OUT === t.expected;
+        if (!pass) allPass = false;
+        totalCycles += cycles;
+        return `
+          <div class="flex items-center justify-between px-2.5 py-1.5 rounded border ${pass ? 'bg-emerald-950/30 border-emerald-800/60 text-emerald-300' : 'bg-rose-950/30 border-rose-800/60 text-rose-300'}">
+            <span>${t.a} &times; ${t.b} = ${t.expected}</span>
+            <span>Got: ${out.OUT} (${out.HALT ? `${cycles} cycles` : 'TIMEOUT'}) ${pass ? '&#10003;' : '&#10007;'}</span>
+          </div>
+        `;
+      }).join('');
+
+      const avgCycles = (totalCycles / level.tests.length).toFixed(1);
+      const wallClock = (parseFloat(avgCycles) * testSim.metrics.criticalPath).toFixed(1);
+
+      const scorecard = allPass ? `
+        <div class="mt-3 p-3 rounded-lg bg-slate-950 border border-emerald-700/70">
+          <div class="text-emerald-400 font-bold mb-2 uppercase tracking-wider text-[11px]">Engineering Scorecard</div>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="p-2 rounded bg-slate-900 border border-slate-800">
+              <div class="text-slate-400 text-[10px]">SILICON AREA</div>
+              <div class="text-emerald-400 font-bold text-sm">${testSim.metrics.nandCount} NANDs</div>
+            </div>
+            <div class="p-2 rounded bg-slate-900 border border-slate-800">
+              <div class="text-slate-400 text-[10px]">CRITICAL PATH</div>
+              <div class="text-amber-400 font-bold text-sm">${testSim.metrics.criticalPath} d</div>
+            </div>
+            <div class="p-2 rounded bg-slate-900 border border-slate-800">
+              <div class="text-slate-400 text-[10px]">AVG CYCLES</div>
+              <div class="text-sky-400 font-bold text-sm">${avgCycles}</div>
+            </div>
+            <div class="p-2 rounded bg-slate-900 border border-slate-800">
+              <div class="text-slate-400 text-[10px]">WALL-CLOCK TIME</div>
+              <div class="text-violet-400 font-bold text-sm">${wallClock}</div>
+            </div>
+          </div>
+        </div>
+      ` : '';
+
+      showModal(allPass ? 'Campaign Complete! Multiply Verified' : 'Some Tests Failed', `<div class="space-y-1.5">${rows}</div>${scorecard}`, false);
+      return;
+    }
+
+    // Level 7: CPU Mk I structural verification
+    if (level.isCpuDesignLevel) {
+      const hasPc = state.board.nodes.some(n => n.type === 'PC4');
+      const hasRom = state.board.nodes.some(n => n.type === 'ROM16');
+      if (!hasPc || !hasRom) {
+        showModal('CPU Incomplete', `<div class="text-rose-400">Your CPU Mk I must include at least a <strong>PC4</strong> and a <strong>ROM16</strong> chip.</div>`, false);
+        return;
+      }
+      state.savedBoards[level.id] = JSON.parse(JSON.stringify(state.board));
+      showModal('CPU Mk I Ready!', `
+        <div class="text-emerald-300">Your custom 4-bit CPU passed structural verification with <strong>${state.sim.metrics.nandCount} NANDs</strong> and a Critical Path of <strong>${state.sim.metrics.criticalPath}</strong>.</div>
+        <div class="text-slate-300 mt-2">Proceed to Level 8 to define your Custom ISA mnemonics and run your first program on this exact circuit!</div>
+      `, true);
+      return;
+    }
+
+    // Levels 1-6: Truth table / sequential verification
+    const testSim = compileNetlist(state.board);
+    testSim.reset();
+    let allPass = true;
+    const rows = level.tests.map((t, i) => {
+      const out = t.tick ? testSim.tick(t.inputs) : testSim.evaluate(t.inputs);
+      const pass = Object.entries(t.expected).every(([k, v]) => out[k] === v);
+      if (!pass) allPass = false;
+      const inStr = Object.entries(t.inputs).map(([k, v]) => `${k}=${v}`).join(' ');
+      const expStr = Object.entries(t.expected).map(([k, v]) => `${k}=${v}`).join(' ');
+      const gotStr = Object.entries(t.expected).map(([k]) => `${k}=${out[k]}`).join(' ');
+      return `
+        <div class="flex items-center justify-between px-2.5 py-1.5 rounded border ${pass ? 'bg-emerald-950/30 border-emerald-800/60 text-emerald-300' : 'bg-rose-950/30 border-rose-800/60 text-rose-300'}">
+          <span>#${i + 1} ${t.tick ? '[TICK] ' : ''}${inStr}</span>
+          <span>Exp: ${expStr} | Got: ${gotStr} ${pass ? '&#10003;' : '&#10007;'}</span>
+        </div>
+      `;
+    }).join('');
+
+    if (allPass) {
+      // Freeze player's netlist as an unlocked black-box chip!
+      state.unlockedChips[level.chipName] = {
+        name: level.chipName,
+        inputs: level.inputs,
+        outputs: level.outputs,
+        nodes: JSON.parse(JSON.stringify(state.board.nodes)),
+        wires: JSON.parse(JSON.stringify(state.board.wires))
+      };
+      state.savedBoards[level.id] = JSON.parse(JSON.stringify(state.board));
+      renderToolbox();
+      showModal(`Level ${level.id} Passed — ${level.chipName} Unlocked!`, `
+        <div class="text-emerald-300 mb-2"><strong>${level.chipName}</strong> has been frozen as a reusable black-box chip in your toolbox (${testSim.metrics.nandCount} NANDs, Critical Path ${testSim.metrics.criticalPath}).</div>
+        <div class="space-y-1.5">${rows}</div>
+      `, state.currentLevelIdx < LEVELS.length - 1);
+    } else {
+      showModal('Verification Failed', `<div class="space-y-1.5">${rows}</div>`, false);
+    }
+  }
+
+  function showModal(title, bodyHtml, showNext) {
+    document.getElementById('modal-title').textContent = title;
+    document.getElementById('modal-body').innerHTML = bodyHtml;
+    document.getElementById('btn-modal-next').classList.toggle('hidden', !showNext);
+    document.getElementById('result-modal').classList.remove('hidden');
+  }
+
+  function renderIsaTable() {
+    const container = document.getElementById('isa-table');
+    container.innerHTML = '';
+    state.isaTable.forEach((row, idx) => {
+      const div = document.createElement('div');
+      div.className = 'flex items-center gap-2';
+      div.innerHTML = `
+        <input type="text" value="${row.mnemonic}" data-isa-mn="${idx}" class="w-28 bg-slate-950 border border-slate-700 rounded px-2 py-1 font-mono text-xs text-emerald-300 uppercase focus:outline-none focus:border-sky-500" placeholder="MNEMONIC" />
+        <span class="text-slate-500 font-mono text-xs">=</span>
+        <input type="text" value="${row.bin}" maxlength="4" data-isa-bin="${idx}" class="w-20 bg-slate-950 border border-slate-700 rounded px-2 py-1 font-mono text-xs text-amber-300 focus:outline-none focus:border-sky-500" placeholder="0001" />
+        <button data-isa-del="${idx}" class="text-slate-500 hover:text-rose-400 font-mono text-xs px-1">&times;</button>
+      `;
+      container.appendChild(div);
+    });
+
+    container.querySelectorAll('[data-isa-mn]').forEach(inp => {
+      inp.addEventListener('input', () => {
+        state.isaTable[parseInt(inp.dataset.isaMn, 10)].mnemonic = inp.value.toUpperCase();
+      });
+    });
+    container.querySelectorAll('[data-isa-bin]').forEach(inp => {
+      inp.addEventListener('input', () => {
+        state.isaTable[parseInt(inp.dataset.isaBin, 10)].bin = inp.value;
+      });
+    });
+    container.querySelectorAll('[data-isa-del]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.isaTable.splice(parseInt(btn.dataset.isaDel, 10), 1);
+        renderIsaTable();
+      });
+    });
+  }
+
+  // =========================================================================
+  // 9. GLOBAL EVENT LISTENERS & INIT
+  // =========================================================================
+  function init() {
+    // Populate level selector
+    const select = document.getElementById('level-select');
+    LEVELS.forEach((lvl, idx) => {
+      const opt = document.createElement('option');
+      opt.value = String(idx);
+      opt.textContent = lvl.title;
+      select.appendChild(opt);
+    });
+    select.addEventListener('change', () => loadLevel(parseInt(select.value, 10)));
+
+    // Top bar buttons
+    document.getElementById('btn-verify').addEventListener('click', runVerification);
+
+    document.getElementById('btn-clear').addEventListener('click', () => {
+      const level = getCurrentLevel();
+      if (level.mode === 'software') return;
+      state.board = createEmptyBoardForLevel(level);
+      state.selectedPin = null;
+      state.tickCount = 0;
+      rebuildSim();
+      renderBoard();
+      evaluateAndRedraw();
+    });
+
+    document.getElementById('btn-load-ref').addEventListener('click', () => {
+      const level = getCurrentLevel();
+      if (level.mode === 'software') {
+        state.isaTable = JSON.parse(JSON.stringify(level.refIsa));
+        state.asmSource = level.refAsm;
+        renderIsaTable();
+        document.getElementById('asm-editor').value = state.asmSource;
+        const res = assembleProgram();
+        if (res.ok) {
+          state.romData = res.rom;
+          document.getElementById('asm-status').textContent = `Loaded reference program (${res.count} words).`;
+          resetClock();
+        }
+        showToast('Reference ISA & Multiply program loaded.', 'success');
+        return;
+      }
+      ensureDependenciesUnlocked(state.currentLevelIdx);
+      state.board = level.refSolution();
+      state.selectedPin = null;
+      state.tickCount = 0;
+      renderToolbox();
+      rebuildSim();
+      renderBoard();
+      evaluateAndRedraw();
+      showToast(`Loaded reference solution for ${level.chipName}.`, 'info');
+    });
+
+    // Clock controls
+    document.getElementById('btn-clock-step').addEventListener('click', stepClock);
+    document.getElementById('btn-clock-reset').addEventListener('click', resetClock);
+    document.getElementById('btn-clock-run').addEventListener('click', toggleRunLoop);
+
+    // Software panel controls
+    document.getElementById('btn-add-opcode').addEventListener('click', () => {
+      state.isaTable.push({ mnemonic: 'NEW', bin: '0000' });
+      renderIsaTable();
+    });
+    document.getElementById('asm-editor').addEventListener('input', (e) => {
+      state.asmSource = e.target.value;
+    });
+    document.getElementById('btn-assemble').addEventListener('click', () => {
+      const res = assembleProgram();
+      const statusEl = document.getElementById('asm-status');
+      if (!res.ok) {
+        statusEl.textContent = `Error: ${res.error}`;
+        statusEl.className = 'mt-2 text-[11px] font-mono text-rose-400';
+        showToast(res.error, 'error');
+        return;
+      }
+      state.romData = res.rom;
+      statusEl.textContent = `Assembled ${res.count} instructions into ROM16.`;
+      statusEl.className = 'mt-2 text-[11px] font-mono text-emerald-400';
+      resetClock();
+      showToast('Program loaded into ROM16!', 'success');
+    });
+
+    // Modal controls
+    const closeModal = () => document.getElementById('result-modal').classList.add('hidden');
+    document.getElementById('btn-close-modal').addEventListener('click', closeModal);
+    document.getElementById('btn-modal-ok').addEventListener('click', closeModal);
+    document.getElementById('btn-modal-next').addEventListener('click', () => {
+      closeModal();
+      if (state.currentLevelIdx < LEVELS.length - 1) {
+        loadLevel(state.currentLevelIdx + 1);
+      }
+    });
+
+    // Mouse move for dragging chips and live wire preview
+    window.addEventListener('mousemove', (e) => {
+      if (state.dragging) {
+        const dx = e.clientX - state.dragging.startX;
+        const dy = e.clientY - state.dragging.startY;
+        state.dragging.node.x = Math.max(10, Math.round(state.dragging.origX + dx));
+        state.dragging.node.y = Math.max(10, Math.round(state.dragging.origY + dy));
+        state.dragging.el.style.left = `${state.dragging.node.x}px`;
+        state.dragging.el.style.top = `${state.dragging.node.y}px`;
+        evaluateAndRedraw();
+      } else if (state.selectedPin) {
+        const p1 = getPinCenter(state.selectedPin.nodeId, state.selectedPin.dir, state.selectedPin.pinName);
+        const innerRect = document.getElementById('board-inner').getBoundingClientRect();
+        if (p1) {
+          const p2 = { x: e.clientX - innerRect.left, y: e.clientY - innerRect.top };
+          const temp = document.getElementById('temp-wire');
+          temp.setAttribute('d', state.selectedPin.dir === 'OUT' ? makeBezier(p1, p2) : makeBezier(p2, p1));
+          temp.classList.remove('hidden');
+        }
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (state.dragging) {
+        state.dragging.el.classList.remove('dragging');
+        state.dragging = null;
+      }
+    });
+
+    // Click empty board to cancel wire selection
+    document.getElementById('circuit-board').addEventListener('click', () => {
+      if (state.selectedPin) clearSelectedPin();
+    });
+
+    // Boot Level 1
+    loadLevel(0);
+  }
+
+  window.addEventListener('DOMContentLoaded', init);
+})();
+</script>
+</body>
+</html>
