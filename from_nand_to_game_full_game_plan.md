@@ -160,11 +160,11 @@ These are what keep the game fun. Each one appears right after the player has do
 Each with a suggested answer, to be decided:
 
 1. ~~Build the DFF from NAND?~~ **Decided: yes, and loops are allowed everywhere.** The simulator gives every gate a small delay and moves in time steps: each step, every gate reacts to what its inputs were one step before. Normal circuits settle (the number of steps is their delay). Latches settle and remember. An odd ring of NOT gates never settles: it's a clock. Wires start unknown (`X`) at power-on, so a latch nobody has set reads `X`, and a ring needs a "start" input to begin oscillating. This is a lesson, not a bug. "Never settles" replaces the old "combinational loop" error. Finished chips run as fast blocks (question 2), so the slower stepping only costs time inside the levels that are about loops. New Act II levels: ring oscillator (a clock), SR latch, D latch, master-slave DFF.
-2. **Fast models for passed chips.** Simulating every NAND of a full CPU may be too slow for Snake. *Suggestion:* once a 4-bit chip passes, check it against every possible input (cheap at 4 bits), then run it, and its widened 16-bit version, as a formula.
+2. ~~Fast models for passed chips.~~ **Decided:** once a chip passes its level, the game checks it against every possible input (cheap at 4 bits; a 4-bit adder has 512 cases). From then on that chip, and its widened 16-bit version, runs as one fast block instead of all its gates. Its NAND count and delay come from the player's own design (fixes the DFF part counting 4 NANDs when the player's flip-flop used 19).
 3. ~~Registers in Mk II/III.~~ **Decided:** 8 registers, R6 = SP, R7 = PC (see §4).
 4. **Separate program ROM or one shared memory?** *Suggestion:* separate in Mk I (simpler), shared from Mk II (bigger programs, data tables next to code).
 5. ~~Instruction format.~~ **Decided:** one 16-bit word (opcode 6 | source 5 | destination 5); constants and addresses follow as extra words read through `(PC)+`.
-6. **Exactly which chips can Widen handle?** *Suggestion:* the three shapes in §7 (bit-by-bit, chains, reductions). The game checks that the 4-bit design really has that shape before offering Widen.
+6. ~~Which chips can Widen handle?~~ **Decided:** the three shapes in §7: bit-by-bit, chains, and "combine all bits". The game checks that the 4-bit design really has that shape before offering Widen; anything else stays a level.
 7. **Microcode format in guided mode.** *Suggestion:* one bit per control line ("horizontal"). Easy to read, wasteful, which leaves room for Architect players to optimise.
 8. **Level count and length.** About 35–40 levels in the main campaign. Is that the right size?
 9. **Screen.** 16×16 cells (one word per cell) is enough for Snake. Add a pixel mode only if a post-game game needs it.
@@ -172,7 +172,7 @@ Each with a suggested answer, to be decided:
 ## 10. Milestones
 
 1. **Phase 1 — Vertical slice (done):** 4-bit editor, 0/1/X logic, touch, ROM editor, real CPU tests, guided + Architect modes, saving. Snake sketch and playable page.
-2. **Phase 2 — Acts I–II:** gate levels, 4-bit adder / ALU / register / counter, small RAM; the Widen tool and other anti-tedium tools; decide open questions 1, 2 and 6.
+2. **Phase 2 — Acts I–II:** gate levels, 4-bit adder / ALU / register / counter, small RAM; the Widen tool and other anti-tedium tools; open questions 1, 2 and 6 are decided.
 3. **Phase 3 — Act III:** CPU Mk I and first programs.
 4. **Phase 4 — Act IV:** microcoded Mk II, 16-bit addressing, stack and functions.
 5. **Phase 5 — Act V:** Mk III, I/O, Snake function levels, the final level.
