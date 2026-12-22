@@ -1317,8 +1317,10 @@
       tests: [
         { tick: true, inputs: { D: 5, LOAD: 1 }, expected: { OUT: 5 } },
         { tick: true, inputs: { D: 12, LOAD: 0 }, expected: { OUT: 5 } },
-        { tick: true, inputs: { D: 11, LOAD: 1 }, expected: { OUT: 11 } },
-        { tick: true, inputs: { D: 0, LOAD: 0 }, expected: { OUT: 11 } }
+        // "before": the output must not change yet when the inputs change; only the Tick may change it.
+        { tick: true, inputs: { D: 11, LOAD: 1 }, before: { OUT: 5 }, expected: { OUT: 11 } },
+        { tick: true, inputs: { D: 0, LOAD: 0 }, before: { OUT: 11 }, expected: { OUT: 11 } },
+        { tick: true, inputs: { D: 3, LOAD: 1 }, before: { OUT: 11 }, expected: { OUT: 3 } }
       ],
       refSolution: () => ({
         nodes: [
@@ -2745,6 +2747,12 @@
 
     const unlockedNames = Object.keys(state.unlockedChips)
       .map(n => state.unlockedChips[n].fromRef ? `${n} (ref)` : n);
+    // The Flip-Flop level hands out the game's DFF part (not a chip of yours): list it too.
+    const dffIdx = levelIdx(12);
+    if (state.solved[12] || state.currentLevelIdx > dffIdx) {
+      const at = unlockedNames.findIndex(n => n.startsWith('D_LATCH'));
+      unlockedNames.splice(at >= 0 ? at + 1 : unlockedNames.length, 0, state.solved[12] ? 'DFF' : 'DFF (ref)');
+    }
     document.getElementById('unlocked-chips-summary').textContent =
       unlockedNames.length > 0 ? unlockedNames.join(', ') : 'None yet — beat Level 1!';
   }
@@ -3425,6 +3433,15 @@
         if (!pass) allPass = false;
         return { pass, left: `#${i + 1} ${inStr}`, right: `Exp: ${t.oscillates} keeps flipping | Got: ${sawX ? 'X (unknown)' : `${flips} flips in 400 steps`}` };
       }
+      // Clocked tests may first check that new inputs alone don't change the outputs yet.
+      const pre = t.before ? sim.evaluate(t.inputs) : null;
+      const preOk = !t.before || (sim.status.settled && Object.entries(t.before).every(([k, v]) => pre[k] === v));
+      if (!preOk) {
+        allPass = false;
+        const exp = Object.entries(t.before).map(([k, v]) => `${k}=${v}`).join(' ');
+        const got = Object.keys(t.before).map(k => `${k}=${fmtVal(pre[k])}`).join(' ');
+        return { pass: false, left: `#${i + 1} [TICK] ${inStr}`, right: `Before the tick: Exp ${exp} | Got ${got} (changed too early)` };
+      }
       const out = t.tick ? sim.tick(t.inputs) : sim.evaluate(t.inputs);
       const settled = sim.status.settled;
       const expected = t.expected || {};
@@ -4029,6 +4046,23 @@
       const b = createEmptyBoardForLevel(levelById(10));
       b.wires.push({ from: 'in_SET', fromPin: 'OUT', to: 'out_Q', toPin: 'IN' });
       return !runHardwareTests(levelById(10), b).allPass || 'passed';
+    });
+    check('Register made of D latches (output changes before the tick) fails', () => {
+      ensureChipType('D_LATCH');
+      const nodes = [
+        { id: 'in_D', type: 'INPUT', pinName: 'D', bits: 4, x: 0, y: 0 },
+        { id: 'in_LOAD', type: 'INPUT', pinName: 'LOAD', bits: 1, x: 0, y: 0 },
+        { id: 'sp', type: 'SPLIT4', x: 0, y: 0 }, { id: 'jn', type: 'JOIN4', x: 0, y: 0 },
+        { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 4, x: 0, y: 0 }];
+      const wires = [{ from: 'in_D', fromPin: 'OUT', to: 'sp', toPin: 'IN' }, { from: 'jn', fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' }];
+      for (let b = 0; b < 4; b++) {
+        nodes.push({ id: 'l' + b, type: 'D_LATCH', x: 0, y: 0 });
+        wires.push({ from: 'sp', fromPin: 'B' + b, to: 'l' + b, toPin: 'D' },
+                   { from: 'in_LOAD', fromPin: 'OUT', to: 'l' + b, toPin: 'EN' },
+                   { from: 'l' + b, fromPin: 'Q', to: 'jn', toPin: 'B' + b });
+      }
+      const res = runHardwareTests(levelById(6), { nodes, wires });
+      return !res.allPass && res.rows.some(r => /changed too early/.test(r.right)) || JSON.stringify(res.rows.map(r => r.right));
     });
     check('SR latch reads X until it is first set', () => {
       const sim = compileNetlist(levelById(10).refSolution());
