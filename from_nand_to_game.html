@@ -2802,6 +2802,18 @@
     return board;
   }
 
+  // The board to show when a level opens: the saved one, else a new one.
+  // A saved board that is still untouched (only the pins, no wires) doesn't count,
+  // so a level with startFrom still picks up the earlier circuit.
+  function boardForLevel(level) {
+    const saved = state.savedBoards[level.id];
+    const untouched = saved && saved.wires.length === 0 &&
+      saved.nodes.every(n => n.type === 'INPUT' || n.type === 'OUTPUT');
+    return saved && !(untouched && level.startFrom)
+      ? JSON.parse(JSON.stringify(saved))
+      : startBoardFor(level);
+  }
+
   function loadLevel(idx) {
     stopRunLoop();
     const prevLvl = getCurrentLevel();
@@ -2872,9 +2884,7 @@
     } else {
       // Lend reference chips for any earlier level the player skipped.
       ensureDependenciesUnlocked(idx);
-      state.board = state.savedBoards[level.id]
-        ? JSON.parse(JSON.stringify(state.savedBoards[level.id]))
-        : startBoardFor(level);
+      state.board = boardForLevel(level);
       for (const n of state.board.nodes) ensureChipType(n.type);
       renderToolbox();
       if (level.isCpuDesignLevel) renderEncodingPanel();
@@ -4360,6 +4370,15 @@
       const b = startBoardFor(levelById(CPU_LEVEL_ID));
       state.solved = keep.solved; state.savedBoards = keep.saved;
       return (b.nodes.some(n => n.type === 'REG4') && b.nodes.some(n => n.pinName === 'IN_B')) || 'missing parts';
+    });
+    check('CPU Mk I skips an untouched saved board and starts from the Adding Machine', () => {
+      const keep = { solved: state.solved, saved: state.savedBoards };
+      const mk1 = levelById(CPU_LEVEL_ID);
+      state.solved = { 23: true };
+      state.savedBoards = { 23: levelById(23).refSolution(), [CPU_LEVEL_ID]: createEmptyBoardForLevel(mk1) };
+      const b = boardForLevel(mk1);
+      state.solved = keep.solved; state.savedBoards = keep.saved;
+      return b.nodes.some(n => n.type === 'REG4') || 'got the empty board';
     });
     check('SR latch reads X until it is first set', () => {
       const sim = compileNetlist(levelById(10).refSolution());
