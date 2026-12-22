@@ -1365,12 +1365,165 @@
       })
     },
     {
+      id: 21,
+      mode: 'hardware',
+      chipName: 'PLAYBACK',
+      unlocks: false,
+      title: 'Playback',
+      desc: 'Wire PC4 and ROM16 so that each Tick plays the next value stored in the ROM on OUT.',
+      inputs: [],
+      outputs: [{ name: 'OUT', bits: 4 }],
+      primitives: ['NAND', 'GND', 'VCC', 'DFF', 'SPLIT4', 'JOIN4', 'CONST4', 'PC4', 'ROM16'],
+      // ROM tests: the ROM is filled with "rom", then the outputs are checked after
+      // 0, 1, 2, ... ticks against what level.model says (null = not checked).
+      romTests: [
+        { name: 'A tune', rom: [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3], ticks: 20 },
+        { name: 'Counting down', rom: [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0], ticks: 18 }
+      ],
+      model: (rom, _inp, ticks) => {
+        const exp = [];
+        let pc = 0;
+        for (let k = 0; k <= ticks; k++) { exp.push({ OUT: rom[pc] & 15 }); pc = (pc + 1) & 15; }
+        return exp;
+      },
+      refSolution: () => ({
+        nodes: [
+          { id: 'c0', type: 'CONST4', config: { val: 0 }, x: 40, y: 100 },
+          { id: 'gnd', type: 'GND', x: 40, y: 260 },
+          { id: 'pc', type: 'PC4', x: 230, y: 130 },
+          { id: 'rom', type: 'ROM16', x: 440, y: 120 },
+          { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 4, x: 700, y: 150 }
+        ],
+        wires: [
+          { from: 'c0', fromPin: 'OUT', to: 'pc', toPin: 'D' },
+          { from: 'gnd', fromPin: 'OUT', to: 'pc', toPin: 'LOAD' },
+          { from: 'pc', fromPin: 'OUT', to: 'rom', toPin: 'ADDR' },
+          { from: 'rom', fromPin: 'ARG', to: 'out_OUT', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 22,
+      mode: 'hardware',
+      chipName: 'LOOP_TAPE',
+      unlocks: false,
+      title: 'Loop the Tape',
+      desc: 'Like Playback, but a ROM word with OP = 0100 is a JUMP: instead of playing, the next Tick goes to slot ARG.',
+      inputs: [],
+      outputs: [{ name: 'OUT', bits: 4 }],
+      primitives: ['NAND', 'GND', 'VCC', 'DFF', 'SPLIT4', 'JOIN4', 'CONST4', 'PC4', 'ROM16'],
+      romNames: { 0: 'PLAY', 4: 'JUMP' },
+      romTests: [
+        { name: 'Repeat 1 2 3', rom: [1, 2, 3, 0x40], ticks: 13 },
+        { name: 'Jump over two slots', rom: [0x43, 9, 9, 5, 6, 0x43], ticks: 10 },
+        { name: 'A long loop', rom: [7, 0, 7, 0, 3, 4, 5, 6, 0x42], ticks: 16 },
+        { name: 'No jumps: plain playback', rom: [8, 6, 7, 5, 3, 0, 9, 1, 2, 4, 6, 8, 10, 12, 14, 15], ticks: 18 }
+      ],
+      model: (rom, _inp, ticks) => {
+        const exp = [];
+        let pc = 0;
+        for (let k = 0; k <= ticks; k++) {
+          const w = rom[pc], op = (w >> 4) & 15, arg = w & 15;
+          if (op === 4) { exp.push({ OUT: null }); pc = arg; }
+          else { exp.push({ OUT: arg }); pc = (pc + 1) & 15; }
+        }
+        return exp;
+      },
+      refSolution: () => ({
+        nodes: [
+          { id: 'pc', type: 'PC4', x: 60, y: 130 },
+          { id: 'rom', type: 'ROM16', x: 280, y: 120 },
+          { id: 'sp', type: 'SPLIT4', x: 520, y: 40 },
+          { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 4, x: 760, y: 260 }
+        ],
+        wires: [
+          { from: 'pc', fromPin: 'OUT', to: 'rom', toPin: 'ADDR' },
+          { from: 'rom', fromPin: 'OP', to: 'sp', toPin: 'IN' },
+          { from: 'rom', fromPin: 'ARG', to: 'pc', toPin: 'D' },
+          { from: 'sp', fromPin: 'B2', to: 'pc', toPin: 'LOAD' },
+          { from: 'rom', fromPin: 'ARG', to: 'out_OUT', toPin: 'IN' }
+        ]
+      })
+    },
+    {
+      id: 23,
+      mode: 'hardware',
+      chipName: 'ADDING_MACHINE',
+      unlocks: false,
+      title: 'Adding Machine',
+      desc: 'A tiny CPU with one register, ACC (shown on OUT). ROM commands: INIT (0001) sets ACC = 0, STEP (0010) adds IN_A to ACC, HALT (1000) sets HALT = 1.',
+      inputs: [{ name: 'IN_A', bits: 4 }],
+      outputs: [{ name: 'OUT', bits: 4 }, { name: 'HALT', bits: 1 }],
+      primitives: ['NAND', 'GND', 'VCC', 'DFF', 'SPLIT4', 'JOIN4', 'CONST4', 'PC4', 'ROM16'],
+      romNames: { 1: 'INIT', 2: 'STEP', 8: 'HALT' },
+      romTests: [
+        { name: 'HALT right away', rom: [0x80], inputs: { IN_A: 3 }, ticks: 4 },
+        { name: 'STEP adds IN_A', rom: [0x20, 0x20, 0x80], inputs: { IN_A: 5 }, ticks: 6 },
+        { name: 'INIT clears ACC', rom: [0x20, 0x20, 0x10, 0x80], inputs: { IN_A: 5 }, ticks: 6 },
+        { name: 'Three STEPs = 3 × IN_A', rom: [0x10, 0x20, 0x20, 0x20, 0x80], inputs: { IN_A: 4 }, ticks: 8 },
+        { name: 'ACC wraps around at 16', rom: [0x10, 0x20, 0x20, 0x20, 0x80], inputs: { IN_A: 7 }, ticks: 8 }
+      ],
+      // Stops checking once HALT reads 1.
+      model: (rom, inp, ticks) => {
+        const exp = [];
+        let pc = 0, acc = 0;
+        for (let k = 0; k <= ticks; k++) {
+          const op = (rom[pc] >> 4) & 15;
+          exp.push({ OUT: acc, HALT: op === 8 ? 1 : 0 });
+          if (op === 8) break;
+          if (op === 1) acc = 0;
+          if (op === 2) acc = (acc + inp.IN_A) & 15;
+          pc = (pc + 1) & 15;
+        }
+        return exp;
+      },
+      refSolution: () => ({
+        nodes: [
+          { id: 'in_IN_A', type: 'INPUT', pinName: 'IN_A', bits: 4, x: 40, y: 380 },
+          { id: 'gnd', type: 'GND', x: 40, y: 250 },
+          { id: 'c0', type: 'CONST4', config: { val: 0 }, x: 40, y: 520 },
+          { id: 'pc', type: 'PC4', x: 50, y: 50 },
+          { id: 'rom', type: 'ROM16', x: 240, y: 40 },
+          { id: 'opSp', type: 'SPLIT4', x: 480, y: 30 },
+          { id: 'notB0', type: 'NOT', x: 680, y: 20 },
+          { id: 'notB1', type: 'NOT', x: 680, y: 115 },
+          { id: 'ldEn', type: 'NAND', x: 850, y: 60 },
+          { id: 'addAcc', type: 'ADD4', x: 250, y: 365 },
+          { id: 'muxAcc', type: 'MUX4', x: 490, y: 315 },
+          { id: 'acc', type: 'REG4', x: 720, y: 325 },
+          { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 4, x: 1000, y: 340 },
+          { id: 'out_HALT', type: 'OUTPUT', pinName: 'HALT', bits: 1, x: 1040, y: 185 }
+        ],
+        wires: [
+          { from: 'c0', fromPin: 'OUT', to: 'pc', toPin: 'D' },
+          { from: 'gnd', fromPin: 'OUT', to: 'pc', toPin: 'LOAD' },
+          { from: 'pc', fromPin: 'OUT', to: 'rom', toPin: 'ADDR' },
+          { from: 'rom', fromPin: 'OP', to: 'opSp', toPin: 'IN' },
+          { from: 'opSp', fromPin: 'B3', to: 'out_HALT', toPin: 'IN' },
+          { from: 'opSp', fromPin: 'B0', to: 'notB0', toPin: 'A' },
+          { from: 'opSp', fromPin: 'B1', to: 'notB1', toPin: 'A' },
+          { from: 'notB0', fromPin: 'OUT', to: 'ldEn', toPin: 'A' },
+          { from: 'notB1', fromPin: 'OUT', to: 'ldEn', toPin: 'B' },
+          { from: 'acc', fromPin: 'OUT', to: 'addAcc', toPin: 'A' },
+          { from: 'in_IN_A', fromPin: 'OUT', to: 'addAcc', toPin: 'B' },
+          { from: 'gnd', fromPin: 'OUT', to: 'addAcc', toPin: 'CIN' },
+          { from: 'addAcc', fromPin: 'SUM', to: 'muxAcc', toPin: 'A' },
+          { from: 'c0', fromPin: 'OUT', to: 'muxAcc', toPin: 'B' },
+          { from: 'opSp', fromPin: 'B0', to: 'muxAcc', toPin: 'SEL' },
+          { from: 'muxAcc', fromPin: 'OUT', to: 'acc', toPin: 'D' },
+          { from: 'ldEn', fromPin: 'OUT', to: 'acc', toPin: 'LOAD' },
+          { from: 'acc', fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' }
+        ]
+      })
+    },
+    {
       id: 7,
       mode: 'hardware',
       chipName: 'CPU_MK1',
       title: 'CPU Mk I',
-      desc: 'Wire a 4-bit CPU (OUT = ACC) from PC4, ROM16, REG4 and ADD4. It must understand the opcodes in the left panel; Verify runs test programs built from them.',
-      descArchitect: 'Wire a 4-bit CPU (OUT = ACC) from PC4, ROM16, REG4 and ADD4. Choose your own opcodes in the left panel; Verify runs test programs built from them.',
+      desc: 'Extend your Adding Machine: add a CNT register and a JNZ jump. It must understand the opcodes in the left panel; Verify runs test programs built from them.',
+      descArchitect: 'Extend your Adding Machine with a CNT register and a JNZ jump. Choose your own opcodes in the left panel; Verify runs test programs built from them.',
+      startFrom: 23,   // a new board starts from the player's Adding Machine
       inputs: [{ name: 'IN_A', bits: 4 }, { name: 'IN_B', bits: 4 }],
       outputs: [{ name: 'OUT', bits: 4 }, { name: 'HALT', bits: 1 }],
       primitives: ['NAND', 'GND', 'VCC', 'DFF', 'SPLIT4', 'JOIN4', 'CONST4', 'PC4', 'ROM16'],
@@ -1474,7 +1627,8 @@
   function tt(head, rows, outFrom) {
     const split = (r) => Array.isArray(r) ? r : r.split('');
     const k = outFrom === undefined ? head.length - 1 : outFrom;
-    const cell = (v, i) => `<td class="px-2.5 py-0.5 text-center ${i >= k ? 'text-amber-300 font-bold' : 'text-slate-200'}">${v}</td>`;
+    // Short values are centred; words and phrases read better left-aligned.
+    const cell = (v, i) => `<td class="px-2.5 py-0.5 ${String(v).length > 8 ? 'text-left' : 'text-center'} ${i >= k ? 'text-amber-300 font-bold' : 'text-slate-200'}">${v}</td>`;
     return `<table class="font-mono text-xs my-2 border border-slate-700 rounded">
       <tr class="bg-slate-800">${head.map((h, i) => `<th class="px-2.5 py-0.5 ${i >= k ? 'text-amber-300' : 'text-slate-300'}">${h}</th>`).join('')}</tr>
       ${rows.map(r => `<tr class="border-t border-slate-800">${split(r).map(cell).join('')}</tr>`).join('')}
@@ -1662,21 +1816,52 @@
       ${hint(`<p>A DFF stores whatever arrives at its D on every tick. So to "keep" a bit, feed it its own output back!</p>
         <p>For each bit, a MUX chooses what the DFF gets: its own old value (LOAD = 0) or the new bit from D (LOAD = 1).</p>`)}
     `,
+    // ---- Playback ----
+    21: `
+      <p>Time to start building a real computer. A computer follows a list of steps stored in its memory. Before it can follow steps, it has to <i>walk through</i> a list. That's this level.</p>
+      ${H('Two new parts')}
+      <p>• <b>ROM16</b> is a little memory that holds a list of 16 entries, in slots numbered 0 to 15. Put a slot number on <b>ADDR</b>, and that slot's entry comes out. ("ROM" means read-only memory: the circuit can read it but not change it.)<br>
+      • <b>PC4</b> is a counter. Each Tick it goes up by 1: 0, 1, 2, … 15, then back to 0. If its LOAD input is 1, it jumps to the number on D instead. Its name means "program counter", and you'll see why soon.</p>
+      <p>Each ROM entry has two parts: <b>OP</b> (4 bits) and <b>ARG</b> (4 bits). For now, the value to play is in ARG, and OP is just 0.</p>
+      ${H('Your job')}
+      <p>Make OUT play the ROM's entries in order, one per Tick, like a music box. Verify fills the ROM with a few different tunes. Select the ROM16 part and press <b>Edit ROM</b> to see what's inside, or write your own. Then press Tick, or <b>Run</b>, and watch it play.</p>
+      ${hint(`<p>The counter picks the slot, and the slot's ARG is the note. Two wires do most of the work.</p>
+        <p>PC4 shouldn't jump yet, so its LOAD needs a steady 0 (GND). Its D still needs something too, or the game warns about a floating input. A CONST4 of 0 works.</p>`)}
+    `,
+    // ---- Loop the Tape ----
+    22: `
+      <p>Playback can only go straight through the list. Real programs need to <b>jump</b>: go back and repeat something, or skip ahead.</p>
+      <p>Now the OP part of each ROM entry says what kind of entry it is:</p>
+      ${tt(['OP', 'command', 'what happens'], [['0000', 'PLAY', 'OUT shows ARG, then go to the next slot'], ['0100', 'JUMP', 'go to slot ARG instead of the next one']], 2)}
+      <p>Example: the list PLAY 1, PLAY 2, PLAY 3, JUMP 0 plays 1, 2, 3, 1, 2, 3, … forever.</p>
+      <p>While a JUMP is happening, OUT can show anything. The tests don't look at it.</p>
+      <p>Picking out what an OP means is called <b>decoding</b>. It's the first piece of a CPU's brain.</p>
+      ${hint(`<p>Start from your Playback circuit. Look at the OP of JUMP: only one of its 4 bits is 1. Split OP, and that bit tells you "this is a JUMP".</p>
+        <p>PC4 already knows how to jump: LOAD = 1 makes it go to D on the next Tick. And where should it go? ARG.</p>`)}
+    `,
+    // ---- Adding Machine ----
+    23: `
+      <p>Now let's make a tiny CPU (central processing unit, the part of a computer that follows the program). It has one register, <b>ACC</b>, short for "accumulator", a running total. OUT shows ACC.</p>
+      <p>The ROM now holds a <b>program</b>: a list of commands. There are three:</p>
+      ${tt(['OP', 'command', 'what happens on the Tick'], [['0001', 'INIT', 'ACC = 0'], ['0010', 'STEP', 'ACC = ACC + IN_A'], ['1000', 'HALT', 'the HALT output is 1: the program is done']], 2)}
+      <p>After INIT and STEP, PC moves on to the next slot, just like Playback. These commands don't use ARG.</p>
+      <p>Example: with IN_A = 4, the program INIT, STEP, STEP, STEP, HALT ends with OUT = 12. You just multiplied 4 × 3!</p>
+      <p>When the power comes on, ACC starts at 0.</p>
+      ${hint(`<p>Each command has exactly one bit set in OP, so after a SPLIT4 each bit says "this is INIT", "this is STEP" or "this is HALT". HALT is just a wire!</p>
+        <p>Keep ACC in your REG4. Its D gets a choice, so use a MUX4: 0 for INIT, or ACC + IN_A (ADD4) for STEP.</p>
+        <p>Its LOAD should be 1 for INIT or STEP. Something else, like HALT, shouldn't change ACC.</p>`, 'Hints')}
+    `,
     // ---- CPU Mk I ----
     7: `
-      <p>This is the big one: a real, tiny <b>CPU</b> that runs a program. Here are its parts:</p>
-      <p>• <b>ROM16</b> holds the program: 16 slots, one instruction each. Each instruction has an <b>OP</b> (which command) and an <b>ARG</b> (a number that goes with it).<br>
-      • <b>PC4</b>, the <b>program counter</b>, says which slot runs next. On each tick it goes up by 1, unless its LOAD is 1. Then it jumps to the slot given by D.<br>
-      • Two registers: <b>ACC</b> (the accumulator, a running total, shown on OUT) and <b>CNT</b> (a counter).</p>
-      <p>The CPU must understand four commands, listed in the left panel with their codes:</p>
-      <p>• <b>INIT</b>: ACC = 0, and CNT = IN_B.<br>
-      • <b>STEP</b>: add IN_A to ACC, and take 1 off CNT.<br>
-      • <b>JNZ</b>: "jump if not zero". If CNT isn't 0, jump to slot ARG.<br>
-      • <b>HALT</b>: set the HALT output to 1. The program is done.</p>
-      <p>Verify loads small test programs into the ROM and ticks through them. Load one yourself from the results and press Tick to follow it step by step.</p>
-      ${hint(`<p>With the standard codes, each OP has exactly one bit set, so each bit of OP (via SPLIT4) is a ready-made "this is INIT" or "this is STEP" signal.</p>
-        <p>ACC gets a new value on INIT or STEP: a MUX picks 0 (for INIT) or ACC + IN_A (for STEP). CNT works the same way, with IN_B or CNT − 1. To subtract 1, add 15: it wraps around!</p>
-        <p>PC4 should LOAD exactly when the command is JNZ AND CNT is not zero. Its D is ARG.</p>`, 'Hints')}
+      <p>You've built every piece. <b>CPU Mk I</b> is your Adding Machine plus two new things. If you solved the Adding Machine, your circuit is already on the board to start from.</p>
+      ${H('What\'s new')}
+      <p>• A second register, <b>CNT</b> (a counter). <b>INIT</b> now also sets CNT = IN_B, and <b>STEP</b> also takes 1 off CNT.<br>
+      • A new command, <b>JNZ</b>, "jump if not zero". It's the JUMP from Loop the Tape, but it only jumps when CNT isn't 0. Otherwise PC just moves on.</p>
+      ${tt(['command', 'what happens on the Tick'], [['INIT', 'ACC = 0, CNT = IN_B'], ['STEP', 'ACC = ACC + IN_A, CNT = CNT − 1'], ['JNZ', 'if CNT ≠ 0: go to slot ARG'], ['HALT', 'the HALT output is 1']], 1)}
+      <p>The codes for each command are in the left panel. With these four commands, a program can loop: STEP, then jump back while there's counting left to do. That's enough to multiply any two numbers, and that's the next level.</p>
+      <p>Verify loads small test programs into the ROM and ticks through them. Click a result to load that program, then press Tick to follow it step by step.</p>
+      ${hint(`<p>CNT works just like ACC: a REG4 whose D comes from a MUX4. INIT picks IN_B, and STEP picks CNT − 1. To subtract 1, add 15: it wraps around! It loads at the same times ACC does.</p>
+        <p>PC4 should LOAD when the command is JNZ AND CNT is not zero. Your zero detector (EQ0) helps. D is ARG, just like JUMP.</p>`, 'Hints')}
     `,
     // ---- Multiply ----
     8: `
@@ -2450,6 +2635,12 @@
   // Opcode number -> name, using the opcodes the current level knows about.
   function opcodeNames() {
     const names = new Map();
+    const lvlNow = getCurrentLevel();
+    if (lvlNow.romNames) {
+      for (const [op, name] of Object.entries(lvlNow.romNames)) names.set(Number(op), name);
+      return names;
+    }
+    if (lvlNow.romTests) return names;
     if (getCurrentLevel().mode === 'software') {
       for (const row of effectiveIsa()) {
         const bin = (row.bin || '').trim();
@@ -2467,6 +2658,7 @@
 
   function sampleRomForLevel() {
     const lvl = getCurrentLevel();
+    if (lvl.romTests) return { rom: pad16(lvl.romTests[0].rom), own: true, level: true };
     const enc = lvl.mode === 'software' ? activeCpu().encoding : l7Encoding();
     const v = validateEncoding(enc);
     return v.ok ? { rom: buildRom(MULTIPLY_PROG, v.codes), own: true } : { rom: [...SAMPLE_MULTIPLY_ROM], own: false };
@@ -2485,7 +2677,9 @@
     badge.textContent = activeAddr === null ? 'ADDR: X' : `ADDR: 0x${activeAddr.toString(16).toUpperCase()}`;
     const names = opcodeNames();
     const sample = sampleRomForLevel();
-    document.getElementById('rom-sample-hint').textContent = sample.own
+    document.getElementById('rom-sample-hint').textContent = sample.level
+      ? `Sample = the first test, "${getCurrentLevel().romTests[0].name}".`
+      : sample.own
       ? 'Sample = Multiply, encoded with your opcodes.'
       : 'Sample uses the reference opcodes (yours are not complete yet).';
 
@@ -2588,6 +2782,26 @@
     return { nodes, wires: [] };
   }
 
+  // A new board for a level: empty, or (startFrom) the player's solved earlier circuit,
+  // plus any input/output this level adds.
+  function startBoardFor(level) {
+    const prev = level.startFrom && state.solved[level.startFrom] && state.savedBoards[level.startFrom];
+    if (!prev) return createEmptyBoardForLevel(level);
+    const board = JSON.parse(JSON.stringify(prev));
+    // New inputs/outputs go below everything already there, so nothing overlaps.
+    let y = Math.max(0, ...board.nodes.map(m => m.y)) + 160;
+    const x = Math.min(...board.nodes.map(m => m.x));
+    for (const n of createEmptyBoardForLevel(level).nodes) {
+      if (!board.nodes.some(m => m.type === n.type && m.pinName === n.pinName)) {
+        board.nodes.push({ ...n, x, y });
+        y += 130;
+      }
+    }
+    const prevTitle = levelById(level.startFrom).title;
+    setTimeout(() => showToast(`Started from your ${prevTitle} circuit.`, 'info'), 0);
+    return board;
+  }
+
   function loadLevel(idx) {
     stopRunLoop();
     const prevLvl = getCurrentLevel();
@@ -2612,7 +2826,7 @@
       : 'px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[10px] font-bold uppercase shrink-0';
 
     const isSw = level.mode === 'software';
-    const runsPrograms = isSw || !!level.isCpuDesignLevel;
+    const runsPrograms = isSw || !!level.isCpuDesignLevel || !!level.romTests;
     // The clock only matters once the level has memory (DFFs and up).
     const usesClock = runsPrograms || (level.tests || []).some(t => t.tick);
     document.getElementById('btn-clock-step').classList.toggle('hidden', !usesClock);
@@ -2641,6 +2855,11 @@
     level.inputs.forEach(inp => {
       state.manualInputs[inp.name] = (isSw || level.isCpuDesignLevel) ? (inp.name === 'IN_A' ? 3 : 4) : 0;
     });
+    if (level.romTests) {
+      // Start with the first test's data in the ROM, ready to Tick through.
+      state.romData = pad16(level.romTests[0].rom);
+      Object.assign(state.manualInputs, level.romTests[0].inputs || {});
+    }
 
     if (isSw) {
       ensureDependenciesUnlocked(levelIdx(CPU_LEVEL_ID));
@@ -2655,7 +2874,7 @@
       ensureDependenciesUnlocked(idx);
       state.board = state.savedBoards[level.id]
         ? JSON.parse(JSON.stringify(state.savedBoards[level.id]))
-        : createEmptyBoardForLevel(level);
+        : startBoardFor(level);
       for (const n of state.board.nodes) ensureChipType(n.type);
       renderToolbox();
       if (level.isCpuDesignLevel) renderEncodingPanel();
@@ -3412,7 +3631,51 @@
   // 11. VERIFICATION, FLOATING-INPUT WARNING & CLICKABLE TEST CASES
   // =========================================================================
   // ---- Pure test runners (no UI): also used by the ?selftest page ----
+  // ROM levels: fill the ROM, then compare the outputs after every tick with level.model.
+  const pad16 = (rom) => Array.from({ length: 16 }, (_, i) => rom[i] || 0);
+  function romListing(level, rom) {
+    const words = rom.slice(0, Math.max(1, rom.length));
+    if (!level.romNames) return words.map(w => w & 15).join(' ');
+    return words.map(w => {
+      const name = level.romNames[(w >> 4) & 15] || `OP${(w >> 4) & 15}`;
+      return ['PLAY', 'JUMP'].includes(name) ? `${name} ${w & 15}` : name;
+    }).join(', ');
+  }
+  function runRomTests(level, board) {
+    const probe = compileNetlist(board);
+    const hasRom = board.nodes.some(n => n.type === 'ROM16');
+    let allPass = true;
+    const rows = level.romTests.map(t => {
+      const rom = pad16(t.rom);
+      const inputs = t.inputs || {};
+      const sub = `${Object.entries(inputs).map(([k, v]) => `${k}=${v} · `).join('')}${romListing(level, t.rom)}`;
+      if (!hasRom) {
+        allPass = false;
+        return { pass: false, rom, inputs, left: t.name, sub, right: 'Needs a ROM16: the tests load their data into it' };
+      }
+      const exp = level.model(rom, inputs, t.ticks);
+      const sim = compileNetlist(board, rom);
+      sim.reset();
+      let out = sim.evaluate(inputs);
+      let bad = null;
+      for (let k = 0; k < exp.length && !bad; k++) {
+        if (k > 0) out = sim.tick(inputs);
+        for (const [key, v] of Object.entries(exp[k])) {
+          if (v !== null && out[key] !== v) { bad = { k, key, v, got: out[key] }; break; }
+        }
+      }
+      if (bad) allPass = false;
+      return {
+        pass: !bad, rom, inputs, left: t.name, sub,
+        right: bad ? `After ${bad.k} tick${bad.k === 1 ? '' : 's'}: Exp ${bad.key}=${bad.v} | Got ${bad.key}=${fmtVal(bad.got)}`
+                   : (exp.length === 1 ? 'right from the start' : `all ${exp.length - 1} ticks right`)
+      };
+    });
+    return { allPass, rows, sim: probe };
+  }
+
   function runHardwareTests(level, board) {
+    if (level.romTests) return runRomTests(level, board);
     const sim = compileNetlist(board);
     sim.reset();
     let allPass = true;
@@ -3573,6 +3836,17 @@
       const rom = state.lastCpuTestRoms && state.lastCpuTestRoms[testIndex];
       if (rom) state.romData = [...rom];
       state.manualInputs = { IN_A: t.a, IN_B: t.b };
+      resetClock();
+      renderBoard();
+      evaluateAndRedraw();
+      showToast(`Loaded "${t.name}" into ROM16. Tick to step through it.`, 'info');
+      return;
+    }
+
+    if (level.romTests) {
+      const t = level.romTests[testIndex];
+      state.romData = pad16(t.rom);
+      state.manualInputs = { ...(t.inputs || {}) };
       resetClock();
       renderBoard();
       evaluateAndRedraw();
@@ -4065,6 +4339,27 @@
       }
       const res = runHardwareTests(levelById(6), { nodes, wires });
       return !res.allPass && res.rows.some(r => /changed too early/.test(r.right)) || JSON.stringify(res.rows.map(r => r.right));
+    });
+    check('Loop the Tape: a Playback circuit (no jumps) fails', () => !runHardwareTests(levelById(22), levelById(21).refSolution()).allPass || 'passed');
+    check('Playback: a circuit without ROM16 fails', () => {
+      const b = levelById(21).refSolution();
+      b.nodes = b.nodes.filter(n => n.type !== 'ROM16');
+      b.wires = b.wires.filter(w => w.from !== 'rom' && w.to !== 'rom');
+      return !runHardwareTests(levelById(21), b).allPass || 'passed';
+    });
+    check('Adding Machine: an ACC that ignores INIT fails', () => {
+      const b = levelById(23).refSolution();
+      b.wires.find(w => w.to === 'muxAcc' && w.toPin === 'SEL').from = 'gnd';
+      b.wires.find(w => w.to === 'muxAcc' && w.toPin === 'SEL').fromPin = 'OUT';
+      return !runHardwareTests(levelById(23), b).allPass || 'passed';
+    });
+    check('CPU Mk I starts from a solved Adding Machine, with IN_B added', () => {
+      const keep = { solved: state.solved, saved: state.savedBoards };
+      state.solved = { 23: true };
+      state.savedBoards = { 23: levelById(23).refSolution() };
+      const b = startBoardFor(levelById(CPU_LEVEL_ID));
+      state.solved = keep.solved; state.savedBoards = keep.saved;
+      return (b.nodes.some(n => n.type === 'REG4') && b.nodes.some(n => n.pinName === 'IN_B')) || 'missing parts';
     });
     check('SR latch reads X until it is first set', () => {
       const sim = compileNetlist(levelById(10).refSolution());

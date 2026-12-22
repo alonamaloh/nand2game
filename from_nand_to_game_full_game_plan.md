@@ -98,7 +98,7 @@ NOT, AND, OR, XOR, MUX, DMUX → half adder, full adder → **4-bit adder** → 
 Ring oscillator (build a clock) → SR latch → D latch → DFF (master-slave) → 1-bit register → **4-bit register** (widened to 16) → counter → small RAM (8 words) → **manual datapath**: wire registers and the ALU, then work the control switches by hand, tick by tick, to compute something. *Pain: "I'm the control unit, and it's boring."*
 
 ### Act III — CPU Mk I (≈6 levels)
-Decoder, program counter, putting Mk I together, then first programs (multiply, divide, Fibonacci). *Pain: 256-word programs, rewiring for every new instruction, copy-pasted code.*
+Built in the slice as a ramp, one or two new ideas per level: **Playback** (PC4 + ROM16 play a list, one value per Tick) → **Loop the Tape** (first decoded command: JUMP) → **Adding Machine** (decode INIT / STEP / HALT to drive one register, ACC) → **CPU Mk I** (adds CNT and the conditional JNZ; a new board starts from the player's Adding Machine). Then first programs (multiply, divide, Fibonacci). *Pain: 256-word programs, rewiring for every new instruction, copy-pasted code.*
 
 ### Act IV — CPU Mk II, microcode (≈7 levels)
 Micro-sequencer, control ROM, first microcoded instructions → loading and storing anywhere in memory → stack, `CALL` / `RET` → programs with functions (sort, GCD). Architect mode deepens here: design your own instruction set.
@@ -172,7 +172,7 @@ Each with a suggested answer, to be decided:
 ## 10. Milestones
 
 1. **Phase 1 — Vertical slice (done):** 4-bit editor, 0/1/X logic, touch, ROM editor, real CPU tests, guided + Architect modes, saving. Snake sketch and playable page.
-2. **Phase 2 — Acts I–II:** *(in progress)* Done: gate levels (NOT … DMUX), adders, zero detector, subtractor, 4-bit ALU, ring oscillator, SR / D latch, flip-flop, register; fast blocks, every-input checks, Widen, 16-bit wires. Still to do: counter, small RAM, manual datapath, 16-bit ALU.
+2. **Phase 2 — Acts I–II:** *(in progress)* Done: gate levels (NOT … DMUX), adders, zero detector, subtractor, 4-bit ALU, ring oscillator, SR / D latch, flip-flop, register; the Act III ramp (Playback, Loop the Tape, Adding Machine) before CPU Mk I; fast blocks, every-input checks, Widen, 16-bit wires. Still to do: counter, small RAM, manual datapath, 16-bit ALU.
 3. **Phase 3 — Act III:** CPU Mk I and first programs.
 4. **Phase 4 — Act IV:** microcoded Mk II, 16-bit addressing, stack and functions.
 5. **Phase 5 — Act V:** Mk III, I/O, Snake function levels, the final level.
