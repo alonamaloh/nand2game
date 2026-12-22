@@ -3157,6 +3157,27 @@
 
   const busClass = (bits) => (bits >= 16 ? 'bus-4 bus-16' : bits > 1 ? 'bus-4' : '');
 
+  // Multi-bit inputs: − / + buttons around a number you can click and type into.
+  const STEP_BTN = 'w-6 h-7 rounded border border-slate-700 bg-slate-900 text-slate-300 hover:border-sky-500 hover:text-sky-200 font-mono text-sm leading-none';
+  const numFieldClass = (v) => `px-1 py-1.5 rounded text-center font-mono text-xs font-bold border focus:outline-none focus:border-sky-400 ${
+    v > 0 ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300' : 'bg-slate-950 border-slate-700 text-slate-400'}`;
+  function setMultiInput(name, bits, v, field) {
+    const size = 2 ** bits;
+    v = ((v % size) + size) % size;
+    const keepW = field.className.match(/\bw-\d+\b/)[0];
+    field.value = v;
+    if (state.slowMo && !inputsAccepted()) {
+      // Signals are still moving: remember it, apply it once the circuit settles.
+      state.queuedInputs[name] = v;
+      field.className = `${keepW} px-1 py-1.5 rounded text-center font-mono text-xs font-bold border border-dashed border-sky-400 text-sky-300 bg-sky-500/10 focus:outline-none`;
+      field.title = 'Waiting for the circuit to settle';
+    } else {
+      state.manualInputs[name] = v;
+      field.className = `${keepW} ${numFieldClass(v)}`;
+    }
+    evaluateAndRedraw();
+  }
+
   function renderBoard() {
     const layer = document.getElementById('node-layer');
     layer.innerHTML = '';
@@ -3178,8 +3199,12 @@
             <span class="text-[9px] font-mono text-slate-400">${node.bits}b</span>
           </div>
           <div class="px-2 py-1 flex items-center justify-between gap-2">
-            ${node.bits > 4 ? `<input type="number" min="0" max="${(1 << node.bits) - 1}" value="${val}" data-num-input="${node.pinName}" data-bits="${node.bits}"
-              class="w-20 px-2 py-1.5 rounded font-mono text-xs font-bold border bg-slate-950 border-violet-700 text-violet-200 focus:outline-none focus:border-sky-500" title="Type a number" />`
+            ${node.bits > 1 ? `<div class="flex items-center gap-1">
+              <button data-step-input="${node.pinName}" data-step="-1" data-bits="${node.bits}" class="${STEP_BTN}" title="One less">&minus;</button>
+              <input type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="${val}" data-num-input="${node.pinName}" data-bits="${node.bits}"
+                class="${node.bits > 4 ? 'w-16' : 'w-9'} ${numFieldClass(val)}" title="Click and type a number (0 to ${2 ** node.bits - 1})" />
+              <button data-step-input="${node.pinName}" data-step="1" data-bits="${node.bits}" class="${STEP_BTN}" title="One more">+</button>
+            </div>`
             : `<button data-toggle-input="${node.pinName}" data-bits="${node.bits}" class="px-3 py-1.5 rounded font-mono text-xs font-bold border transition ${
               val ? 'bg-emerald-500/20 border-emerald-500 text-emerald-300' : 'bg-slate-950 border-slate-700 text-slate-400'
             }" title="Tap to toggle / increment">${val}</button>`}
@@ -3413,15 +3438,35 @@
       });
     });
 
-    // Wide inputs: type a number
+    // Multi-bit inputs: type a number (decimal, or 0x.. / 0b..), or step with − / +
+    const currentInput = (name) => (name in state.queuedInputs ? state.queuedInputs[name] : (state.manualInputs[name] ?? 0));
     layer.querySelectorAll('[data-num-input]').forEach(inp => {
+      const name = inp.dataset.numInput, bits = parseInt(inp.dataset.bits, 10);
       inp.addEventListener('pointerdown', (e) => e.stopPropagation());
+      inp.addEventListener('focus', () => inp.select());
+      inp.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') inp.blur();
+        else if (e.key === 'Escape') { inp.value = currentInput(name); inp.blur(); }
+        else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          setMultiInput(name, bits, currentInput(name) + (e.key === 'ArrowUp' ? 1 : -1), inp);
+          inp.select();
+        }
+      });
       inp.addEventListener('change', () => {
-        const bits = parseInt(inp.dataset.bits, 10);
-        const v = Math.max(0, Math.min((2 ** bits) - 1, parseInt(inp.value, 10) || 0));
-        inp.value = v;
-        state.manualInputs[inp.dataset.numInput] = v;
-        evaluateAndRedraw();
+        const n = Number(inp.value.trim());
+        if (inp.value.trim() === '' || !Number.isInteger(n)) { inp.value = currentInput(name); return; }
+        setMultiInput(name, bits, Math.max(0, Math.min(2 ** bits - 1, n)), inp);
+      });
+    });
+    layer.querySelectorAll('[data-step-input]').forEach(btn => {
+      btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const name = btn.dataset.stepInput, bits = parseInt(btn.dataset.bits, 10);
+        const field = btn.parentElement.querySelector('[data-num-input]');
+        setMultiInput(name, bits, currentInput(name) + parseInt(btn.dataset.step, 10), field);
       });
     });
 
