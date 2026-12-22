@@ -526,7 +526,7 @@
     },
     DFF: {
       name: 'DFF',
-      desc: '1-bit Data Flip-Flop',
+      desc: '1-bit memory, clocked by Tick',
       nandCount: 4,
       delay: 1,
       sequential: true,
@@ -1653,9 +1653,11 @@
     // ---- Register ----
     6: `
       <p>A <b>register</b> is a little box that holds a number. This one holds a 4-bit number, using 4 flip-flops, one per bit.</p>
-      <p>From here on, the flip-flops listen to the <b>Tick</b> button: each press is one clock tick. On each tick:</p>
+      <p>From here on, the flip-flops listen to the <b>Tick</b> button: each press is one clock tick. The clock is wired inside each DFF for you, so a DFF has no clock pin. On each tick:</p>
       <p>• If <b>LOAD</b> = 1, the register stores D.<br>
       • If LOAD = 0, it keeps the number it had.</p>
+      <p>So how do you make a DFF ignore a tick when LOAD = 0? You can't switch its clock off. Every DFF in the computer gets the very same clock, so they all change together, in step. (Real chip designers follow the same rule: fiddling with the clock causes hard-to-find timing bugs.)</p>
+      <p>Instead, you control what's waiting at <b>D</b> when the tick comes.</p>
       <p>Registers are the CPU's scratch paper. Next level, your CPU will keep its running total in one.</p>
       ${hint(`<p>A DFF stores whatever arrives at its D on every tick. So to "keep" a bit, feed it its own output back!</p>
         <p>For each bit, a MUX chooses what the DFF gets: its own old value (LOAD = 0) or the new bit from D (LOAD = 1).</p>`)}
@@ -2976,9 +2978,9 @@
           centerHtml = `
             <div class="flex flex-col items-center justify-center px-1.5">
               <div data-dff-state="${node.id}" class="w-7 h-7 rounded bg-slate-950 border border-slate-700 flex items-center justify-center font-mono text-xs font-bold text-slate-400">0</div>
-              <div class="flex items-center gap-0.5 mt-0.5 text-[9px] font-mono text-violet-400">
+              <div class="flex items-center gap-0.5 mt-0.5 text-[9px] font-mono text-violet-400" title="The clock is built in: every DFF is clocked by the Tick button. There is no clock pin to wire.">
                 <svg width="8" height="8" viewBox="0 0 10 10"><polygon points="1,1 9,5 1,9" fill="currentColor"/></svg>
-                <span>CLK</span>
+                <span>Tick</span>
               </div>
             </div>
           `;
