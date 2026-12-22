@@ -1144,42 +1144,6 @@
       })
     },
     {
-      id: 20,
-      mode: 'hardware',
-      chipName: 'ADD16_LEVEL',
-      unlocks: false,
-      title: 'Go Wide: 16-Bit Adder',
-      desc: 'Add two 16-bit numbers. You already built a 4-bit adder: press "Widen to 16 bits" under ADD4 in the toolbox.',
-      passNote: 'That is how the rest of the game works: solve an idea once, small enough to see, then widen it when going wider needs no new idea.',
-      inputs: [{ name: 'A', bits: 16 }, { name: 'B', bits: 16 }, { name: 'CIN', bits: 1 }],
-      outputs: [{ name: 'SUM', bits: 16 }, { name: 'COUT', bits: 1 }],
-      primitives: ['GND', 'VCC'],
-      tests: [
-        { inputs: { A: 1000, B: 2345, CIN: 0 }, expected: { SUM: 3345, COUT: 0 } },
-        { inputs: { A: 12345, B: 0, CIN: 1 }, expected: { SUM: 12346, COUT: 0 } },
-        { inputs: { A: 40000, B: 30000, CIN: 0 }, expected: { SUM: 4464, COUT: 1 } },
-        { inputs: { A: 65535, B: 0, CIN: 1 }, expected: { SUM: 0, COUT: 1 } },
-        { inputs: { A: 4095, B: 1, CIN: 0 }, expected: { SUM: 4096, COUT: 0 } }
-      ],
-      refSolution: () => ({
-        nodes: [
-          { id: 'in_A', type: 'INPUT', pinName: 'A', bits: 16, x: 60, y: 90 },
-          { id: 'in_B', type: 'INPUT', pinName: 'B', bits: 16, x: 60, y: 230 },
-          { id: 'in_CIN', type: 'INPUT', pinName: 'CIN', bits: 1, x: 60, y: 370 },
-          { id: 'add', type: 'ADD16', x: 330, y: 180 },
-          { id: 'out_SUM', type: 'OUTPUT', pinName: 'SUM', bits: 16, x: 620, y: 170 },
-          { id: 'out_COUT', type: 'OUTPUT', pinName: 'COUT', bits: 1, x: 620, y: 320 }
-        ],
-        wires: [
-          { from: 'in_A', fromPin: 'OUT', to: 'add', toPin: 'A' },
-          { from: 'in_B', fromPin: 'OUT', to: 'add', toPin: 'B' },
-          { from: 'in_CIN', fromPin: 'OUT', to: 'add', toPin: 'CIN' },
-          { from: 'add', fromPin: 'SUM', to: 'out_SUM', toPin: 'IN' },
-          { from: 'add', fromPin: 'COUT', to: 'out_COUT', toPin: 'IN' }
-        ]
-      })
-    },
-    {
       id: 9,
       mode: 'hardware',
       chipName: 'RING',
@@ -1627,7 +1591,11 @@
       <p>You don't need a new kind of circuit! Your adder can subtract:</p>
       <p class="font-mono text-amber-200">A − B = A + (NOT B) + 1</p>
       <p>Flipping every bit of B gives 15 − B. Add 1 more and you get 16 − B. On a counter that wraps at 16, adding 16 − B is the same as taking away B.</p>
-      ${hint(`<p>Flip B with NOT4 (in the toolbox, under NOT: press "Widen to 4 bits"). Feed A and the flipped B to ADD4, with CIN = 1 (VCC is a constant 1).</p>
+      ${H('New tool: Widen')}
+      <p>To flip B you need a NOT that works on 4 bits at once. That needs no new idea: it's just four of your NOTs side by side. So you don't have to build it.</p>
+      <p>In the toolbox, under your NOT chip, press <b>Widen to 4 bits</b>. The game builds <b>NOT4</b> out of copies of <i>your</i> NOT. Widen works on any chip where going wider is just "more of the same".</p>
+      <p>Later, your computer will use <b>16 bits</b>, which count from 0 to 65,535. Widen gets you there too, without building anything sixteen times. 16-bit wires are thick and purple.</p>
+      ${hint(`<p>Flip B with NOT4. Feed A and the flipped B to ADD4, with CIN = 1 (VCC is a constant 1).</p>
         <p>The adder's COUT turns out to be 1 when there was <i>no</i> borrow. So C is COUT flipped.</p>`)}
     `,
     // ---- ALU ----
@@ -1641,15 +1609,6 @@
       <p>A CPU uses these flags to make decisions, like "jump if the result was zero".</p>
       ${hint(`<p>Don't try to be clever: build all four answers at once, then use MUXes to pick one. (Widen your MUX to 4 bits in the toolbox.) OP0 picks within each pair, and OP1 picks between the pairs.</p>
         <p>Z is easy with your zero detector. For C, pick the adder's or subtractor's carry with OP0, then force it to 0 when OP1 = 1.</p>`)}
-    `,
-    // ---- Go Wide ----
-    20: `
-      <p>Real computers don't stop at 4 bits. The computer you're building will use <b>16 bits</b>, which can count from 0 to 65,535.</p>
-      <p>But a 16-bit adder needs no new idea. It is just your 4-bit adder, four times over, with the carry rippling from one to the next. Building that by hand would be boring.</p>
-      ${H('The Widen tool')}
-      <p>In the toolbox, under your ADD4 chip, press <b>Widen to 16 bits</b>. The game builds ADD16 out of copies of <i>your</i> ADD4, chained just like you would. Then wire it up and press Verify.</p>
-      <p>Thick purple wires are 16-bit buses. To set a 16-bit input, type a number into its box.</p>
-      <p>From now on the game works this way: you solve each idea once, small enough to see, and Widen does the rest when going wider needs no new idea.</p>
     `,
     // ---- Ring Oscillator ----
     9: `
@@ -3987,7 +3946,9 @@
       // Older saves stored a position; back then, position + 1 was the level id.
       const savedId = Number.isInteger(d.currentLevelId) ? d.currentLevelId
         : (Number.isInteger(d.currentLevelIdx) ? d.currentLevelIdx + 1 : null);
-      if (savedId !== null && levelIdx(savedId) >= 0) state.currentLevelIdx = levelIdx(savedId);
+      const REMOVED = { 20: 9 };   // Go Wide was removed: continue at the Ring Oscillator
+      const id = REMOVED[savedId] || savedId;
+      if (id !== null && levelIdx(id) >= 0) state.currentLevelIdx = levelIdx(id);
       lastSaved = raw;
       return true;
     } catch (e) {

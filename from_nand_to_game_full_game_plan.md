@@ -92,7 +92,7 @@ This is also a good "aha" level: the player discovers that an immediate value is
 Level names are working titles. Counts are rough.
 
 ### Act I — Logic (≈10 levels)
-NOT, AND, OR, XOR, MUX, DMUX → half adder, full adder → **4-bit adder** → zero detector → 4-bit subtractor (borrow flag) → **4-bit ALU** (add, subtract, AND, OR; flags Z and C) → **Go Wide**: a 16-bit adder made with the Widen tool. *(Built in the slice.)* Later: a 16-bit ALU, and an optional carry-lookahead adder for speed.
+NOT, AND, OR, XOR, MUX, DMUX → half adder, full adder → **4-bit adder** → zero detector → 4-bit subtractor (borrow flag) → **4-bit ALU** (add, subtract, AND, OR; flags Z and C). *(Built in the slice.)* The Widen tool is introduced in the Subtractor's explanation, where NOT4 is first needed. (A separate "Go Wide" level was tried and removed: Widen was already in use by then. If testers find Widen confusing, bring it back right after the 4-bit adder and hide Widen until then.) Later: a 16-bit ALU, and an optional carry-lookahead adder for speed.
 
 ### Act II — Memory and time (≈8 levels)
 Ring oscillator (build a clock) → SR latch → D latch → DFF (master-slave) → 1-bit register → **4-bit register** (widened to 16) → counter → small RAM (8 words) → **manual datapath**: wire registers and the ALU, then work the control switches by hand, tick by tick, to compute something. *Pain: "I'm the control unit, and it's boring."*
@@ -172,7 +172,7 @@ Each with a suggested answer, to be decided:
 ## 10. Milestones
 
 1. **Phase 1 — Vertical slice (done):** 4-bit editor, 0/1/X logic, touch, ROM editor, real CPU tests, guided + Architect modes, saving. Snake sketch and playable page.
-2. **Phase 2 — Acts I–II:** *(in progress)* Done: gate levels (NOT … DMUX), adders, zero detector, subtractor, 4-bit ALU, Go Wide, ring oscillator, SR / D latch, flip-flop, register; fast blocks, every-input checks, Widen, 16-bit wires. Still to do: counter, small RAM, manual datapath, 16-bit ALU.
+2. **Phase 2 — Acts I–II:** *(in progress)* Done: gate levels (NOT … DMUX), adders, zero detector, subtractor, 4-bit ALU, ring oscillator, SR / D latch, flip-flop, register; fast blocks, every-input checks, Widen, 16-bit wires. Still to do: counter, small RAM, manual datapath, 16-bit ALU.
 3. **Phase 3 — Act III:** CPU Mk I and first programs.
 4. **Phase 4 — Act IV:** microcoded Mk II, 16-bit addressing, stack and functions.
 5. **Phase 5 — Act V:** Mk III, I/O, Snake function levels, the final level.
