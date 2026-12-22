@@ -145,6 +145,21 @@
       pointer-events: none;
       transition: stroke 0.12s;
     }
+    #value-tip {
+      position: fixed;
+      z-index: 40;   /* under pop-up windows (z-50) */
+      pointer-events: none;
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid #475569;
+      color: #e2e8f0;
+      font: 11px ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+    #value-tip b { color: #fbbf24; font-weight: 700; }
+    #value-tip .dim { color: #94a3b8; }
     .wire-hit {
       fill: none;
       stroke: transparent;
@@ -317,6 +332,7 @@
       </div>
 
       <!-- Blueprint Board -->
+      <div id="value-tip" class="hidden"></div>
       <div id="circuit-board" class="flex-1 blueprint-grid">
         <div id="board-viewport">
           <svg id="wire-svg" width="2400" height="1600" class="absolute top-0 left-0 pointer-events-none" style="z-index: 5; overflow: visible;">
@@ -3592,18 +3608,73 @@
       vis.setAttribute('stroke', val === null ? '#f59e0b' : (val > 0 ? (bits > 1 ? '#f59e0b' : '#10b981') : '#475569'));
       wireGroup.appendChild(vis);
 
+      const hitPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      hitPath.setAttribute('d', d);
+      hitPath.setAttribute('class', 'wire-hit');
+      hitPath.dataset.wire = String(idx);
+      if (readOnly) { hitPath.style.cursor = 'default'; hitPath.classList.add('wire-ro'); }
+      wireGroup.appendChild(hitPath);
       if (!readOnly) {
-        const hitPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        hitPath.setAttribute('d', d);
-        hitPath.setAttribute('class', 'wire-hit');
         hitPath.addEventListener('pointerdown', (e) => {
           e.stopPropagation();
           clearSelectedPin();
           selectEntity({ kind: 'wire', idx });
         });
-        wireGroup.appendChild(hitPath);
       }
     });
+    refreshValueTip();
+  }
+
+  // ---- Hover: show the value on a pin or wire (handy for 4- and 16-bit buses) ----
+  let hoverTarget = null;   // { nodeId, dir, pin, bits, label } or null
+  function pinLabel(nodeId, pin) {
+    const node = state.board.nodes.find(n => n.id === nodeId);
+    if (!node) return pin;
+    if (node.type === 'INPUT' || node.type === 'OUTPUT') return node.pinName;
+    return `${node.type}.${pin}`;
+  }
+  function formatValue(val, bits) {
+    if (val === null || val === undefined) return '<b>X</b> <span class="dim">unknown (something not connected?)</span>';
+    if (bits <= 1) return `<b>${val}</b>`;
+    const bin = val.toString(2).padStart(bits, '0').replace(/(\d{4})(?=\d)/g, '$1 ');
+    const hex = bits > 4 ? ` · 0x${val.toString(16).toUpperCase().padStart(bits / 4, '0')}` : '';
+    return `<b>${val}</b> <span class="dim">= ${bin}${hex}</span>`;
+  }
+  function refreshValueTip() {
+    const tip = document.getElementById('value-tip');
+    if (!hoverTarget || !state.sim) { tip.classList.add('hidden'); return; }
+    const t = hoverTarget;
+    const val = state.sim.getTopPinValue(t.nodeId, t.dir, t.pin);
+    tip.innerHTML = `<span class="dim">${t.label}</span> ${formatValue(val, t.bits)}`;
+    tip.classList.remove('hidden');
+  }
+  function hoverTargetFor(el) {
+    const hit = el.closest && el.closest('.pin-hit');
+    if (hit) {
+      return { nodeId: hit.dataset.node, dir: hit.dataset.dir, pin: hit.dataset.pin,
+               bits: parseInt(hit.dataset.bits, 10) || 1, label: pinLabel(hit.dataset.node, hit.dataset.pin) };
+    }
+    const wh = el.closest && el.closest('.wire-hit');
+    if (wh) {
+      const w = state.board.wires[+wh.dataset.wire];
+      if (!w) return null;
+      const src = document.querySelector(`.pin-hit[data-node="${w.from}"][data-dir="OUT"][data-pin="${w.fromPin}"]`);
+      return { nodeId: w.from, dir: 'OUT', pin: w.fromPin, bits: src ? parseInt(src.dataset.bits, 10) : 1,
+               label: `${pinLabel(w.from, w.fromPin)} → ${pinLabel(w.to, w.toPin)}` };
+    }
+    return null;
+  }
+  function moveValueTip(e) {
+    if (e.pointerType && e.pointerType !== 'mouse') return;   // touch: taps are for wiring
+    hoverTarget = state.dragOp ? null : hoverTargetFor(e.target);
+    refreshValueTip();
+    const tip = document.getElementById('value-tip');
+    const r = tip.getBoundingClientRect();
+    let x = e.clientX + 14, y = e.clientY + 16;
+    if (x + r.width > window.innerWidth - 4) x = e.clientX - r.width - 10;
+    if (y + r.height > window.innerHeight - 4) y = e.clientY - r.height - 10;
+    tip.style.left = x + 'px';
+    tip.style.top = y + 'px';
   }
 
   // =========================================================================
@@ -4395,6 +4466,11 @@
       state.solved = keep.solved; state.savedBoards = keep.saved;
       return b.nodes.some(n => n.type === 'REG4') || 'got the empty board';
     });
+    check('Hover label formats values', () => {
+      const a = formatValue(9, 4), b = formatValue(1234, 16), c = formatValue(null, 4);
+      return (a.includes('1001') && b.includes('0000 0100 1101 0010') && b.includes('0x04D2') && c.includes('X'))
+        || [a, b, c].join(' | ');
+    });
     check('SR latch reads X until it is first set', () => {
       const sim = compileNetlist(levelById(10).refSolution());
       return sim.evaluate({ SET: 0, RESET: 0 }).Q === null || 'not X';
@@ -4770,6 +4846,8 @@
 
     // Canvas Pointer Events: 1-finger pan, 2-finger pinch-zoom, node drag, wire drag
     const board = document.getElementById('circuit-board');
+    board.addEventListener('pointermove', moveValueTip);
+    board.addEventListener('pointerleave', () => { hoverTarget = null; refreshValueTip(); });
     board.addEventListener('pointerdown', (e) => {
       state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (state.pointers.size === 2) {
@@ -4785,7 +4863,7 @@
         };
         return;
       }
-      if (!state.dragOp && !e.target.closest('.chip-node') && !e.target.closest('.wire-hit')) {
+      if (!state.dragOp && !e.target.closest('.chip-node') && !e.target.closest('.wire-hit:not(.wire-ro)')) {
         state.dragOp = {
           kind: 'pan',
           pointerId: e.pointerId,
@@ -4920,6 +4998,15 @@
     loadLevel(startIdx);
     if (params.has('ref')) document.getElementById('btn-load-ref').click();
     if (params.has('prev')) document.getElementById('btn-load-prev').click();   // test hook
+    if (params.has('hoverwire')) {   // test hook: fake a mouse hover over wire N
+      const el = document.querySelectorAll('.wire-hit')[+params.get('hoverwire')];
+      if (el) {
+        const len = el.getTotalLength(), pt = el.getPointAtLength(len / 2);
+        const m = el.getScreenCTM();
+        el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse',
+          clientX: pt.x * m.a + m.e, clientY: pt.y * m.d + m.f }));
+      }
+    }
     if (params.has('verify')) runVerification();   // test hook
     if (params.has('brief')) showBrief();          // test hook
     if (restored) showToast('Progress restored.', 'info');
