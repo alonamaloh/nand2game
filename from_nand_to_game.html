@@ -208,6 +208,10 @@
         <span class="hidden sm:inline">See Solution</span>
         <span class="sm:hidden">Sol</span>
       </button>
+      <button id="btn-load-prev" class="hidden px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition">
+        <span class="hidden sm:inline" id="btn-load-prev-label">Load Level N</span>
+        <span class="sm:hidden" id="btn-load-prev-short">LN</span>
+      </button>
       <button id="btn-clear" class="px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/70 border border-slate-700 hover:border-rose-700 text-slate-300 hover:text-rose-300 text-xs font-medium transition" title="Clear board">
         Clear
       </button>
@@ -2784,8 +2788,8 @@
 
   // A new board for a level: empty, or (startFrom) the player's solved earlier circuit,
   // plus any input/output this level adds.
-  function startBoardFor(level) {
-    const prev = level.startFrom && state.solved[level.startFrom] && state.savedBoards[level.startFrom];
+  function startBoardFor(level, force) {
+    const prev = level.startFrom && (force || state.solved[level.startFrom]) && state.savedBoards[level.startFrom];
     if (!prev) return createEmptyBoardForLevel(level);
     const board = JSON.parse(JSON.stringify(prev));
     // New inputs/outputs go below everything already there, so nothing overlaps.
@@ -2805,11 +2809,12 @@
   // The board to show when a level opens: the saved one, else a new one.
   // A saved board that is still untouched (only the pins, no wires) doesn't count,
   // so a level with startFrom still picks up the earlier circuit.
+  function isUntouched(board) {
+    return board.wires.length === 0 && board.nodes.every(n => n.type === 'INPUT' || n.type === 'OUTPUT');
+  }
   function boardForLevel(level) {
     const saved = state.savedBoards[level.id];
-    const untouched = saved && saved.wires.length === 0 &&
-      saved.nodes.every(n => n.type === 'INPUT' || n.type === 'OUTPUT');
-    return saved && !(untouched && level.startFrom)
+    return saved && !(isUntouched(saved) && level.startFrom)
       ? JSON.parse(JSON.stringify(saved))
       : startBoardFor(level);
   }
@@ -3092,6 +3097,16 @@
   function refreshRefButton() {
     const level = getCurrentLevel();
     document.getElementById('btn-load-ref').classList.toggle('hidden', !(level && state.solved[level.id]));
+    // "Load Level N": start again from your own circuit for the level this one builds on.
+    const prev = level && level.startFrom && level.mode !== 'software' && state.savedBoards[level.startFrom];
+    const btn = document.getElementById('btn-load-prev');
+    btn.classList.toggle('hidden', !(prev && !isUntouched(prev)));
+    if (prev) {
+      const n = levelIdx(level.startFrom) + 1;
+      document.getElementById('btn-load-prev-label').textContent = `Load Level ${n}`;
+      document.getElementById('btn-load-prev-short').textContent = `L${n}`;
+      btn.title = `Replace this board with your circuit from Level ${n} (${levelById(level.startFrom).title})`;
+    }
   }
 
   function spawnChip(type) {
@@ -4614,6 +4629,20 @@
       evaluateAndRedraw();
     });
 
+    document.getElementById('btn-load-prev').addEventListener('click', () => {
+      const level = getCurrentLevel();
+      if (!level.startFrom || level.mode === 'software') return;
+      state.board = startBoardFor(level, true);
+      for (const n of state.board.nodes) ensureChipType(n.type);
+      clearSelectedPin();
+      clearSelection();
+      state.tickCount = 0;
+      rebuildSim();
+      renderBoard();
+      fitBoardToView();
+      evaluateAndRedraw();
+    });
+
     document.getElementById('btn-load-ref').addEventListener('click', () => {
       const level = getCurrentLevel();
       if (level.mode === 'software') {
@@ -4890,6 +4919,7 @@
     if (lp >= 1 && lp <= LEVELS.length) startIdx = lp - 1;
     loadLevel(startIdx);
     if (params.has('ref')) document.getElementById('btn-load-ref').click();
+    if (params.has('prev')) document.getElementById('btn-load-prev').click();   // test hook
     if (params.has('verify')) runVerification();   // test hook
     if (params.has('brief')) showBrief();          // test hook
     if (restored) showToast('Progress restored.', 'info');
