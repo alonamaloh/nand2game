@@ -333,6 +333,8 @@
 
       <!-- Blueprint Board -->
       <div id="value-tip" class="hidden"></div>
+      <div id="verify-shield" class="hidden fixed inset-0 z-40 cursor-pointer" title="Click to skip"></div>
+      <div id="verify-panel" class="hidden fixed z-[45] left-2 top-[132px] w-[208px] max-h-[60vh] overflow-y-auto p-2.5 rounded-lg bg-slate-900/95 border border-slate-700 shadow-xl font-mono text-[11px] space-y-1"></div>
       <div id="circuit-board" class="flex-1 blueprint-grid">
         <div id="board-viewport">
           <svg id="wire-svg" width="2400" height="1600" class="absolute top-0 left-0 pointer-events-none" style="z-index: 5; overflow: visible;">
@@ -3762,7 +3764,7 @@
       }
       if (bad) allPass = false;
       return {
-        pass: !bad, rom, inputs, left: t.name, sub,
+        pass: !bad, rom, inputs, left: t.name, sub, ticks: bad ? bad.k : exp.length - 1,
         right: bad ? `After ${bad.k} tick${bad.k === 1 ? '' : 's'}: Exp ${bad.key}=${bad.v} | Got ${bad.key}=${fmtVal(bad.got)}`
                    : (exp.length === 1 ? 'right from the start' : `all ${exp.length - 1} ticks right`)
       };
@@ -3864,6 +3866,8 @@
       return {
         pass,
         rom,
+        inputs: { IN_A: t.a, IN_B: t.b },
+        ticks: r.cycles,
         left: t.name,
         sub: `IN_A=${t.a} IN_B=${t.b} · ${listing}`,
         right: `Exp: OUT=${t.out} in ${t.cycles} cyc | Got: OUT=${fmtVal(r.out.OUT)}${r.halted ? ` in ${r.cycles} cyc` : ', no HALT'}`
@@ -3885,13 +3889,19 @@
       const pass = r.halted && r.out.OUT === t.expected;
       if (!pass) allPass = false;
       total += r.cycles;
-      return { pass, left: `${t.a} × ${t.b} = ${t.expected}`, right: `Got: ${fmtVal(r.out.OUT)} (${r.halted ? `${r.cycles} cyc` : 'TIMEOUT'})` };
+      return { pass, inputs: { IN_A: t.a, IN_B: t.b }, ticks: r.cycles, left: `${t.a} × ${t.b} = ${t.expected}`, right: `Got: ${fmtVal(r.out.OUT)} (${r.halted ? `${r.cycles} cyc` : 'TIMEOUT'})` };
     });
     return { allPass, rows, sim, rom: asm.rom, avgCycles: total / level.tests.length };
   }
 
   // ---- UI ----
-  function testRowsHtml(rows) {
+  function testRowsHtml(allRows) {
+    // Checking stops at the first failure: list the rows up to it.
+    const cut = allRows.findIndex(r => !r.pass);
+    const rows = cut >= 0 ? allRows.slice(0, cut + 1) : allRows;
+    const left = allRows.length - rows.length;
+    const note = left > 0
+      ? `<div class="text-[10px] text-slate-500 px-1">Stopped at the first failure (${left} more not checked yet).</div>` : '';
     return rows.map((r, i) => `
       <button data-load-test="${i}" ${r.load ? `data-load-inputs='${esc(JSON.stringify(r.load))}'` : ''} class="w-full text-left flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-2.5 py-2 rounded border transition cursor-pointer hover:brightness-125 ${
         r.pass ? 'bg-emerald-950/30 border-emerald-800/60 text-emerald-300' : 'bg-rose-950/30 border-rose-800/60 text-rose-300'
@@ -3899,7 +3909,7 @@
         <span>${esc(r.left)}${r.sub ? `<span class="block text-[10px] opacity-70">${esc(r.sub)}</span>` : ''}</span>
         <span>${esc(r.right)} ${r.pass ? '&#10003;' : '&#10007;'}</span>
       </button>
-    `).join('');
+    `).join('') + note;
   }
 
   function floatingBannerHtml(sim) {
@@ -4048,7 +4058,130 @@
     persist();
   }
 
-  function runVerification() {
+  // ---- Animated Verify: replay each test on the board, row by row, then show the result ----
+  // The checks themselves are the pure runners above; this only shows them happening.
+  const verifyAnim = { running: false, skip: false };
+  const vSleep = (ms) => (verifyAnim.skip ? Promise.resolve() : new Promise(r => setTimeout(r, ms)));
+
+  function verifyResultsFor(level) {
+    if (level.mode === 'software') return runProgramTests(level, state.board, effectiveIsa(), state.asmSource);
+    if (level.isCpuDesignLevel) return runCpuTests(level, state.board, { ...l7Encoding() });
+    return runHardwareTests(level, state.board);
+  }
+
+  function verifyPanelHtml(rows, cur, done) {
+    return `
+      <div class="flex items-center justify-between gap-3 mb-1.5">
+        <span class="font-bold text-sky-300 uppercase tracking-wider text-[10px]">Verifying…</span>
+        <button id="btn-verify-skip" class="text-[10px] text-slate-400 hover:text-slate-200">Skip &#8250;</button>
+      </div>
+      ${rows.map((r, i) => {
+        const st = i < done ? (r.pass ? 'pass' : 'fail') : i === cur ? 'cur' : 'todo';
+        const cls = { pass: 'text-emerald-300 bg-emerald-950/40 border-emerald-800/60',
+                      fail: 'text-rose-300 bg-rose-950/40 border-rose-700/70',
+                      cur: 'text-sky-200 bg-sky-950/50 border-sky-600',
+                      todo: 'text-slate-500 border-slate-800' }[st];
+        const mark = { pass: '&#10003;', fail: '&#10007;', cur: '&#9679;', todo: '' }[st];
+        return `<div data-vrow="${i}" class="flex justify-between gap-3 px-2 py-1 rounded border ${cls}">
+          <span class="truncate">${esc(r.left)}</span><span>${mark}</span></div>`;
+      }).join('')}`;
+  }
+
+  async function runVerification(opts = {}) {
+    const level = getCurrentLevel();
+    if (!state.sim) return;
+    if (verifyAnim.running) { verifyAnim.skip = true; return; }   // a second press skips
+    const res = state.sim.hasCycle ? null : verifyResultsFor(level);
+    if (!res || res.error || res.cycle || !res.rows.length) { showVerificationResult(); return; }
+
+    stopRunLoop();
+    if (state.slowMo) setSlowMo(false, true);
+    const saved = { inputs: { ...state.manualInputs }, rom: [...state.romData] };
+    const cut = res.rows.findIndex(r => !r.pass);
+    const rows = cut >= 0 ? res.rows.slice(0, cut + 1) : res.rows;
+    verifyAnim.running = true;
+    verifyAnim.skip = !!opts.instant || opts.freezeAt !== undefined;
+
+    // Pace: about 3 seconds in all; long programs show every few ticks.
+    const framesOf = (r) => (r.ticks !== undefined ? r.ticks + 1 : 1);
+    const total = rows.reduce((a, r) => a + framesOf(r), 0);
+    const stride = Math.max(1, Math.ceil(total / 150));
+    const delay = Math.max(25, Math.min(220, Math.round(2800 / (total / stride))));
+
+    const panel = document.getElementById('verify-panel');
+    const shield = document.getElementById('verify-shield');
+    const draw = (cur, done) => {
+      panel.innerHTML = verifyPanelHtml(rows, cur, done);
+      const el = panel.querySelector(`[data-vrow="${Math.min(cur, rows.length - 1)}"]`);
+      if (el) el.scrollIntoView({ block: 'nearest' });
+      document.getElementById('btn-verify-skip').onclick = () => { verifyAnim.skip = true; };
+    };
+    panel.classList.remove('hidden');
+    shield.classList.remove('hidden');
+    const show = (newInputs) => {
+      if (verifyAnim.skip) return;
+      if (newInputs) renderBoard();
+      evaluateAndRedraw();
+    };
+    const tickTo = async (row, inputs) => {
+      state.manualInputs = { ...inputs };
+      state.sim.reset();
+      state.tickCount = 0;
+      show(true);
+      await vSleep(delay);
+      for (let k = 1; k <= row.ticks; k++) {
+        state.sim.tick(state.manualInputs);
+        state.tickCount++;
+        if (k % stride === 0 || k === row.ticks) { show(false); await vSleep(delay); }
+      }
+    };
+
+    if (!level.romTests && level.mode !== 'software' && !level.isCpuDesignLevel) {
+      state.sim.reset();
+      state.tickCount = 0;
+    }
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (opts.freezeAt !== undefined && i >= opts.freezeAt) { verifyAnim.skip = false; draw(i, i); show(true); verifyAnim.running = false; return; }
+      if (!verifyAnim.skip) draw(i, i);
+      if (level.mode === 'software') {
+        state.romData = res.rom;
+        await tickTo(r, r.inputs);
+      } else if (r.rom) {
+        state.romData = [...r.rom];
+        if (r.ticks !== undefined) await tickTo(r, r.inputs || {});
+      } else if (i < (level.tests || []).length) {
+        const t = level.tests[i];
+        state.manualInputs = { ...t.inputs };
+        if (t.tick) { state.sim.tick(state.manualInputs); state.tickCount++; }
+        show(true);
+        await vSleep(t.oscillates ? delay * 3 : delay);
+      } else {
+        // "Every input" row: checked all at once; on a miss, show the input that is wrong.
+        if (r.load) state.manualInputs = { ...r.load };
+        show(true);
+        await vSleep(delay);
+      }
+      if (!verifyAnim.skip) draw(i + 1, i + 1);
+    }
+    await vSleep(450);
+
+    panel.classList.add('hidden');
+    shield.classList.add('hidden');
+    verifyAnim.running = false;
+    if (res.allPass) {
+      // Put the board back the way it was.
+      state.manualInputs = saved.inputs;
+      state.romData = saved.rom;
+      state.sim.reset();
+      state.tickCount = 0;
+    }
+    renderBoard();
+    evaluateAndRedraw();
+    showVerificationResult();
+  }
+
+  function showVerificationResult() {
     const level = getCurrentLevel();
     if (!state.sim) return;
     if (state.sim.hasCycle) {
@@ -4692,7 +4825,11 @@
     document.getElementById('tab-code').addEventListener('click', () => setMobileSwTab('code'));
 
     // Top bar actions
-    document.getElementById('btn-verify').addEventListener('click', runVerification);
+    document.getElementById('btn-verify').addEventListener('click', () => runVerification());
+    document.getElementById('verify-shield').addEventListener('pointerdown', () => { verifyAnim.skip = true; });
+    document.addEventListener('keydown', (e) => {
+      if (verifyAnim.running) { verifyAnim.skip = true; e.preventDefault(); }
+    }, true);
     document.getElementById('btn-clear').addEventListener('click', () => {
       const level = getCurrentLevel();
       if (level.mode === 'software') return;
@@ -5007,7 +5144,8 @@
           clientX: pt.x * m.a + m.e, clientY: pt.y * m.d + m.f }));
       }
     }
-    if (params.has('verify')) runVerification();   // test hook
+    if (params.has('verify')) runVerification({ instant: true });   // test hook
+    if (params.has('verifyfreeze')) runVerification({ freezeAt: +params.get('verifyfreeze') });   // test hook: stop mid-way
     if (params.has('brief')) showBrief();          // test hook
     if (restored) showToast('Progress restored.', 'info');
 
