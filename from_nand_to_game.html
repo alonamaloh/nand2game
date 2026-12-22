@@ -2702,6 +2702,13 @@
     renderBoard();
     fitBoardToView();
     evaluateAndRedraw();
+
+    // First visit to an unsolved level: open its explanation once.
+    state.seenBriefs = state.seenBriefs || {};
+    if (!SELFTEST && !state.seenBriefs[level.id] && !state.solved[level.id]) {
+      state.seenBriefs[level.id] = true;
+      showBrief();
+    }
   }
 
   function setMobileSwTab(tab) {
@@ -3938,6 +3945,7 @@
       isaTable: state.isaTable,
       dffNands: state.dffNands || null,
       soundOn: state.soundOn !== false,
+      seenBriefs: state.seenBriefs || {},
       architectUnlocked: state.architectUnlocked,
       architectMode: state.architectMode,
       asmSource: state.asmSource,
@@ -3971,6 +3979,7 @@
       if (Array.isArray(d.isaTable)) state.isaTable = d.isaTable;
       if (Number.isInteger(d.dffNands)) state.dffNands = d.dffNands;
       if (d.soundOn === false) state.soundOn = false;
+      if (d.seenBriefs && typeof d.seenBriefs === 'object') state.seenBriefs = d.seenBriefs;
       state.architectUnlocked = !!d.architectUnlocked || !!(d.solved && d.solved[8]); // older saves
       state.architectMode = state.architectUnlocked && !!d.architectMode;
       if (typeof d.asmSource === 'string') state.asmSource = d.asmSource;
