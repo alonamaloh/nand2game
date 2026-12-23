@@ -4261,9 +4261,25 @@
   }
 
   async function runVerification(opts = {}) {
+    if (verifyAnim.running) { verifyAnim.skip = true; return; }   // a second press skips
+    try {
+      await runVerificationInner(opts);
+    } catch (err) {
+      console.error(err);
+      showToast('Verify hit an internal error; showing the result directly.', 'error');
+      verifyAnim.running = false;
+      document.getElementById('verify-panel').classList.add('hidden');
+      document.getElementById('verify-shield').classList.add('hidden');
+      showVerificationResult();
+    } finally {
+      // Never leave the click-catching layer up.
+      if (!verifyAnim.running) document.getElementById('verify-shield').classList.add('hidden');
+    }
+  }
+
+  async function runVerificationInner(opts) {
     const level = getCurrentLevel();
     if (!state.sim) return;
-    if (verifyAnim.running) { verifyAnim.skip = true; return; }   // a second press skips
     const res = state.sim.hasCycle ? null : verifyResultsFor(level);
     if (!res || res.error || res.cycle || !res.rows.length) { showVerificationResult(); return; }
 
