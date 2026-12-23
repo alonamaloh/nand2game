@@ -3803,6 +3803,7 @@
       let bad = null;
       for (let k = 0; k < exp.length && !bad; k++) {
         if (k > 0) out = sim.tick(inputs);
+        if (!sim.status.settled) { bad = { k, unsettled: true }; break; }
         for (const [key, v] of Object.entries(exp[k])) {
           if (v !== null && out[key] !== v) { bad = { k, key, v, got: out[key] }; break; }
         }
@@ -3810,7 +3811,8 @@
       if (bad) allPass = false;
       return {
         pass: !bad, rom, inputs, left: t.name, sub, ticks: bad ? bad.k : exp.length - 1,
-        right: bad ? `After ${bad.k} tick${bad.k === 1 ? '' : 's'}: Exp ${bad.key}=${bad.v} | Got ${bad.key}=${fmtVal(bad.got)}`
+        right: bad && bad.unsettled ? `After ${bad.k} tick${bad.k === 1 ? '' : 's'}: ${NEVER_SETTLES}`
+             : bad ? `After ${bad.k} tick${bad.k === 1 ? '' : 's'}: Exp ${bad.key}=${bad.v} | Got ${bad.key}=${fmtVal(bad.got)}`
                    : (exp.length === 1 ? 'right from the start' : `all ${exp.length - 1} ticks right`)
       };
     });
@@ -3881,16 +3883,20 @@
   }
 
   // Reset, then tick until HALT reads 1 (or give up). cycles = ticks taken.
+  // unsettled: some loop without memory kept the signals moving, so the result means nothing.
   function runProgram(sim, a, b, maxCycles) {
     sim.reset();
     let cycles = 0;
     let out = sim.evaluate({ IN_A: a, IN_B: b });
-    while (out.HALT !== 1 && cycles < maxCycles) {
+    let unsettled = !sim.status.settled;
+    while (!unsettled && out.HALT !== 1 && cycles < maxCycles) {
       out = sim.tick({ IN_A: a, IN_B: b });
       cycles++;
+      unsettled = !sim.status.settled;
     }
-    return { out, cycles, halted: out.HALT === 1 };
+    return { out, cycles, unsettled, halted: !unsettled && out.HALT === 1 };
   }
+  const NEVER_SETTLES = 'never settles (a loop with no memory in it?)';
 
   // Level 7: run each behaviour test program, encoded with the player's opcodes.
   function runCpuTests(level, board, encoding) {
@@ -3915,7 +3921,7 @@
         ticks: r.cycles,
         left: t.name,
         sub: `IN_A=${t.a} IN_B=${t.b} · ${listing}`,
-        right: `Exp: OUT=${t.out} in ${t.cycles} cyc | Got: OUT=${fmtVal(r.out.OUT)}${r.halted ? ` in ${r.cycles} cyc` : ', no HALT'}`
+        right: `Exp: OUT=${t.out} in ${t.cycles} cyc | Got: ${r.unsettled ? `${NEVER_SETTLES} at cycle ${r.cycles}` : `OUT=${fmtVal(r.out.OUT)}${r.halted ? ` in ${r.cycles} cyc` : ', no HALT'}`}`
       };
     });
     return { allPass, rows, sim: probe };
@@ -3934,7 +3940,7 @@
       const pass = r.halted && r.out.OUT === t.expected;
       if (!pass) allPass = false;
       total += r.cycles;
-      return { pass, inputs: { IN_A: t.a, IN_B: t.b }, ticks: r.cycles, left: `${t.a} × ${t.b} = ${t.expected}`, right: `Got: ${fmtVal(r.out.OUT)} (${r.halted ? `${r.cycles} cyc` : 'TIMEOUT'})` };
+      return { pass, inputs: { IN_A: t.a, IN_B: t.b }, ticks: r.cycles, left: `${t.a} × ${t.b} = ${t.expected}`, right: r.unsettled ? `Got: ${NEVER_SETTLES} at cycle ${r.cycles}` : `Got: ${fmtVal(r.out.OUT)} (${r.halted ? `${r.cycles} cyc` : 'TIMEOUT'})` };
     });
     return { allPass, rows, sim, rom: asm.rom, avgCycles: total / level.tests.length };
   }
@@ -4362,7 +4368,7 @@
           return;
         }
         const i = parseInt(btn.dataset.loadTest, 10);
-        if (i < (level.tests || level.cpuTests || []).length) loadTestCaseIntoWorkspace(level, i);
+        if (i < (level.tests || level.cpuTests || level.romTests || []).length) loadTestCaseIntoWorkspace(level, i);
       });
     });
   }
@@ -4648,6 +4654,22 @@
       const a = formatValue(9, 4), b = formatValue(1234, 16), c = formatValue(null, 4);
       return (a.includes('1001') && b.includes('0000 0100 1101 0010') && b.includes('0x04D2') && c.includes('X'))
         || [a, b, c].join(' | ');
+    });
+    // A NAND fed by its own output and PC bit 0 starts oscillating once PC reaches 1.
+    const addOsc = (b) => {
+      b.nodes.push({ id: 'oscSp', type: 'SPLIT4', x: 0, y: 0 }, { id: 'osc', type: 'NAND', x: 0, y: 0 });
+      b.wires.push({ from: 'pc', fromPin: 'OUT', to: 'oscSp', toPin: 'IN' },
+                   { from: 'oscSp', fromPin: 'B0', to: 'osc', toPin: 'A' },
+                   { from: 'osc', fromPin: 'OUT', to: 'osc', toPin: 'B' });
+      return b;
+    };
+    check('CPU Mk I: an oscillating loop fails with "never settles"', () => {
+      const r = runCpuTests(levelById(CPU_LEVEL_ID), addOsc(levelById(CPU_LEVEL_ID).refSolution()), { ...REF_ENCODING });
+      return (!r.allPass && r.rows.some(x => x.right.includes('never settles'))) || 'not caught';
+    });
+    check('Adding Machine: an oscillating loop fails with "never settles"', () => {
+      const r = runHardwareTests(levelById(23), addOsc(levelById(23).refSolution()));
+      return (!r.allPass && r.rows.some(x => x.right.includes('never settles'))) || 'not caught';
     });
     check('SR latch reads X until it is first set', () => {
       const sim = compileNetlist(levelById(10).refSolution());
