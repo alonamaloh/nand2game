@@ -1650,6 +1650,61 @@
           ]
         };
       }
+    },
+    {
+      id: 24,
+      mode: 'hardware',
+      chipName: 'DATAPATH4',
+      title: 'The Datapath',
+      desc: 'Wire the parts a CPU computes with: registers R0, R1 and T, and your ALU. S1 S0 pick the ALU\'s A: 00 R0, 01 R1, 10 IN. B is always T. On a Tick, every register whose LD is 1 stores the ALU\'s answer.',
+      inputs: [
+        { name: 'IN', bits: 4 }, { name: 'S1', bits: 1 }, { name: 'S0', bits: 1 },
+        { name: 'OP2', bits: 1 }, { name: 'OP1', bits: 1 }, { name: 'OP0', bits: 1 },
+        { name: 'LD0', bits: 1 }, { name: 'LD1', bits: 1 }, { name: 'LDT', bits: 1 }
+      ],
+      outputs: [{ name: 'R0', bits: 4 }, { name: 'R1', bits: 4 }, { name: 'T', bits: 4 }],
+      primitives: ['NAND', 'GND', 'VCC', 'DFF', 'SPLIT4', 'JOIN4', 'CONST4'],
+      // One clocked step per test, in order; registers keep their values between tests.
+      tests: (() => {
+        const t = (inputs, before, expected) => ({ tick: true, inputs: { IN: 0, S1: 0, S0: 0, OP2: 0, OP1: 0, OP0: 0, LD0: 0, LD1: 0, LDT: 0, ...inputs }, before, expected });
+        return [
+          t({ IN: 5, S1: 1, OP2: 1, LDT: 1 }, null, { R0: 0, R1: 0, T: 5 }),                          // T = IN
+          t({ IN: 3, S1: 1, OP2: 1, LD0: 1 }, { R0: 0, R1: 0, T: 5 }, { R0: 3, R1: 0, T: 5 }),       // R0 = IN
+          t({ LD1: 1 }, { R0: 3, R1: 0, T: 5 }, { R0: 3, R1: 8, T: 5 }),                             // R1 = R0 + T
+          t({ S0: 1, OP0: 1, LDT: 1 }, { R0: 3, R1: 8, T: 5 }, { R0: 3, R1: 8, T: 3 }),              // T = R1 − T
+          t({ OP1: 1, LD0: 1, LDT: 1 }, { R0: 3, R1: 8, T: 3 }, { R0: 4, R1: 8, T: 4 }),             // R0 = T = R0 + 1
+          t({ IN: 9, S1: 1, OP2: 1 }, { R0: 4, R1: 8, T: 4 }, { R0: 4, R1: 8, T: 4 }),               // no LD: nothing changes
+          t({ S0: 1, OP2: 1, OP0: 1, LD1: 1 }, { R0: 4, R1: 8, T: 4 }, { R0: 4, R1: 4, T: 4 }),      // R1 = B (T)
+          t({ S0: 1, OP1: 1, OP0: 1, LD1: 1, LD0: 1 }, { R0: 4, R1: 4, T: 4 }, { R0: 3, R1: 3, T: 4 }) // R0 = R1 = R1 − 1
+        ].map(x => (x.before ? x : (delete x.before, x)));
+      })(),
+      refSolution: () => {
+        const n = (id, type, x, y, extra = {}) => ({ id, type, x, y, ...extra });
+        const w = (from, fromPin, to, toPin) => ({ from, fromPin, to, toPin });
+        const inp = (name, bits, x, y) => n(`in_${name}`, 'INPUT', x, y, { pinName: name, bits });
+        return {
+          nodes: [
+            inp('IN', 4, 30, 380), inp('S1', 1, 30, 520), inp('S0', 1, 30, 620),
+            inp('OP2', 1, 30, 760), inp('OP1', 1, 30, 860), inp('OP0', 1, 30, 960),
+            inp('LD0', 1, 30, 40), inp('LD1', 1, 30, 140), inp('LDT', 1, 30, 240),
+            n('r0', 'REG4', 760, 60, { label: 'R0' }), n('r1', 'REG4', 760, 260, { label: 'R1' }), n('t', 'REG4', 760, 460, { label: 'T' }),
+            n('m0', 'MUX4', 260, 420), n('m1', 'MUX4', 260, 600),
+            n('alu', 'ALU4', 500, 560),
+            n('out_R0', 'OUTPUT', 1000, 80, { pinName: 'R0', bits: 4 }),
+            n('out_R1', 'OUTPUT', 1000, 280, { pinName: 'R1', bits: 4 }),
+            n('out_T', 'OUTPUT', 1000, 480, { pinName: 'T', bits: 4 })
+          ],
+          wires: [
+            w('r0', 'OUT', 'm0', 'A'), w('r1', 'OUT', 'm0', 'B'), w('in_S0', 'OUT', 'm0', 'SEL'),
+            w('m0', 'OUT', 'm1', 'A'), w('in_IN', 'OUT', 'm1', 'B'), w('in_S1', 'OUT', 'm1', 'SEL'),
+            w('m1', 'OUT', 'alu', 'A'), w('t', 'OUT', 'alu', 'B'),
+            w('in_OP2', 'OUT', 'alu', 'OP2'), w('in_OP1', 'OUT', 'alu', 'OP1'), w('in_OP0', 'OUT', 'alu', 'OP0'),
+            w('alu', 'OUT', 'r0', 'D'), w('alu', 'OUT', 'r1', 'D'), w('alu', 'OUT', 't', 'D'),
+            w('in_LD0', 'OUT', 'r0', 'LOAD'), w('in_LD1', 'OUT', 'r1', 'LOAD'), w('in_LDT', 'OUT', 't', 'LOAD'),
+            w('r0', 'OUT', 'out_R0', 'IN'), w('r1', 'OUT', 'out_R1', 'IN'), w('t', 'OUT', 'out_T', 'IN')
+          ]
+        };
+      }
     }
   ];
 
@@ -1808,6 +1863,19 @@
       ${hint(`<p>Don't try to be clever: build all eight answers at once, then use MUXes to pick one. OP0 picks within each pair, OP1 between pairs, OP2 between the top half and the bottom half.</p>
         <p>A + 1 is an adder with B = 0 and CIN = 1. CONST4 makes a fixed 4-bit number. A − 1 is your subtractor with B = 1.</p>
         <p>Z is your zero detector. For C, pick the right carry or borrow among the four arithmetic jobs, then force it to 0 when OP2 = 1.</p>`)}
+    `,
+    // ---- Datapath ----
+    24: `
+      <p>A CPU is two halves. The <b>datapath</b> holds and changes the numbers: registers and the ALU. The <b>control unit</b> decides, tick by tick, what the datapath does. This level builds the datapath of a small Mk II.</p>
+      ${H('The parts')}
+      <p>• Three registers: <b>R0</b> and <b>R1</b> hold your numbers, and <b>T</b> holds the ALU's second number.<br>
+      • The <b>ALU</b>. Its A input comes from a choice: S1 S0 = 00 picks R0, 01 picks R1, 10 picks IN (a number from outside). Its B input is always T.<br>
+      • The ALU's answer goes to all three registers. Each register has a load switch: <b>LD0</b>, <b>LD1</b>, <b>LDT</b>. On a Tick, every register whose switch is 1 stores the answer. The others keep what they had.</p>
+      ${H('One tick, one step')}
+      <p>So every tick does one small step, like "R1 = R0 + T": pick R0 with S1 S0 = 00, set the ALU to A + B (OP = 000), and turn on LD1.</p>
+      <p>The tests do a few such steps in a row and check R0, R1 and T after each Tick. Like the register level, nothing may change before the Tick.</p>
+      ${hint(`<p>You need two MUX4s for the A choice: the first picks R0 or R1 with S0, the second picks that or IN with S1.</p>
+        <p>Then it's just wiring: ALU OUT goes to the D of all three registers, and each LD switch goes to its register's LOAD.</p>`)}
     `,
     // ---- Ring Oscillator ----
     9: `
@@ -4841,6 +4909,11 @@
       const back = JSON.parse(JSON.stringify(b)); applyDelta(back, d, false);
       const small = JSON.stringify(d).length < JSON.stringify(a).length / 2;
       return (canon(fwd) === canon(b) && canon(back) === canon(a) && small) || `fwd ${canon(fwd) === canon(b)} back ${canon(back) === canon(a)} small ${small}`;
+    });
+    check('Datapath: R1 loading on LD0 (wrong switch) fails', () => {
+      const lvl = levelById(24), b = lvl.refSolution();
+      b.wires.find(w => w.to === 'r1' && w.toPin === 'LOAD').from = 'in_LD0';
+      return !runHardwareTests(lvl, b).allPass || 'passed';
     });
     check('SR latch reads X until it is first set', () => {
       const sim = compileNetlist(levelById(10).refSolution());
