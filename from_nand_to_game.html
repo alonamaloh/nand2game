@@ -6061,35 +6061,52 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
   const pinOf = (hit) => ({ nodeId: hit.dataset.node, dir: hit.dataset.dir, pinName: hit.dataset.pin, bits: parseInt(hit.dataset.bits, 10) || 1 });
 
-  // A name for each part that says what it is: "Input A", "NAND 2", "ACC (REG4)".
-  function partNames(board) {
-    const names = {}, count = {};
+  // A name for each part that says what it is: "Input A", "NAND 2", "ACC (REG4 1)".
+  // "memo" remembers the numbers, so deleting NAND 1 doesn't turn NAND 2 into NAND 1.
+  const partNumbers = new Map();
+  function partNames(board, memo = new Map(), scope = '') {
+    const names = {}, taken = {};
+    const key = (n) => `${scope}/${n.type}/${n.id}`;
+    const parts = board.nodes.filter(n => n.type !== 'INPUT' && n.type !== 'OUTPUT');
+    const fresh = [];
+    for (const n of parts) {
+      const used = (taken[n.type] ||= new Set()), k = memo.get(key(n));
+      if (k && !used.has(k)) used.add(k); else fresh.push(n);
+    }
+    for (const n of fresh) {
+      const k = Math.max(0, ...taken[n.type]) + 1;
+      taken[n.type].add(k);
+      memo.set(key(n), k);
+    }
     for (const n of board.nodes) {
       if (n.type === 'INPUT') names[n.id] = `Input ${n.pinName}`;
       else if (n.type === 'OUTPUT') names[n.id] = `Output ${n.pinName}`;
       else {
-        count[n.type] = (count[n.type] || 0) + 1;
-        names[n.id] = n.label ? `${n.label} (${n.type} ${count[n.type]})` : `${n.type} ${count[n.type]}`;
+        const plain = `${n.type} ${memo.get(key(n))}`;
+        names[n.id] = n.label ? `${n.label} (${plain})` : plain;
       }
     }
     return names;
   }
+  const boardPartNames = () => partNames(state.board, partNumbers, getCurrentLevel().id);
 
-  // What to call each pin, with its wires: "NAND 1 input A, from Input B". Keys: node/dir/pin.
-  function pinNames(board, pins) {
-    const names = partNames(board), io = {}, base = {}, out = {};
+  // Each pin's name, which never changes ("NAND 1 input A"), and its wires, which do
+  // ("from Input B"). Keys: node/dir/pin.
+  function pinNames(board, pins, names = partNames(board)) {
+    const io = {}, out = {}, links = {};
     for (const n of board.nodes) io[n.id] = n.type === 'INPUT' || n.type === 'OUTPUT';
     const key = (id, dir, pin) => `${id}/${dir}/${pin}`;
     const short = (id, dir, pin) => io[id] ? names[id] : `${names[id]} ${dir === 'IN' ? 'input' : 'output'} ${pin}`;
-    for (const q of pins) base[key(q.nodeId, q.dir, q.pinName)] = short(q.nodeId, q.dir, q.pinName) + (io[q.nodeId] ? ' pin' : '');
-    const links = {};
     for (const w of board.wires) {
       (links[key(w.to, 'IN', w.toPin)] ||= []).push(short(w.from, 'OUT', w.fromPin));
       (links[key(w.from, 'OUT', w.fromPin)] ||= []).push(short(w.to, 'IN', w.toPin));
     }
     for (const q of pins) {
       const k = key(q.nodeId, q.dir, q.pinName), l = links[k];
-      out[k] = `${base[k]}${q.bits > 1 ? `, ${q.bits} bits` : ''}, ${l ? `${q.dir === 'IN' ? 'from' : 'to'} ${l.join(' and ')}` : 'not connected'}`;
+      out[k] = {
+        name: short(q.nodeId, q.dir, q.pinName) + (io[q.nodeId] ? ' pin' : '') + (q.bits > 1 ? `, ${q.bits} bits` : ''),
+        wires: l ? `${q.dir === 'IN' ? 'from' : 'to'} ${l.join(' and ')}` : 'not connected'
+      };
     }
     return out;
   }
@@ -6099,19 +6116,26 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const set = (el, name, v) => { if (el.getAttribute(name) !== v) el.setAttribute(name, v); };
     const say = (v) => v === null || v === undefined ? 'unknown (X)' : String(v);
     const hits = [...layer.querySelectorAll('.pin-hit')], pins = hits.map(pinOf);
-    const parts = partNames(state.board), names = pinNames(state.board, pins), sel = state.selectedPin;
+    const parts = boardPartNames(), names = pinNames(state.board, pins, parts), sel = state.selectedPin;
     hits.forEach((hit, i) => {
-      const q = pins[i];
-      set(hit, 'aria-label', `${names[`${q.nodeId}/${q.dir}/${q.pinName}`]}, value ${say(state.sim.getTopPinValue(q.nodeId, q.dir, q.pinName))}`);
+      const q = pins[i], { name, wires } = names[`${q.nodeId}/${q.dir}/${q.pinName}`];
+      set(hit, 'aria-label', name);
+      set(hit, 'aria-description', `${wires}, value ${say(state.sim.getTopPinValue(q.nodeId, q.dir, q.pinName))}`);
       if (readOnly) set(hit, 'role', 'img');
       else set(hit, 'aria-pressed', String(!!sel && sel.nodeId === q.nodeId && sel.dir === q.dir && sel.pinName === q.pinName));
     });
     layer.querySelectorAll('[data-drag]').forEach(el => set(el, 'aria-label', `Select ${parts[el.dataset.drag]}`));
-    layer.querySelectorAll('[data-toggle-input]').forEach(el => set(el, 'aria-label', `Input ${el.dataset.toggleInput} is ${el.textContent.trim()}, press to change`));
+    layer.querySelectorAll('[data-toggle-input]').forEach(el => {
+      set(el, 'aria-label', `Flip input ${el.dataset.toggleInput}`);
+      set(el, 'aria-description', `now ${el.textContent.trim()}`);
+    });
     layer.querySelectorAll('[data-num-input]').forEach(el => set(el, 'aria-label', `Input ${el.dataset.numInput}, a number from 0 to ${2 ** el.dataset.bits - 1}`));
     layer.querySelectorAll('[data-step-input]').forEach(el => set(el, 'aria-label', `Input ${el.dataset.stepInput}: one ${el.dataset.step === '1' ? 'more' : 'less'}`));
     layer.querySelectorAll('[data-out-val]').forEach(el => { set(el, 'role', 'img'); set(el, 'aria-label', `Output ${el.dataset.outVal} is ${el.textContent === 'X' ? 'unknown (X)' : el.textContent}`); });
-    layer.querySelectorAll('[data-const-node]').forEach(el => set(el, 'aria-label', `${parts[el.dataset.constNode]} is ${el.textContent.trim()}, press to add 1`));
+    layer.querySelectorAll('[data-const-node]').forEach(el => {
+      set(el, 'aria-label', `Add 1 to ${parts[el.dataset.constNode]}`);
+      set(el, 'aria-description', `now ${el.textContent.trim()}`);
+    });
     layer.querySelectorAll('[data-edit-rom]').forEach(el => set(el, 'aria-label', `Edit ${parts[el.dataset.editRom]}`));
   }
 
@@ -6217,7 +6241,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     if (!state.sim) return;
     const layer = document.getElementById('node-layer');
     const wireGroup = document.getElementById('wire-group');
-    const parts = partNames(state.board);
+    const parts = boardPartNames();
     const focused = document.activeElement?.closest?.('.wire-hit')?.dataset.wire;   // drawn anew below
     wireGroup.innerHTML = '';
     const readOnly = boardLocked();
@@ -8598,9 +8622,15 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
       const b = levelById(3).refSolution(), pin = (nodeId, dir, pinName) => ({ nodeId, dir, pinName, bits: 1 });
       const n = pinNames(b, [pin('in_A', 'OUT', 'OUT'), pin('n1', 'OUT', 'OUT'), pin('n4', 'IN', 'B'), pin('out_OUT', 'IN', 'IN')]);
       const lone = pinNames({ nodes: [{ id: 'r', type: 'REG4', label: 'ACC' }], wires: [] }, [{ ...pin('r', 'IN', 'D'), bits: 4 }]);
-      const got = [...Object.values(n), ...Object.values(lone)].join(' | ');
-      return got === 'Input A pin, to NAND 1 input A and NAND 2 input A | NAND 1 output OUT, to NAND 2 input B and NAND 3 input A'
-        + ' | NAND 4 input B, from NAND 3 output OUT | Output OUT pin, from NAND 4 output OUT | ACC (REG4 1) input D, 4 bits, not connected' || got;
+      const got = [...Object.values(n), ...Object.values(lone)].map(x => `${x.name}: ${x.wires}`).join(' | ');
+      return got === 'Input A pin: to NAND 1 input A and NAND 2 input A | NAND 1 output OUT: to NAND 2 input B and NAND 3 input A'
+        + ' | NAND 4 input B: from NAND 3 output OUT | Output OUT pin: from NAND 4 output OUT | ACC (REG4 1) input D, 4 bits: not connected' || got;
+    });
+    check('Names stay the same when a part is deleted, added or brought back', () => {
+      const memo = new Map(), part = (id) => ({ id, type: 'NAND' });
+      const names = (...ids) => Object.values(partNames({ nodes: ids.map(part), wires: [] }, memo, 1)).join();
+      const got = [names('a', 'b', 'c'), names('b', 'c'), names('b', 'c', 'd'), names('a', 'b', 'c')].join(' | ');
+      return got === 'NAND 1,NAND 2,NAND 3 | NAND 2,NAND 3 | NAND 2,NAND 3,NAND 4 | NAND 1,NAND 2,NAND 3' || got;
     });
     check("Programs run on the player's microcode only if it passes every CPU level", () =>
       (asmMicrocode(MK2_FULL_MICROCODE).own && !asmMicrocode(undefined).own && !asmMicrocode(levelById(32).micro.ref).own
