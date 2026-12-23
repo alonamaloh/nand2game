@@ -160,6 +160,10 @@
       transform: scale(1.2);
     }
 
+    .chip-node.wrong-out { outline: 3px solid #f43f5e; outline-offset: 3px; }
+    .chip-node.wrong-out::after { content: attr(data-want); position: absolute; left: 0; top: calc(100% + 8px); white-space: nowrap; font: 700 12px ui-monospace, Menlo, monospace; color: #fda4af; }
+    .wire-visible.wrong-wire { stroke: #f43f5e; stroke-width: 4.5px; }
+
     .map-fresh { border-color: #fbbf24 !important; animation: map-fresh 1.4s ease-in-out infinite; }
     @keyframes map-fresh { 50% { box-shadow: 0 0 16px 2px rgba(251, 191, 36, 0.65); } }
     @media (prefers-reduced-motion: reduce) { .map-fresh { animation: none; box-shadow: 0 0 12px rgba(251, 191, 36, 0.6); } }
@@ -259,23 +263,23 @@
 
     <!-- Live Metrics -->
     <div id="board-metrics" class="hidden xl:flex items-center gap-3 text-xs font-mono bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-1.5">
-      <div class="flex items-center gap-1.5" title="Total recursive NAND gate count">
-        <span class="text-slate-400">SILICON:</span>
+      <div class="flex items-center gap-1.5" title="How many NAND gates this takes, counting the ones inside your chips">
+        <span class="text-slate-400">SIZE:</span>
         <span id="metric-nands" class="text-emerald-400 font-bold">0</span>
         <span class="text-slate-500">NANDs</span>
       </div>
       <div class="w-px h-3.5 bg-slate-800"></div>
-      <div class="flex items-center gap-1.5" title="Longest combinational NAND chain between clocked elements">
-        <span class="text-slate-400">CRIT PATH:</span>
+      <div class="flex items-center gap-1.5" title="The longest chain of NAND gates a signal must go through. Shorter is faster.">
+        <span class="text-slate-400">SLOWEST PATH:</span>
         <span id="metric-delay" class="text-amber-400 font-bold">0</span>
-        <span id="metric-delay-unit" class="text-slate-500">d</span>
+        <span id="metric-delay-unit" class="text-slate-500">gates</span>
       </div>
     </div>
 
     <!-- Action Buttons -->
     <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-      <button id="btn-load-ref" class="hidden px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition" title="You solved this level: load the game's own solution to compare with yours">
-        <span class="hidden sm:inline">See Solution</span>
+      <button id="btn-load-ref" class="hidden px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition" title="Load the game's own solution. Your work isn't lost: Undo or My Version brings it back.">
+        <span id="ref-label" class="hidden sm:inline">See Solution</span>
         <span class="sm:hidden">Sol</span>
       </button>
       <button id="btn-undo" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm leading-none font-medium disabled:opacity-30 disabled:cursor-default" title="Undo (Ctrl+Z / ⌘Z)" disabled>&#8630;</button>
@@ -865,7 +869,7 @@
       widen: { kind: 'bitwise', names: { 4: 'NOT4', 16: 'NOT16' } },
       spec: (i) => ({ OUT: i.A ? 0 : 1 }),
       title: 'NOT Gate',
-      desc: 'Build a NOT gate using only NAND. Passing unlocks NOT as a reusable black-box chip.',
+      desc: 'Build NOT from NAND: OUT is the opposite of A. When you pass, NOT becomes a chip in your toolbox.',
       inputs: [{ name: 'A', bits: 1 }],
       outputs: [{ name: 'OUT', bits: 1 }],
       primitives: ['NAND', 'GND', 'VCC'],
@@ -1167,7 +1171,7 @@
       widen: { kind: 'chain', carryIn: 'CIN', carryOut: 'COUT', names: { 16: 'ADD16' } },
       spec: (i) => { const t = i.A + i.B + i.CIN; return { SUM: t & 15, COUT: t >> 4 }; },
       title: '4-Bit Adder',
-      desc: 'Chain 4 FULL_ADD chips with SPLIT4 and JOIN4 to add two 4-bit numbers + CIN.',
+      desc: 'Add two 4-bit numbers, plus the carry in (CIN). COUT = 1 when the answer is bigger than 15.',
       inputs: [{ name: 'A', bits: 4 }, { name: 'B', bits: 4 }, { name: 'CIN', bits: 1 }],
       outputs: [{ name: 'SUM', bits: 4 }, { name: 'COUT', bits: 1 }],
       primitives: ['NAND', 'GND', 'VCC', 'SPLIT4', 'JOIN4'],
@@ -1263,7 +1267,7 @@
       chipName: 'SUB4',
       spec: (i) => ({ OUT: (i.A - i.B) & 15, C: i.A < i.B ? 1 : 0 }),
       title: '4-Bit Subtractor',
-      desc: 'OUT = A − B (wrapping around below 0), and C = 1 when A < B (a "borrow"). Trick: A − B = A + (NOT B) + 1.',
+      desc: 'OUT = A − B (wrapping around below 0), and C = 1 when A < B (a "borrow").',
       inputs: [{ name: 'A', bits: 4 }, { name: 'B', bits: 4 }],
       outputs: [{ name: 'OUT', bits: 4 }, { name: 'C', bits: 1 }],
       primitives: ['NAND', 'GND', 'VCC'],
@@ -1387,7 +1391,7 @@
       sequential: true,
       powerCycle: true,
       title: 'Flip-Flop (DFF)',
-      desc: 'Q may change only at the instant CLK goes from 0 to 1, and then it takes the value of D. Hint: two D latches, one open while CLK=0, the other while CLK=1.',
+      desc: 'Q may change only at the instant CLK goes from 0 to 1, and then it takes the value of D.',
       passNote: "This is the flip-flop inside every register: it reacts only at the clock's rising edge. From now on the game's DFF part works the same way, with the Tick button as its clock.",
       inputs: [{ name: 'D', bits: 1 }, { name: 'CLK', bits: 1 }],
       outputs: [{ name: 'Q', bits: 1 }],
@@ -1426,7 +1430,7 @@
       mode: 'hardware',
       chipName: 'REG4',
       title: '4-Bit Loadable Register',
-      desc: 'Use 4 DFFs and 4 MUXes: when LOAD=1, store D on clock tick; when LOAD=0, hold previous value.',
+      desc: 'A box that holds a number. On a Tick: LOAD=1 stores D, LOAD=0 keeps the old number.',
       inputs: [{ name: 'D', bits: 4 }, { name: 'LOAD', bits: 1 }],
       outputs: [{ name: 'OUT', bits: 4 }],
       primitives: ['NAND', 'GND', 'VCC', 'DFF', 'SPLIT4', 'JOIN4'],
@@ -2072,22 +2076,69 @@
       }
     },
     {
-      id: 29,
+      id: 40,
       mode: 'micro',
       unlocks: false,
       title: 'First Instruction',
-      desc: 'Make MOV work: after fetch, "dispatch src" jumps to src0 (put Rs into T), then "dispatch dst" jumps to MOV.r (copy T into Rd).',
+      desc: 'Make MOV work: after the fetch, one more tick copies the source register (Rs) into the destination register (Rd).',
       inputs: [], outputs: [], primitives: [],
       micro: {
+        noDispatch: true,
         startFrom: 28,
         start: (prev) => prev.replace(/\s*$/, '\n') + `
 ;; ---- New in this level ----
-;; 1. In fetch, change the last "fetch"
-;;    into "dispatch src".
+;; Don't start over yet: take "fetch" off the
+;; last line, and add one more line that copies
+;; Rs into Rd and ends with "fetch".
+`,
+        ref: 'fetch:  PC -> MAR ; PC + 1 -> PC\n        MEM -> IR\n        Rs -> Rd ; fetch\n',
+        best: 3,
+        winText: 'Every MOV copied the right register, and nothing else changed.',
+        program: ['MOV R1, R0', 'MOV R2, R1', 'MOV R5, R3', 'MOV R0, R4', 'MOV R3, R2'],
+        tests: [
+          { name: 'Program at address 0', at: 0, R: [3, 1, 4, 1, 5, 9, 0] },
+          { name: 'Program at address 40', at: 40, R: [2, 7, 1, 8, 6, 5, 100] }
+        ],
+        setup(t) {
+          const m = mk2New();
+          t.R.forEach((v, i) => { m.R[i] = v; });
+          m.R[7] = t.at;
+          this.program.forEach((s, i) => { m.mem[t.at + i] = mk2Word(s); });
+          return m;
+        },
+        check(m, k, t, start) {
+          const want = [...start.R];
+          for (let j = 0; j <= k; j++) {
+            const [, from, to] = this.program[j].match(/R(\d), R(\d)/);
+            want[to] = want[from];
+          }
+          want[7] = t.at + k + 1;
+          for (let r = 0; r < 8; r++) if (m.R[r] !== want[r]) return `${MK2_REGNAME[r]} = ${m.R[r]} (want ${want[r]})`;
+          return m.memWrites ? 'memory was written' : null;
+        },
+        said(m, k) { const r = this.program[k].match(/R(\d)$/)[1]; return `R${r} = ${m.R[r]}`; },
+        count() { return this.program.length; },
+        playDone(m) { return m.IR === 0 && m.ended > 0; }
+      }
+    },
+    {
+      id: 29,
+      mode: 'micro',
+      unlocks: false,
+      title: 'Dispatch',
+      desc: 'Now there are two instructions, MOV and HALT. "dispatch" looks at the instruction and jumps to the lines that do it.',
+      inputs: [], outputs: [], primitives: [],
+      micro: {
+        startFrom: 40,
+        start: (prev) => prev.replace(/\s*$/, '\n') + `
+;; ---- New in this level ----
+;; 1. After "MEM -> IR", add "; dispatch src".
+;;    Your old copy line can go: its job moves
+;;    down here, in two halves.
 ;; 2. src0: put the source (Rs) into T,
 ;;    then "dispatch dst".
 ;; 3. MOV.r: copy T into the destination
-;;    (Rd), then fetch.
+;;    (Rd), then "fetch".
 src0:   ;; your tick here
 
 MOV.r:  ;; your tick here
@@ -3170,7 +3221,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         if (!bad && mc.check) bad = mc.check(m, k, t, start);
         if (!bad && ref) { mk2RefStep(ref); bad = mk2Diff(m, ref, mc.flags); }
         ticks += m.ticks - t0; instrs++;
-        const right = bad || (mc.check ? `PC = ${m.R[7]}` : mk2Changed(start.R, m.R, mc.flags ? m : null, op >= 8 && op <= 12));
+        const right = bad || (mc.said ? mc.said(m, k) : mc.check ? `PC = ${m.R[7]}` : mk2Changed(start.R, m.R, mc.flags ? m : null, op >= 8 && op <= 12));
         if (ref) start.R = [...m.R];
         rows.push({ left: `${t.name}: #${k + 1} ${name}`, right, pass: !bad, test: t, ticksAt: m.ticks });
         if (bad) return { rows, allPass: false, runs, prog };
@@ -3594,22 +3645,22 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   const BRIEFS = {
     // ---- NOT ----
     1: `
-      <p>Welcome! Inside a computer, every wire carries a <b>bit</b>: a 0 (off) or a 1 (on). Everything a computer does, from adding to playing games, is bits moving through tiny switches called <b>gates</b>.</p>
+      <p>Welcome! Inside a computer, every wire carries a <b>bit</b>: a 0 (off) or a 1 (on). Bits move through tiny switches called <b>gates</b>.</p>
       <p>You start with just one gate: <b>NAND</b>. It has two inputs and one output. It outputs 0 only when <i>both</i> inputs are 1. Otherwise it outputs 1.</p>
       ${tt(['A', 'B', 'NAND'], ['001', '011', '101', '110'])}
-      <p>A table like this is called a <b>truth table</b>. It lists every possible input and the answer for each one.</p>
-      ${H('What gates look like')}
-      <p>Circuit diagrams draw each kind of gate with its own shape, and so does this board. NAND looks like this: ${gi('NAND')} The inputs come in on the flat side at the left, the answer leaves from the round side at the right. The little circle at the tip means "then flip the answer".</p>
+      <p>This is a <b>truth table</b>: every possible input, and the answer for each one.</p>
       ${H('Your job')}
       <p>Build <b>NOT</b>. It flips a bit: 0 becomes 1, and 1 becomes 0.</p>
       ${tt(['A', 'OUT'], ['01', '10'])}
-      <p>NOT is drawn as a triangle with the same little circle: ${gi('NOT')} The triangle alone would just pass the bit along; the circle is what flips it.</p>
       ${H('How to play')}
-      <p>• Drag a part from the toolbox onto the board.<br>
+      <p>• Click a part in the toolbox to put it on the board.<br>
       • To make a wire, tap one pin and then another (or drag between them).<br>
       • Click an input switch on the left to flip it between 0 and 1, and watch the output change.<br>
       • When it works, press <b>Verify</b>.</p>
       <p>When you pass, your circuit becomes a new <b>NOT</b> chip in your toolbox. You'll never have to build it again. This is how the whole game works: each level gives you a new part for the next one.</p>
+      ${H('What gates look like')}
+      <p>Circuit diagrams draw each kind of gate with its own shape, and so does this board. NAND looks like this: ${gi('NAND')} The inputs come in on the flat side at the left, the answer leaves from the round side at the right. The little circle at the tip means "then flip the answer".</p>
+      <p>NOT is drawn as a triangle with the same little circle: ${gi('NOT')} The triangle alone would just pass the bit along; the circle is what flips it.</p>
       ${hint(`<p>Look at the NAND table. What does NAND do when both of its inputs are the same? Try connecting A to <i>both</i> inputs of one NAND.</p>`)}
     `,
     // ---- AND ----
@@ -3720,7 +3771,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         ['000', 'A + B', 'ADD'],
         ['001', 'A − B', 'SUB, and CMP (compare)'],
         ['010', 'A + 1', 'move PC on to the next word'],
-        ['011', 'A − 1', 'make room on the stack'],
+        ['011', 'A − 1', 'make room on the stack (that comes later)'],
         ['100', 'A', 'copy a value through'],
         ['101', 'B', 'copy the other value through'],
         ['110', 'A AND B', 'AND'],
@@ -3792,13 +3843,13 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>Its program lives in that memory, as numbers. Each number is one <b>instruction</b>, like <code>MOV R1, R0</code> ("copy R1 into R0"). Look at the Memory list: it holds a short program.</p>
       ${H('Microcode')}
       <p>In Player Piano, each ROM word set the switches for one tick. Mk II's control unit works the same way. Its list of switch settings is called <b>microcode</b>, and you write it as text, one line per tick:</p>
-      <p><code>PC -> MAR ; PC + 1 -> PC</code></p>
-      <p><code>-></code> means "copy into". Parts of one line, split by <code>;</code>, happen in the same tick.</p>
+      <p><code>SP + 1 -> SP, T</code></p>
+      <p><code>-></code> means "copy into", so this puts SP + 1 into both SP and T. Parts of one line, split by <code>;</code>, happen in the same tick.</p>
       ${H('The parts')}
       <p>• <b>MAR</b> (memory address register) picks a memory word. <b>MEM</b> means "the word at MAR".<br>
       • <b>IR</b> (instruction register) holds the instruction being worked on.<br>
       • <b>PC</b> (program counter) holds the address of the next instruction.<br>
-      • Each tick, one value rides the <b>S bus</b> into the ALU. The ALU's answer rides the <b>R bus</b> to every place you name after <code>-></code>.</p>
+      • Each tick, one value rides the <b>S bus</b>. MAR can take it straight from there. It also goes into the ALU, which can change it (like <code>+ 1</code>), and the ALU's answer rides the <b>R bus</b> to the other places.</p>
       ${H('Your job')}
       <p>Every instruction starts the same way: <b>fetch</b> it. Copy the word at address PC into IR, and add 1 to PC so it points at the next one. End with <code>fetch</code>, which jumps back to the start for the next instruction.</p>
       <p>Press <b>Tick</b> to run one line at a time. The diagram lights up the paths each tick uses. It can be done in 2 ticks.</p>
@@ -3806,23 +3857,38 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         <p>The ALU is free on the first tick, so <code>PC + 1 -> PC</code> can ride along.</p>`)}
     `,
     // ---- First Instruction (CPU Mk II) ----
-    29: `
-      <p>Your machine can fetch instructions, but it ignores them. Time to make one work: <code>MOV R1, R0</code>, "copy R1 into R0".</p>
+    40: `
+      <p>Your machine can fetch instructions, but it ignores them. Time to obey one: <code>MOV R1, R0</code>, "copy R1 into R0".</p>
       ${H('Inside an instruction')}
-      <p>An instruction word has three parts: <b>what to do</b> (MOV), a <b>source</b> (where the value comes from, here R1) and a <b>destination</b> (where it goes, here R0).</p>
-      <p>Each part is a group of bits in IR. In microcode, <code>Rs</code> means "the register named in the src reg bits" and <code>Rd</code> means "the one named in the dst reg bits": those bits are wired straight to the switch that picks the register. So one routine works for every register: for <code>MOV R1, R0</code>, Rs is R1 and Rd is R0.</p>
-      ${H('How the control unit picks the next line')}
-      <p>The microcode sits in a ROM, and a counter called the <b>µPC</b> says which line runs next (like PC, but for microcode). Each tick, a MUX picks the next µPC from one of four places: µPC + 1 (the next line), a <code>goto</code> address, the address of <code>fetch</code>, or a <b>dispatch table</b>.</p>
-      ${H('Dispatch')}
-      <p>A dispatch table is a small ROM. Its address is a few bits of IR, and what comes out is a µPC. Later, sources and destinations can also be in memory, and each kind gets its own short routine; the table jumps to the right one.</p>
-      <p>• <code>dispatch src</code> looks up IR's 2 "src mode" bits: 00 (a register) goes to <code>src0</code>, whose job is to put the source value into T.<br>
-      • <code>dispatch dst</code> looks up the "dst mode" bits. For 00 (a register) the opcode picks the routine: MOV goes to <code>MOV.r</code>, which does the work and ends with <code>fetch</code>.</p>
-      <p>The <b>Control unit</b> panel under the diagram shows all of this: IR split into its fields, the µPC, where the next µPC came from, and the table row that was used. Watch it while you press Tick.</p>
+      <p>An instruction word has three parts: <b>what to do</b> (MOV), a <b>source</b> (where the value comes from, here R1) and a <b>destination</b> (where it goes, here R0). Each part is a few of the bits in IR.</p>
+      <p>You don't write R1 or R0 in the microcode, because the next MOV may name other registers. You write:</p>
+      <p>• <code>Rs</code>, the <b>s</b>ource register: whichever one IR names.<br>
+      • <code>Rd</code>, the <b>d</b>estination register.</p>
+      <p>Those bits of IR are wired straight to the switches that pick a register. So one line works for every MOV.</p>
       ${H('Your job')}
-      <p>Change the end of your fetch to <code>dispatch src</code>, then write <code>src0</code> and <code>MOV.r</code>. One tick each is enough.</p>
-      <p>Verify runs small programs on your machine and on a perfect model of Mk II side by side, and compares every register after each instruction.</p>
+      <p>Every instruction in these programs is a MOV. After your two fetch ticks, add one more tick that does the copy. Only the last line ends with <code>fetch</code>.</p>
+      <p>Press <b>Tick</b> and watch IR fill up, then see which registers light up.</p>
+      ${hint(`<p>Take <code>; fetch</code> off the <code>MEM -> IR</code> line, so the machine goes on to your new line.</p>
+        <p>The new line is one copy, written like the others: <code>from -> to ; fetch</code>.</p>`)}
+    `,
+    29: `
+      <p>Your machine does every MOV. But it does <i>only</i> MOV: it treats every word as one! Now programs end with <code>HALT</code>, which means "stop here". If you run your copy line for HALT too, the machine runs on past the end, and Verify tells you PC is wrong.</p>
+      <p>So the machine must look at the instruction, and pick the lines that belong to it.</p>
+      ${H('Dispatch')}
+      <p>A small counter, the <b>µPC</b>, says which line of microcode runs next. Usually that's the line below. <code>dispatch</code> makes it jump instead, to a line that depends on IR. Where to jump is written in a little ROM, the <b>dispatch table</b>.</p>
+      <p>There are two of them, because an instruction has two ends:</p>
+      <p>• <code>dispatch src</code> looks at where the value comes <b>from</b>. A register? Go to <code>src0</code>.<br>
+      • <code>dispatch dst</code> looks at where it <b>goes</b>, and at what to do. MOV into a register? Go to <code>MOV.r</code>. HALT? Go to <code>HALT.r</code>.</p>
+      ${H('MOV in two halves')}
+      <p>Soon a value can also come from memory, or go there. If "get the value" and "put it away" are separate, you can mix and match them. The value waits in between in <b>T</b>, a spare register:</p>
+      <p>• <code>src0</code> puts the source into T.<br>
+      • <code>MOV.r</code> puts T into the destination.</p>
+      ${H('Your job')}
+      <p>End your fetch with <code>dispatch src</code>, then write <code>src0</code> and <code>MOV.r</code>, one tick each. HALT's line is given: it takes back the + 1, so PC stays on the HALT, and stops.</p>
+      <p>Watch the <b>Control unit</b> panel while you press Tick: it shows the µPC and the table row that was used.</p>
+      ${hint(`<p><code>src0</code> ends with <code>dispatch dst</code>, because the next thing to find out is where the value goes. <code>MOV.r</code> ends with <code>fetch</code>, because the instruction is done.</p>`)}
       ${hint(`<p><code>src0:   Rs -> T ; dispatch dst</code></p>
-        <p><code>MOV.r:  T -> Rd ; fetch</code></p>`)}
+        <p><code>MOV.r:  T -> Rd ; fetch</code></p>`, 'The answer')}
     `,
     30: `
       <p>So far MOV only copies between registers. Eight registers isn't much room. Memory has 65,536 words, so let's reach it.</p>
@@ -4033,8 +4099,9 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     `,
     // ---- DFF ----
     12: `
+      <p>The <b>clock</b> is a wire that keeps going 0, 1, 0, 1, like a heartbeat. The whole computer moves to its beat.</p>
       <p>A D latch has a problem. While it's open, changes rush straight through it. In a computer, that turns into chaos: a result could flow around a loop and change itself again before anyone looks at it.</p>
-      <p>The fix is the <b>flip-flop</b> (DFF). It reacts only at one instant: when the <b>clock</b> (CLK) goes from 0 to 1. At that moment Q takes the value of D. The rest of the time, Q holds still, whatever D does.</p>
+      <p>The fix is the <b>flip-flop</b> (DFF). It reacts only at one instant: when the clock (<b>CLK</b>) goes from 0 to 1. At that moment Q takes the value of D. The rest of the time, Q holds still, whatever D does.</p>
       <p>Every memory bit in your CPU will be one of these. On each clock tick, all of them update together, in step.</p>
       ${hint(`<p>Use two D latches in a row, like the two doors of an airlock: never both open at once.</p>
         <p>The first latch is open while CLK = 0, so it keeps up with D. The second is open while CLK = 1, so it shows what the first one held. When CLK rises, the first one closes and the second one opens.</p>`)}
@@ -4042,12 +4109,13 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     // ---- Register ----
     6: `
       <p>A <b>register</b> is a little box that holds a number. This one holds a 4-bit number, using 4 flip-flops, one per bit.</p>
+      <p>D is a <b>bus</b>: one thick wire that carries 4 bits at once. <b>SPLIT4</b> breaks a bus into its 4 bits (B0 to B3), and <b>JOIN4</b> puts 4 bits back into a bus.</p>
       <p>From here on, the flip-flops listen to the <b>Tick</b> button: each press is one clock tick. The clock is wired inside each DFF for you, so a DFF has no clock pin. On each tick:</p>
       <p>• If <b>LOAD</b> = 1, the register stores D.<br>
       • If LOAD = 0, it keeps the number it had.</p>
       <p>So how do you make a DFF ignore a tick when LOAD = 0? You can't switch its clock off. Every DFF in the computer gets the very same clock, so they all change together, in step. (Real chip designers follow the same rule: fiddling with the clock causes hard-to-find timing bugs.)</p>
       <p>Instead, you control what's waiting at <b>D</b> when the tick comes.</p>
-      <p>Registers are the CPU's scratch paper. Next level, your CPU will keep its running total in one.</p>
+      <p>Registers are the CPU's scratch paper. Soon, your CPU will keep its running total in one.</p>
       ${hint(`<p>A DFF stores whatever arrives at its D on every tick. So to "keep" a bit, feed it its own output back!</p>
         <p>For each bit, a MUX chooses what the DFF gets: its own old value (LOAD = 0) or the new bit from D (LOAD = 1).</p>`)}
     `,
@@ -4129,6 +4197,9 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     romData: [...SAMPLE_MULTIPLY_ROM],
     isaTable: CPU_BEHAVIORS.map(b => ({ mnemonic: b.key, bin: REF_ENCODING[b.key] })),
     asmSource: START_ASM,
+    fails: {},     // level id -> failed tries
+    stash: {},     // level id -> the player's text while they look at the solution
+    wrong: null,   // outputs marked on the board after a failed test
     runTimer: null,
     nodeIdCounter: 1,
     activeRomNodeId: null,
@@ -4173,33 +4244,30 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // id: [ids it needs, column on the map]. Needs come earlier in LEVELS, and all roads lead to Snake.
   const LEVEL_GRAPH = {
     1: [[], 1.5],                                                              // NOT
-    2: [[1], 1.5], 13: [[1], 0.5],                                              // AND, OR
-    17: [[13], 0], 3: [[2, 13], 1], 14: [[2, 13], 2], 10: [[2, 13], 3],            // Zero Detector, XOR, MUX, SR Latch
+    2: [[1], 1.5], 13: [[1], 0.5],                                             // AND, OR
+    3: [[2, 13], 1], 14: [[2, 13], 2], 10: [[2, 13], 3],                       // XOR, MUX, SR Latch
     16: [[3], 1], 15: [[14], 2], 11: [[10], 3],                                // Half Adder, DMUX, D Latch
     4: [[16], 1], 12: [[11], 3],                                               // Full Adder, DFF
     5: [[4], 1], 6: [[12, 14], 3],                                             // 4-Bit Adder, Register
-    18: [[5], 1], 21: [[6], 3],                                                // Subtractor, Playback
-    19: [[14, 17, 18], 0], 27: [[6, 15, 18], 2], 22: [[21], 3],                // ALU, RAM, Loop the Tape
-    24: [[6, 19], 0], 23: [[18, 22], 3],                                       // Datapath, Adding Machine
-    25: [[24], 0], 7: [[17, 23], 3],                                           // Be the Control Unit, CPU Mk I
-    26: [[22, 25], 0], 8: [[7], 3],                                            // Player Piano, Multiply
-    28: [[8, 26, 27], 1.5], 29: [[28], 1.5], 30: [[29], 1.5], 31: [[30], 1.5], // microcode
-    32: [[31], 1.5], 33: [[32], 1.5],
-    34: [[33], 1.5], 35: [[34], 1], 36: [[34], 2], 37: [[36], 2], 38: [[37], 2], 39: [[35, 38], 1.5]   // assembly
+    17: [[5], 0], 18: [[5], 1],                                                // Zero Detector, Subtractor
+    21: [[6], 1.5], 22: [[21], 1.5], 23: [[18, 22], 1.5], 7: [[17, 23], 1.5], 8: [[7], 1.5],   // First CPU
+    19: [[7], 0.5], 27: [[7, 15], 2.5], 24: [[19], 0.5], 25: [[24], 0.5], 26: [[25], 0.5],     // ALU, RAM, Datapath, Control Unit, Player Piano
+    28: [[8, 26, 27], 1.5], 40: [[28], 1.5], 29: [[40], 1.5], 30: [[29], 1.5], 31: [[30], 1.5], 32: [[31], 1.5], 33: [[32], 1.5],   // microcode
+    34: [[33], 1.5], 35: [[34], 1.5], 36: [[35], 1.5], 37: [[36], 1.5], 38: [[37], 1.5], 39: [[38], 1.5]   // assembly
   };
   // Chapters: boxes on the map. Columns and rows are the first and last ones inside.
   const CHAPTERS = [
     { name: 'Logic', why: 'From one gate to a machine that adds.', ids: [1, 2, 13, 3, 14, 15, 16, 4, 5, 17, 18], cols: [0, 2], rows: [0, 6] },
     { name: 'Memory', why: 'Gates that remember.', ids: [10, 11, 12, 6], cols: [3, 3], rows: [2, 5] },
-    { name: 'First CPU', why: 'It follows a list of commands.', ids: [21, 22, 23, 7, 8], cols: [3, 3], rows: [6, 10] },
-    { name: 'CPU Mk II', why: 'The parts of a bigger computer.', ids: [19, 24, 25, 26, 27], cols: [0, 2], rows: [7, 10] },
-    { name: 'Microcode', why: 'Teach it its instructions, one by one.', ids: [28, 29, 30, 31, 32, 33], cols: [0, 3], rows: [11, 16] },
-    { name: 'Snake', why: 'Write the game.', ids: [34, 35, 36, 37, 38, 39], cols: [0, 3], rows: [17, 21] }
+    { name: 'First CPU', why: 'It follows a list of commands.', ids: [21, 22, 23, 7, 8], cols: [0, 3], rows: [7, 11] },
+    { name: 'CPU Mk II', why: 'The parts of a bigger computer.', ids: [19, 24, 25, 26, 27], cols: [0, 3], rows: [12, 15] },
+    { name: 'Microcode', why: 'Teach it its instructions, one by one.', ids: [28, 40, 29, 30, 31, 32, 33], cols: [0, 3], rows: [16, 22] },
+    { name: 'Snake', why: 'Write the game.', ids: [34, 35, 36, 37, 38, 39], cols: [0, 3], rows: [23, 28] }
   ];
-  function levelDepths() {
-    const depth = {};
-    for (const l of LEVELS) depth[l.id] = Math.max(-1, ...levelNeeds(l.id).map(n => depth[n])) + 1;
-    return depth;
+  function levelRows() {   // below everything it needs, and inside its chapter
+    const row = {};
+    for (const l of LEVELS) row[l.id] = Math.max(CHAPTERS.find(c => c.ids.includes(l.id)).rows[0], ...levelNeeds(l.id).map(n => row[n] + 1));
+    return row;
   }
   const levelNeeds = (id) => LEVEL_GRAPH[id][0];
   const levelMissing = (id) => levelNeeds(id).filter(n => !state.solved[n]);
@@ -4221,9 +4289,9 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
 
   function showLevelMap() {
-    const depth = levelDepths(), W = 22;
+    const depth = levelRows(), W = 22;
     // The middle of each row. A chapter that starts below another needs room for its name.
-    const rowY = (r) => 30 + r * 58 + [6, 7, 11, 17].filter(k => r >= k).length * 34;
+    const rowY = (r) => 30 + r * 58 + CHAPTERS.filter(c => c.cols[1] === 3 && c.cols[0] === 0 && r >= c.rows[0]).length * 34;
     const at = (id) => [12.5 + LEVEL_GRAPH[id][1] * 25, rowY(depth[id])];
     const height = rowY(Math.max(...Object.values(depth))) + 32;
     const chapters = CHAPTERS.map(c => {
@@ -5503,9 +5571,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
 
   // The reference solution is a reward: it shows only once the level is solved.
+  // Levels written as text: what's in the editor, and the game's answer. null for boards (those have Undo).
+  const myText = (level) => level.mode === 'micro' ? mcEditor().value : level.mode === 'asm' ? asEditor().value : level.mode === 'software' ? state.asmSource : null;
+  const refText = (level) => level.mode === 'micro' ? level.micro.ref : level.mode === 'asm' ? level.asm.ref : level.refAsm;
   function refreshRefButton() {
     const level = getCurrentLevel();
-    document.getElementById('btn-load-ref').classList.toggle('hidden', !(level && state.solved[level.id] && !level.fixedBoard));
+    document.getElementById('btn-load-ref').classList.toggle('hidden', !(level && canPeek(level)));
+    const mine = level && myText(level) !== null && state.stash[level.id] !== undefined && myText(level) === refText(level);
+    document.getElementById('ref-label').textContent = mine ? 'My Version' : 'See Solution';
     // "Load Level N": start again from your own circuit for the level this one builds on.
     const prev = level && level.startFrom && level.mode !== 'software' && state.savedBoards[level.startFrom];
     const btn = document.getElementById('btn-load-prev');
@@ -5531,7 +5604,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     renderBoard();
     holdCheckpoint = false;
     const boxes = nodeBoxes(), me = boxes.find(q => q.id === id);
-    const spot = freeSpot(me, boxes.filter(q => q !== me), { x0: a.x, y0: a.y, x1: b.x, y1: b.y });
+    const others = boxes.filter(q => q !== me), view = { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
+    // Keep off the wires too, or the part looks connected when it isn't. On a full board, only off the parts.
+    const dots = [...document.querySelectorAll('#wire-group .wire-hit')].flatMap(w => {
+      const len = w.getTotalLength(), n = Math.ceil(len / 20);
+      return Array.from({ length: n + 1 }, (_, k) => { const q = w.getPointAtLength(len * k / n); return { x: q.x, y: q.y, w: 0, h: 0 }; });
+    });
+    const clear = freeSpot(me, [...others, ...dots], view);
+    const spot = clear.outside ? freeSpot(me, others, view) : clear;
     node.x = spot.x;
     node.y = spot.y;
     const el = document.querySelector(`.chip-node[data-node-id="${id}"]`);
@@ -6482,6 +6562,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         if (focused === String(idx)) hitPath.focus({ preventScroll: true });
       }
     });
+    drawWrong();
     refreshValueTip();
   }
 
@@ -6673,7 +6754,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       return {
         pass: !bad, rom, inputs, left: t.name, sub, ticks: bad ? bad.k : exp.length - 1,
         right: bad && bad.unsettled ? `After ${bad.k} tick${bad.k === 1 ? '' : 's'}: ${NEVER_SETTLES}`
-             : bad ? `After ${bad.k} tick${bad.k === 1 ? '' : 's'}: Exp ${bad.key}=${bad.v} | Got ${bad.key}=${fmtVal(bad.got)}`
+             : bad ? `After ${bad.k} tick${bad.k === 1 ? '' : 's'}: Want ${bad.key}=${bad.v} · Got ${bad.key}=${fmtVal(bad.got)}`
                    : (exp.length === 1 ? 'right from the start' : `all ${exp.length - 1} ticks right`)
       };
     });
@@ -6701,7 +6782,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (!pass) allPass = false;
       const expStr = Object.entries(exp).map(([k, v]) => `${k}=${v}`).join(' ');
       const gotStr = unsettled ? NEVER_SETTLES : Object.keys(exp).map(k => `${k}=${fmtVal(out[k])}`).join(' ');
-      return { pass, manualIn: IN, ticks: tape.length, left: `IN = ${IN}`, right: `Exp: ${expStr} | Got: ${gotStr}` };
+      return { pass, manualIn: IN, ticks: tape.length, left: `IN = ${IN}`, right: `Want ${expStr} · Got ${gotStr}` };
     });
     return { allPass, rows, sim: probe };
   }
@@ -6721,7 +6802,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         allPass = false;
         const exp = Object.entries(t.before).map(([k, v]) => `${k}=${v}`).join(' ');
         const got = Object.keys(t.before).map(k => `${k}=${fmtVal(pre[k])}`).join(' ');
-        return { pass: false, left: `#${i + 1} [TICK] ${inStr}`, right: `Before the tick: Exp ${exp} | Got ${got} (changed too early)` };
+        return { pass: false, left: `#${i + 1} [TICK] ${inStr}`, right: `Before the tick: Want ${exp} · Got ${got} (changed too early)` };
       }
       const out = t.tick ? sim.tick(t.inputs) : sim.evaluate(t.inputs);
       const settled = sim.status.settled;
@@ -6731,7 +6812,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (!pass) allPass = false;
       const expStr = Object.entries(expected).map(([k, v]) => `${k}=${v}`).join(' ') || 'settles';
       const gotStr = (Object.keys(expected).map(k => `${k}=${fmtVal(out[k])}`).join(' ') || (settled ? 'settled' : '')) + (settled ? '' : ' (never settles)');
-      return { pass, left: `#${i + 1} ${t.tick ? '[TICK] ' : ''}${inStr}`, right: `Exp: ${expStr} | Got: ${gotStr}` };
+      return { pass, left: `#${i + 1} ${t.tick ? '[TICK] ' : ''}${inStr}`, right: `Want ${expStr} · Got ${gotStr}` };
     });
     if (level.spec) {
       // The listed tests are examples; the real check is every possible input.
@@ -6744,7 +6825,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
           pass,
           load: pass ? null : ex.mismatch.inp,
           left: `Every input (${ex.cases} cases)`,
-          right: pass ? 'all correct' : `Wrong at ${show(ex.mismatch.inp, level.inputs)}: Exp ${show(ex.mismatch.exp, level.outputs)} | Got ${show(ex.mismatch.got, level.outputs)}`
+          right: pass ? 'all correct' : `Wrong at ${show(ex.mismatch.inp, level.inputs)}: Want ${show(ex.mismatch.exp, level.outputs)} · Got ${show(ex.mismatch.got, level.outputs)}`
         });
       }
     }
@@ -6790,7 +6871,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         ticks: r.cycles,
         left: t.name,
         sub: `IN_A=${t.a} IN_B=${t.b} · ${listing}`,
-        right: `Exp: OUT=${t.out} in ${t.cycles} cyc | Got: ${r.unsettled ? `${NEVER_SETTLES} at cycle ${r.cycles}` : `OUT=${fmtVal(r.out.OUT)}${r.halted ? ` in ${r.cycles} cyc` : ', no HALT'}`}`
+        right: `Want OUT=${t.out} in ${t.cycles} ticks · Got ${r.unsettled ? `${NEVER_SETTLES} at tick ${r.cycles}` : `OUT=${fmtVal(r.out.OUT)}${r.halted ? ` in ${r.cycles} ticks` : ', no HALT'}`}`
       };
     });
     return { allPass, rows, sim: probe };
@@ -6809,12 +6890,64 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const pass = r.halted && r.out.OUT === t.expected;
       if (!pass) allPass = false;
       total += r.cycles;
-      return { pass, inputs: { IN_A: t.a, IN_B: t.b }, ticks: r.cycles, left: `${t.a} × ${t.b} = ${t.expected}`, right: r.unsettled ? `Got: ${NEVER_SETTLES} at cycle ${r.cycles}` : `Got: ${fmtVal(r.out.OUT)} (${r.halted ? `${r.cycles} cyc` : 'TIMEOUT'})` };
+      return { pass, inputs: { IN_A: t.a, IN_B: t.b }, ticks: r.cycles, left: `${t.a} × ${t.b} = ${t.expected}`, right: r.unsettled ? `Got ${NEVER_SETTLES} at tick ${r.cycles}` : `Got ${fmtVal(r.out.OUT)} (${r.halted ? `${r.cycles} ticks` : 'never stopped'})` };
     });
     return { allPass, rows, sim, rom: asm.rom, avgCycles: total / level.tests.length };
   }
 
   // ---- UI ----
+  // ---- Help for stuck players ----
+  const PEEK_AFTER = 5;   // different failed tries before the solution is offered
+  let lastTry = '';
+  const canPeek = (level) => !level.fixedBoard && (!!state.solved[level.id] || (state.fails[level.id] || 0) >= PEEK_AFTER);
+  function tryFailed(level) {
+    sfx('fail');
+    const now = JSON.stringify([level.id, state.board.nodes.length ? state.board : 0, state.asmSource, state.microSaved?.[level.id], state.asmSaved?.[level.id]]);
+    if (now !== lastTry) state.fails[level.id] = (state.fails[level.id] || 0) + 1;   // pressing Verify twice is one try
+    lastTry = now;
+    refreshRefButton();
+    queueMicrotask(() => {   // once the result window is there
+      const n = state.fails[level.id], row = [...document.querySelectorAll('#modal-body [data-load-test]')].pop();
+      const show = row && level.mode === 'hardware';
+      const text = state.solved[level.id] ? '' : level.fixedBoard ? (n >= 3 ? 'Stuck? The hints are at the end of the level text: press More.' : '')
+        : n >= PEEK_AFTER ? "You've given this a good try. It's fine to look at a solution and learn from it."
+        : n >= 2 ? `Stuck? The hints are at the end of the level text: press More. After ${PEEK_AFTER} tries you can look at a solution (this was try ${n}).` : '';
+      if (!show && !text) return;
+      const box = document.createElement('div');
+      box.className = 'p-2.5 rounded-lg bg-sky-950/40 border border-sky-800 font-sans text-sm text-slate-200 space-y-2';
+      box.innerHTML = `${text ? `<p>${text}</p>` : ''}<div class="flex flex-wrap gap-2">
+        ${show ? '<button data-help="show" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">Show me what went wrong</button>' : ''}
+        ${text && !level.fixedBoard && n >= PEEK_AFTER ? '<button data-help="peek" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-xs font-semibold">See a solution</button>' : ''}</div>`;
+      document.getElementById('modal-body').appendChild(box);
+      box.querySelector('[data-help="show"]')?.addEventListener('click', () => row.click());
+      box.querySelector('[data-help="peek"]')?.addEventListener('click', () => {
+        document.getElementById('result-modal').classList.add('hidden');
+        document.getElementById('btn-load-ref').click();
+      });
+    });
+  }
+
+  // After a failed test is put on the board: mark each wrong output, and the wire that feeds it.
+  const boardNow = () => JSON.stringify([state.manualInputs, state.board.wires, state.tickCount]);
+  function markWrong(expected) {
+    const out = state.sim.outputs();
+    const names = Object.keys(expected || {}).filter(k => out[k] !== expected[k]);
+    state.wrong = names.length ? { want: Object.fromEntries(names.map(k => [k, expected[k]])), at: boardNow() } : null;
+    drawWrong();
+    if (names.length) showToast(`${names.map(k => `${k} should be ${expected[k]}, but it's ${out[k] === null ? 'X (unknown)' : out[k]}`).join('. ')}. Follow the red wire back to find out why.`, 'error', 7000);
+  }
+  function drawWrong() {
+    if (state.wrong && state.wrong.at !== boardNow()) state.wrong = null;   // something changed: the mark is old news
+    document.querySelectorAll('#node-layer .wrong-out').forEach(el => { el.classList.remove('wrong-out'); delete el.dataset.want; });
+    if (!state.wrong) return;
+    for (const node of state.board.nodes) {
+      if (node.type !== 'OUTPUT' || !(node.pinName in state.wrong.want)) continue;
+      const el = document.querySelector(`.chip-node[data-node-id="${node.id}"]`);
+      if (el) { el.classList.add('wrong-out'); el.dataset.want = `should be ${state.wrong.want[node.pinName]}`; }
+      state.board.wires.forEach((w, i) => { if (w.to === node.id) document.querySelector(`.wire-hit[data-wire="${i}"]`)?.previousSibling?.classList.add('wrong-wire'); });
+    }
+  }
+
   function testRowsHtml(allRows) {
     // Checking stops at the first failure: list the rows up to it.
     const cut = allRows.findIndex(r => !r.pass);
@@ -6832,15 +6965,23 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     `).join('') + note;
   }
 
+  // How small each chip can be, in NANDs. The self-test builds the ones the game's answers don't reach.
+  const NAND_GOAL = { 1: 1, 2: 2, 13: 3, 3: 4, 14: 4, 15: 4, 16: 5, 4: 9, 5: 36, 17: 10, 18: 41, 10: 4, 11: 4, 12: 9 };
+  function sizeNoteHtml(level, m) {
+    const goal = NAND_GOAL[level.id], n = m.nandCount;
+    const note = !goal ? '' : n <= goal ? " That's as small as the game knows how to make it!" : ` It can be done with <b class="text-sky-300">${goal}</b>, if you like a puzzle.`;
+    return `<div class="p-2.5 mb-2 rounded-lg bg-slate-950 border border-emerald-700/70 text-slate-200">Yours takes <b class="text-sky-300">${n} NAND${n === 1 ? '' : 's'}</b>, counting the ones inside your chips.${note}</div>`;
+  }
+
   function floatingBannerHtml(sim) {
     if (!sim || sim.floatingInputs.length === 0) return '';
     return `
       <div class="p-3 rounded-lg bg-amber-950/50 border border-amber-500/70 text-amber-200 space-y-1">
-        <div class="font-bold text-amber-300">&#9888; Floating Input Warning (${sim.floatingInputs.length})</div>
+        <div class="font-bold text-amber-300">Something isn't connected (${sim.floatingInputs.length})</div>
         <div class="text-[11px] leading-relaxed">
-          In real digital hardware, unconnected inputs do <strong>not</strong> default to 0—they float in an undefined state (<code class="text-amber-300">X</code>). Wire every input to a signal, <code class="text-amber-300">GND (0)</code>, or <code class="text-amber-300">VCC (1)</code>.
+          A pin with no wire isn't 0. Nobody knows what it is, so it shows <code class="text-amber-300">X</code>. Give every input a wire: from another part, from <code class="text-amber-300">GND</code> (always 0) or from <code class="text-amber-300">VCC</code> (always 1).
         </div>
-        <div class="text-[10px] text-amber-400/90 pt-0.5">Unconnected: ${esc(sim.floatingInputs.slice(0, 8).join(', '))}${sim.floatingInputs.length > 8 ? '…' : ''}</div>
+        <div class="text-[10px] text-amber-400/90 pt-0.5">No wire yet: ${esc(sim.floatingInputs.slice(0, 8).join(', '))}${sim.floatingInputs.length > 8 ? '…' : ''}</div>
       </div>
     `;
   }
@@ -6892,11 +7033,13 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       renderBoard();
       evaluateAndRedraw();
       showToast(`Replayed clock to test case #${testIndex + 1}`, 'info');
+      markWrong(t.expected);
     } else {
       state.manualInputs = { ...t.inputs };
       renderBoard();
       evaluateAndRedraw();
       showToast(`Loaded test case #${testIndex + 1} inputs`, 'info');
+      markWrong(t.expected);
     }
   }
 
@@ -7157,12 +7300,12 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const wallClock = (res.avgCycles * m.criticalPath).toFixed(1);
       const scorecard = res.allPass ? `
         <div class="mt-3 p-3 rounded-lg bg-slate-950 border border-emerald-700/70">
-          <div class="text-emerald-400 font-bold mb-2 uppercase tracking-wider text-[11px]">Engineering Scorecard</div>
+          <div class="text-emerald-400 font-bold mb-2 uppercase tracking-wider text-[11px]">How good is it?</div>
           <div class="grid grid-cols-2 gap-2 text-xs">
-            <div class="p-2 rounded bg-slate-900 border border-slate-800"><div class="text-slate-400 text-[10px]">SILICON AREA</div><div class="text-emerald-400 font-bold text-sm">${m.nandCount} NANDs</div></div>
-            <div class="p-2 rounded bg-slate-900 border border-slate-800"><div class="text-slate-400 text-[10px]">CRITICAL PATH</div><div class="text-amber-400 font-bold text-sm">${m.criticalPath} d</div></div>
-            <div class="p-2 rounded bg-slate-900 border border-slate-800"><div class="text-slate-400 text-[10px]">AVG CYCLES</div><div class="text-sky-400 font-bold text-sm">${avgCycles}</div></div>
-            <div class="p-2 rounded bg-slate-900 border border-slate-800"><div class="text-slate-400 text-[10px]">WALL-CLOCK TIME</div><div class="text-violet-400 font-bold text-sm">${wallClock}</div></div>
+            <div class="p-2 rounded bg-slate-900 border border-slate-800"><div class="text-slate-400 text-[10px]">SIZE</div><div class="text-emerald-400 font-bold text-sm">${m.nandCount} NANDs</div></div>
+            <div class="p-2 rounded bg-slate-900 border border-slate-800"><div class="text-slate-400 text-[10px]">SLOWEST PATH</div><div class="text-amber-400 font-bold text-sm">${m.criticalPath} gates</div></div>
+            <div class="p-2 rounded bg-slate-900 border border-slate-800"><div class="text-slate-400 text-[10px]">TICKS, ON AVERAGE</div><div class="text-sky-400 font-bold text-sm">${avgCycles}</div></div>
+            <div class="p-2 rounded bg-slate-900 border border-slate-800"><div class="text-slate-400 text-[10px]">TIME (TICKS × PATH)</div><div class="text-violet-400 font-bold text-sm">${wallClock}</div></div>
           </div>
         </div>
       ` : '';
@@ -7176,11 +7319,11 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
             <div class="text-[11px] leading-relaxed">So far the game chose your opcodes. In Architect mode you pick them yourself in the CPU Mk I level, then name your instructions in the Multiply level. Any design works, as long as the CPU does what the tests ask. Switch it on with the <strong>Architect</strong> button at the top.</div>
           </div>`;
       }
-      if (res.allPass) markSolved(level); else sfx('fail');
+      if (res.allPass) markSolved(level); else tryFailed(level);
       const cpuNote = activeCpu().own ? 'your CPU Mk I' : 'the reference CPU Mk I (beat the CPU Mk I level to use your own)';
       showModal(res.allPass ? 'Multiply Verified!' : 'Some Tests Failed', `
         <div class="text-[11px] text-slate-400">Running on ${cpuNote}. Click a test case to load its inputs:</div>
-        <div class="space-y-1.5">${testRowsHtml(res.rows)}</div>${scorecard}${unlockNote}`, false);
+        <div class="space-y-1.5">${testRowsHtml(res.rows)}</div>${scorecard}${unlockNote}`, res.allPass);
       bindModalTestRows(level);
       return;
     }
@@ -7208,13 +7351,13 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         markSolved(level);
         const encStr = CPU_BEHAVIORS.map(b => `${b.key}=${usedEnc[b.key]}`).join(', ');
         showModal('CPU Mk I Works!', `
-          <div class="text-emerald-300">Every behaviour test passed using ${isArchitect() ? '<strong>your</strong> ' : 'the '}opcodes (${esc(encStr)}): ${state.sim.metrics.nandCount} NANDs, critical path ${state.sim.metrics.criticalPath}.</div>
+          <div class="text-emerald-300">Every behaviour test passed using ${isArchitect() ? '<strong>your</strong> ' : 'the '}opcodes (${esc(encStr)}): ${state.sim.metrics.nandCount} NANDs, slowest path ${state.sim.metrics.criticalPath} gates.</div>
           <div class="text-slate-300">The Multiply level will run on this exact circuit.</div>
           <div class="space-y-1.5">${rows}</div>
         `, true);
       } else {
-        sfx('fail');
-        showModal(res.allPass ? 'Tests Passed (Fix Floating Inputs)' : 'CPU Tests Failed', `
+        tryFailed(level);
+        showModal(res.allPass ? 'Almost! Something Isn\'t Connected' : 'Not Yet', `
           ${floatingBanner}
           <div class="text-[11px] text-slate-400">Click a test to load its program into ROM16 and its inputs onto the board, then Tick through it:</div>
           <div class="space-y-1.5">${rows}</div>
@@ -7233,7 +7376,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (level.manual) state.savedTape = state.tape.map(st => ({ ...st }));   // Player piano starts from it
       markSolved(level);
       showModal(`Level ${state.currentLevelIdx + 1} Passed!`, `
-        <div class="text-emerald-300 mb-2">It works. (${res.sim.metrics.nandCount} NANDs.)</div>
+        <div class="text-emerald-300 mb-2">It works.</div>
+        ${sizeNoteHtml(level, res.sim.metrics)}
         ${level.passNote ? `<div class="text-slate-300 mb-2">${esc(level.passNote)}</div>` : ''}
         <div class="space-y-1.5">${rows}</div>
       `, state.currentLevelIdx < LEVELS.length - 1);
@@ -7243,13 +7387,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       renderToolbox();
       markSolved(level);
       showModal(`Level ${state.currentLevelIdx + 1} Passed — ${level.chipName} Unlocked!`, `
-        <div class="text-emerald-300 mb-2"><strong>${level.chipName}</strong> has been frozen as a reusable black-box chip in your toolbox (${res.sim.metrics.nandCount} NANDs, ${res.sim.metrics.hasLoop ? 'with a feedback loop' : `Critical Path ${res.sim.metrics.criticalPath}`}).</div>
+        <div class="text-emerald-300 mb-2"><strong>${level.chipName}</strong> is now a chip in your toolbox.</div>
+        ${sizeNoteHtml(level, res.sim.metrics)}
         <div class="text-[11px] text-slate-400">Click any test case to inspect it on the board:</div>
         <div class="space-y-1.5">${rows}</div>
       `, state.currentLevelIdx < LEVELS.length - 1);
     } else {
-      sfx('fail');
-      showModal(res.allPass ? 'Tests Passed (Fix Floating Inputs)' : 'Verification Failed', `
+      tryFailed(level);
+      showModal(res.allPass ? 'Almost! Something Isn\'t Connected' : 'Not Yet', `
         ${floatingBanner}
         <div class="text-[11px] text-slate-400">Click any test case row to load its inputs onto the board:</div>
         <div class="space-y-1.5">${rows}</div>
@@ -7267,6 +7412,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
           renderBoard();
           evaluateAndRedraw();
           showToast('Loaded the input where your chip is wrong.', 'info');
+          if (level.spec) markWrong(level.spec(state.manualInputs));
           return;
         }
         const i = parseInt(btn.dataset.loadTest, 10);
@@ -7388,6 +7534,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       architectUnlocked: state.architectUnlocked,
       architectMode: state.architectMode,
       asmSource: state.asmSource,
+      fails: state.fails,
+      stash: state.stash,
       romData: state.romData,
       savedTape: state.savedTape || null,
       microSaved: state.microSaved || {},
@@ -7426,6 +7574,9 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       state.architectUnlocked = !!d.architectUnlocked || !!(d.solved && d.solved[8]); // older saves
       state.architectMode = state.architectUnlocked && !!d.architectMode;
       if (typeof d.asmSource === 'string') state.asmSource = d.asmSource;
+      if (d.fails && typeof d.fails === 'object') state.fails = d.fails;
+      if (d.stash && typeof d.stash === 'object') state.stash = d.stash;
+      if (state.solved[29] && !state.solved[40]) state.solved[40] = true;   // First Instruction used to be part of Dispatch
       // Older versions opened Multiply with the answer already typed in.
       if (state.asmSource === REF_ASM && !(d.solved && d.solved[8])) state.asmSource = START_ASM;
       if (Array.isArray(d.romData) && d.romData.length === 16) state.romData = d.romData;
@@ -7776,7 +7927,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const res = runMicroTests(level, mcEditor().value);
     if (res.error) {
       mcReset();
-      sfx('fail');
+      tryFailed(level);
       showModal('Microcode Error', `<div class="text-rose-400">${esc(res.error)}</div>`, false);
       return;
     }
@@ -7821,7 +7972,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         <div class="p-2.5 rounded-lg bg-slate-950 border border-emerald-700/70 text-slate-200">Your routine takes <b class="text-sky-300">${tp} ticks</b> per instruction. ${speed}</div>
         ${rowsHtml}`, state.currentLevelIdx < LEVELS.length - 1);
     } else {
-      sfx('fail');
+      tryFailed(level);
       showModal('Not Yet', `
         <div class="text-[11px] text-slate-400">The machine stopped where it went wrong. Close this window to look at the diagram.</div>
         ${rowsHtml}`, false);
@@ -8043,7 +8194,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     asReset();
     const res = runAsmTests(level, asEditor().value, as.micro, level.asm.game && as.game.before);
     if (res.error) {
-      sfx('fail');
+      tryFailed(level);
       showModal('Assembly Error', `<div class="text-rose-400">${esc(res.error)}</div>`, false);
       return;
     }
@@ -8098,7 +8249,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       showModal(`${level.title} Works!`, `
         <div class="text-emerald-300">${esc(level.asm.winText)}</div>${rowsHtml}`, state.currentLevelIdx < LEVELS.length - 1);
     } else {
-      sfx('fail');
+      tryFailed(level);
       showModal('Not Yet', rowsHtml, false);
     }
   }
@@ -8618,21 +8769,29 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     check('Fetch: two values on the S bus is an error', () => /S bus/.test(runMicroTests(FETCH, 'fetch: PC -> MAR ; MEM -> IR ; fetch').error || '') || 'no error');
     check('Fetch: no "fetch" at the end never finishes', () => /past the last line/.test(failed(runMicroTests(FETCH, 'fetch: PC -> MAR ; PC + 1 -> PC\nMEM -> IR'))) || 'no error');
     check('Fetch: dispatch is not allowed yet', () => /dispatch/.test(runMicroTests(FETCH, 'fetch: PC -> MAR ; PC + 1 -> PC\nMEM -> IR ; dispatch src').error || '') || 'allowed');
+    const COPY = levelById(40);
+    check('First Instruction: reference passes in 3 ticks', () => {
+      const r = runMicroTests(COPY, COPY.micro.ref);
+      return (r.allPass && r.ticksPer === 3) || r.error || failed(r);
+    });
+    check('First Instruction: the start text and a wrong copy fail', () =>
+      (!runMicroTests(COPY, COPY.micro.start(FETCH.micro.ref)).allPass && !runMicroTests(COPY, COPY.micro.ref.replace('Rs -> Rd', 'Rd -> Rs')).allPass) || 'passed');
+    check('Dispatch: the copy line alone fails on HALT', () => /HALT|PC/.test(failed(runMicroTests(levelById(29), COPY.micro.ref))) || 'passed');
     const MOV1 = levelById(29);
-    check('First Instruction: reference passes in 4 ticks', () => {
+    check('Dispatch: reference passes in 4 ticks', () => {
       const r = runMicroTests(MOV1, MOV1.micro.ref);
       return (r.allPass && r.ticksPer === 4) || r.error || failed(r);
     });
-    check('First Instruction: the full Mk II microcode passes too', () => runMicroTests(MOV1, MK2_FULL_MICROCODE).allPass || failed(runMicroTests(MOV1, MK2_FULL_MICROCODE)));
-    check('First Instruction: the start text (from the Fetch answer) says what to fill in', () => {
+    check('Dispatch: the full Mk II microcode passes too', () => runMicroTests(MOV1, MK2_FULL_MICROCODE).allPass || failed(runMicroTests(MOV1, MK2_FULL_MICROCODE)));
+    check('Dispatch: the start text (from the Fetch answer) says what to fill in', () => {
       const r = runMicroTests(MOV1, MOV1.micro.start(FETCH.micro.ref));
       return /src0/.test(r.error || '') || r.error || 'no error';
     });
-    check('First Instruction: fetch without dispatch fails', () =>
+    check('Dispatch: fetch without dispatch fails', () =>
       !runMicroTests(MOV1, MOV1.micro.ref.replace('dispatch src', 'fetch')).allPass || 'passed');
-    check('First Instruction: reading Rd instead of Rs fails', () =>
+    check('Dispatch: reading Rd instead of Rs fails', () =>
       !runMicroTests(MOV1, MOV1.micro.ref.replace('Rs -> T', 'Rd -> T')).allPass || 'passed');
-    check('First Instruction: writing Rs instead of Rd fails', () =>
+    check('Dispatch: writing Rs instead of Rd fails', () =>
       !runMicroTests(MOV1, MOV1.micro.ref.replace('T -> Rd', 'T -> Rs')).allPass || 'passed');
     check('Test programs: labels and #n assemble to (PC)+ with the value after', () => {
       const w = mk2Program(['MOV #5, R0', 'x: JNZ #x', 7], 10);
@@ -8890,12 +9049,35 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
       return (next === LEVELS.length && last === LEVELS.length && open === '1,2,13') || `${next} ${last} ${open}`;
     });
     check('Chapters: every level is in one, inside its box', () => {
-      const d = levelDepths(), bad = LEVELS.filter(l => {
+      const d = levelRows(), bad = LEVELS.filter(l => {
         const c = CHAPTERS.filter(q => q.ids.includes(l.id)), col = LEVEL_GRAPH[l.id][1];
         return c.length !== 1 || col < c[0].cols[0] || col > c[0].cols[1] || d[l.id] < c[0].rows[0] || d[l.id] > c[0].rows[1];
       });
       return !bad.length || bad.map(l => l.title).join(', ');
     });
+    // Small versions made only of NANDs, to back up the numbers in NAND_GOAL.
+    const nandBoard = (id, gates, outs) => {
+      const b = createEmptyBoardForLevel(levelById(id)), src = (n) => b.nodes.some(q => q.id === n) ? n : `in_${n}`;
+      gates.forEach(([g]) => b.nodes.push({ id: g, type: 'NAND', x: 0, y: 0 }));
+      gates.forEach(([g, p, q]) => b.wires.push({ from: src(p), fromPin: 'OUT', to: g, toPin: 'A' }, { from: src(q), fromPin: 'OUT', to: g, toPin: 'B' }));
+      Object.entries(outs).forEach(([o, g]) => b.wires.push({ from: g, fromPin: 'OUT', to: `out_${o}`, toPin: 'IN' }));
+      return b;
+    };
+    const SMALL = {
+      15: nandBoard(15, [['x', 'IN', 'SEL'], ['b', 'x', 'x'], ['y', 'IN', 'x'], ['a', 'y', 'y']], { A: 'a', B: 'b' }),
+      16: nandBoard(16, [['x', 'A', 'B'], ['y', 'A', 'x'], ['z', 'B', 'x'], ['s', 'y', 'z'], ['c', 'x', 'x']], { SUM: 's', CARRY: 'c' }),
+      4: nandBoard(4, [['x', 'A', 'B'], ['y', 'A', 'x'], ['z', 'B', 'x'], ['h', 'y', 'z'], ['x2', 'h', 'CIN'], ['y2', 'h', 'x2'], ['z2', 'CIN', 'x2'], ['s', 'y2', 'z2'], ['c', 'x', 'x2']], { SUM: 's', COUT: 'c' }),
+      11: nandBoard(11, [['s', 'D', 'EN'], ['r', 's', 'EN'], ['q', 's', 'p'], ['p', 'r', 'q']], { Q: 'q' }),
+      12: nandBoard(12, [['n', 'CLK', 'CLK'], ['s', 'D', 'n'], ['r', 's', 'n'], ['m', 's', 'k'], ['k', 'r', 'm'], ['t', 'm', 'CLK'], ['u', 't', 'CLK'], ['q', 't', 'p'], ['p', 'u', 'q']], { Q: 'q' })
+    };
+    for (const id of Object.keys(NAND_GOAL).map(Number)) {
+      if (id === 5 || id === 18) continue;   // these are made of full adders: 4 x 9, and 5 NOTs more
+      check(`${levelById(id).title}: ${NAND_GOAL[id]} NANDs are enough`, () => {
+        const r = runHardwareTests(levelById(id), SMALL[id] || levelById(id).refSolution());
+        const n = r.sim.metrics.nandCount;
+        return (r.allPass && n === NAND_GOAL[id]) || `${n} NANDs, ${(r.rows.find(q => !q.pass) || {}).right || 'passes'}`;
+      });
+    }
     check('Multiply does not start solved', () => {
       const r = runProgramTests(levelById(8), levelById(CPU_LEVEL_ID).refSolution(), CPU_BEHAVIORS.map(b => ({ mnemonic: b.key, bin: REF_ENCODING[b.key] })), START_ASM);
       return !r.error && !r.allPass;
@@ -9155,6 +9337,7 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
       state.tickCount = 0;
       rebuildSim();
       renderBoard();
+      fitBoardToView();
       evaluateAndRedraw();
     });
 
@@ -9174,6 +9357,20 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
 
     document.getElementById('btn-load-ref').addEventListener('click', () => {
       const level = getCurrentLevel();
+      // Text levels: this button switches between the player's version and the game's.
+      const mine = myText(level), back = mine !== null && mine === refText(level) ? state.stash[level.id] : undefined;
+      if (mine !== null && back === undefined && mine !== refText(level)) state.stash[level.id] = mine;
+      setTimeout(refreshRefButton, 0);
+      if (back !== undefined) {
+        if (level.mode === 'software') { state.asmSource = back; document.getElementById('asm-editor').value = back; }
+        else {
+          const ed = level.mode === 'micro' ? mcEditor() : asEditor();
+          ed.value = back;
+          ed.dispatchEvent(new Event('input'));
+        }
+        showToast('Your own version is back.', 'info');
+        return;
+      }
       if (level.mode === 'micro') {
         mcEditor().value = level.micro.ref;
         mcEditor().dispatchEvent(new Event('input'));
