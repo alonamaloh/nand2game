@@ -3437,8 +3437,8 @@
     const node = {
       id,
       type,
-      x: Math.max(20, snap(center.x - 60 + jitter)),
-      y: Math.max(20, snap(center.y - 40 + jitter))
+      x: snap(center.x - 60 + jitter),
+      y: snap(center.y - 40 + jitter)
     };
     if (type === 'CONST4') node.config = { val: 1 };
     state.board.nodes.push(node);
@@ -5759,8 +5759,8 @@
         const dx = (e.clientX - state.dragOp.startX) / state.view.scale;
         const dy = (e.clientY - state.dragOp.startY) / state.view.scale;
         if (Math.hypot(dx, dy) > 4) state.dragOp.moved = true;
-        state.dragOp.node.x = Math.max(0, snap(state.dragOp.origX + dx, e.altKey));
-        state.dragOp.node.y = Math.max(0, snap(state.dragOp.origY + dy, e.altKey));
+        state.dragOp.node.x = snap(state.dragOp.origX + dx, e.altKey);
+        state.dragOp.node.y = snap(state.dragOp.origY + dy, e.altKey);
         state.dragOp.el.style.left = `${state.dragOp.node.x}px`;
         state.dragOp.el.style.top = `${state.dragOp.node.y}px`;
         evaluateAndRedraw();
