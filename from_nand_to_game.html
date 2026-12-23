@@ -3496,7 +3496,7 @@
   };
   function gateNodeHtml(node, def) {
     const g = GATE_SHAPES[node.type];
-    const stroke = '#cbd5e1';   // every gate symbol in the same colour
+    const stroke = '#475569';   // the grey of a wire carrying 0
     const fill = 'rgba(15,23,42,0.95)';
     const pin = (dir, name, x, y) => `
       <div class="pin-hit" style="position:absolute;left:${x - 15}px;top:${y - 15}px" data-node="${node.id}" data-dir="${dir}" data-pin="${name}" data-bits="1">
