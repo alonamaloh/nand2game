@@ -160,6 +160,10 @@
       transform: scale(1.2);
     }
 
+    .map-fresh { border-color: #fbbf24 !important; animation: map-fresh 1.4s ease-in-out infinite; }
+    @keyframes map-fresh { 50% { box-shadow: 0 0 16px 2px rgba(251, 191, 36, 0.65); } }
+    @media (prefers-reduced-motion: reduce) { .map-fresh { animation: none; box-shadow: 0 0 12px rgba(251, 191, 36, 0.6); } }
+
     /* Wires */
     .wire-visible {
       fill: none;
@@ -566,6 +570,13 @@
 
   <!-- VERIFICATION & SCORECARD MODAL -->
   <!-- The ending, shown after the last level -->
+  <!-- The opening: Snake, running on the machine the player is about to build -->
+  <div id="intro" class="hidden fixed inset-0 z-[70] bg-black text-slate-100 flex-col items-center justify-center gap-[2.5vh] p-5 text-center" role="dialog" aria-modal="true" aria-labelledby="intro-title">
+    <svg id="intro-screen" viewBox="0 0 160 160" role="img" aria-label="A game of Snake playing by itself" style="width:min(88vw,56vh);height:min(88vw,56vh)"></svg>
+    <h2 id="intro-title" class="text-xl sm:text-3xl font-semibold">You will build the computer this game runs on.</h2>
+    <p class="text-sm sm:text-base text-slate-400 max-w-xl">First the chips, then the CPU, then the game itself. You start with one tiny part: a NAND gate.</p>
+    <button id="btn-intro-start" class="px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Start building</button>
+  </div>
   <div id="ending" class="hidden fixed inset-0 z-[70] bg-black text-slate-100 overflow-hidden select-none" role="dialog" aria-label="The ending">
     <div id="ending-stage"></div>
     <div class="absolute inset-x-0 bottom-0 h-[20vh] flex flex-col items-center justify-center gap-1.5 px-4 text-center pointer-events-none">
@@ -593,7 +604,7 @@
           Close
         </button>
         <button id="btn-modal-next" class="hidden px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">
-          Next Level &rarr;
+          Back to the Map
         </button>
       </div>
     </div>
@@ -4176,6 +4187,20 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     32: [[31], 1.5], 33: [[32], 1.5],
     34: [[33], 1.5], 35: [[34], 1], 36: [[34], 2], 37: [[36], 2], 38: [[37], 2], 39: [[35, 38], 1.5]   // assembly
   };
+  // Chapters: boxes on the map. Columns and rows are the first and last ones inside.
+  const CHAPTERS = [
+    { name: 'Logic', why: 'From one gate to a machine that adds.', ids: [1, 2, 13, 3, 14, 15, 16, 4, 5, 17, 18], cols: [0, 2], rows: [0, 6] },
+    { name: 'Memory', why: 'Gates that remember.', ids: [10, 11, 12, 6], cols: [3, 3], rows: [2, 5] },
+    { name: 'First CPU', why: 'It follows a list of commands.', ids: [21, 22, 23, 7, 8], cols: [3, 3], rows: [6, 10] },
+    { name: 'CPU Mk II', why: 'The parts of a bigger computer.', ids: [19, 24, 25, 26, 27], cols: [0, 2], rows: [7, 10] },
+    { name: 'Microcode', why: 'Teach it its instructions, one by one.', ids: [28, 29, 30, 31, 32, 33], cols: [0, 3], rows: [11, 16] },
+    { name: 'Snake', why: 'Write the game.', ids: [34, 35, 36, 37, 38, 39], cols: [0, 3], rows: [17, 21] }
+  ];
+  function levelDepths() {
+    const depth = {};
+    for (const l of LEVELS) depth[l.id] = Math.max(-1, ...levelNeeds(l.id).map(n => depth[n])) + 1;
+    return depth;
+  }
   const levelNeeds = (id) => LEVEL_GRAPH[id][0];
   const levelMissing = (id) => levelNeeds(id).filter(n => !state.solved[n]);
   const levelOpen = (id) => !!state.solved[id] || levelMissing(id).length === 0;
@@ -4183,7 +4208,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     for (const n of levelNeeds(id)) if (!set.has(n)) { set.add(n); levelAncestors(n, set); }
     return set;
   }
-  // Where "Next Level" goes: the next open level not solved yet, else an earlier one, else just the next.
+  // Where a save on a locked level goes: the next open level not solved yet, else an earlier one.
   function nextLevelIdx(cur) {
     const fresh = LEVELS.map((l, i) => i).filter(i => i !== cur && !state.solved[LEVELS[i].id] && levelOpen(LEVELS[i].id));
     return fresh.find(i => i > cur) ?? fresh[0] ?? Math.min(cur + 1, LEVELS.length - 1);
@@ -4196,31 +4221,47 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
 
   function showLevelMap() {
-    const depth = {}, ROW = 58, W = 23.5;
-    for (const l of LEVELS) depth[l.id] = Math.max(-1, ...levelNeeds(l.id).map(n => depth[n])) + 1;
-    const at = (id) => [12.5 + LEVEL_GRAPH[id][1] * 25, depth[id] * ROW + 22];
-    const height = Math.max(...Object.values(depth)) * ROW + 44;
+    const depth = levelDepths(), W = 22;
+    // The middle of each row. A chapter that starts below another needs room for its name.
+    const rowY = (r) => 30 + r * 58 + [6, 7, 11, 17].filter(k => r >= k).length * 34;
+    const at = (id) => [12.5 + LEVEL_GRAPH[id][1] * 25, rowY(depth[id])];
+    const height = rowY(Math.max(...Object.values(depth))) + 32;
+    const chapters = CHAPTERS.map(c => {
+      const done = c.ids.filter(id => state.solved[id]).length, all = done === c.ids.length;
+      const top = rowY(c.rows[0]) - (c.rows[0] ? 52 : 28), wide = c.cols[1] > c.cols[0];
+      return `<div class="absolute rounded-xl border ${all ? 'border-emerald-700 bg-emerald-500/10' : done ? 'border-sky-800 bg-sky-500/5' : 'border-slate-800 bg-slate-950/40'}"
+        style="left:${c.cols[0] * 25 + 0.4}%;width:${(c.cols[1] - c.cols[0] + 1) * 25 - 0.8}%;top:${top}px;height:${rowY(c.rows[1]) + 28 - top}px" title="${esc(c.why)}">
+        <div class="relative z-[1] w-fit ml-1.5 mt-1 px-1 rounded bg-slate-950/70 font-sans text-[11px] sm:text-[13px] leading-tight ${wide && !c.rows[0] ? 'max-w-[30%] sm:max-w-[33%]' : 'truncate'}"><b class="${all ? 'text-emerald-300' : 'text-slate-200'}">${c.name}</b>
+        <span class="font-mono text-slate-400">${done}/${c.ids.length}</span>${wide ? ` <span class="text-slate-400 hidden sm:inline">${esc(c.why)}</span>` : ''}</div></div>`;
+    }).join('');
     const lines = LEVELS.flatMap(l => levelNeeds(l.id).map(n => {
       const [x1, y1] = at(n), [x2, y2] = at(l.id);
       return `<path d="M${x1} ${y1} C${x1} ${y1 + 34} ${x2} ${y2 - 34} ${x2} ${y2}" fill="none" stroke="${state.solved[n] ? '#059669' : '#334155'}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
     })).join('');
+    // Solving the current level opened these: they glow.
+    const now = getCurrentLevel().id;
+    const fresh = LEVELS.filter(l => state.solved[now] && !state.solved[l.id] && levelNeeds(l.id).includes(now) && levelOpen(l.id));
+    const count = LEVELS.filter(l => state.solved[l.id]).length;
     const nodes = LEVELS.map((l, i) => {
       const [x, y] = at(l.id), done = state.solved[l.id], open = levelOpen(l.id), here = i === state.currentLevelIdx;
       const look = done ? 'bg-emerald-950 border-emerald-600 text-emerald-200 hover:bg-emerald-900'
         : open ? 'bg-sky-900 border-sky-400 text-white font-bold hover:bg-sky-800' : 'bg-slate-900 border-slate-700 text-slate-500';
       const status = done ? 'solved' : open ? 'open' : `locked, needs ${levelMissing(l.id).map(n => levelById(n).title).join(' and ')}`;
       return `<button data-map-level="${i}" ${open ? '' : 'aria-disabled="true"'} ${here ? 'aria-current="true"' : ''} title="${esc(status)}" aria-label="${esc(`${levelLabel(i)}: ${status}`)}"
-        class="absolute flex items-center justify-center text-center px-1 rounded-lg border font-sans text-[11px] sm:text-[13px] leading-tight ${look} ${here ? 'ring-2 ring-pink-400' : ''}"
+        class="absolute flex items-center justify-center text-center px-1 rounded-lg border font-sans text-[10px] leading-[1.15] sm:text-[13px] sm:leading-tight ${look} ${here ? 'ring-2 ring-pink-400' : ''} ${fresh.includes(l) ? 'map-fresh' : ''}"
         style="left:${x - W / 2}%;width:${W}%;top:${y - 20}px;height:40px"><span>${done ? '✓' : open ? '' : '🔒'} <span class="font-mono opacity-60">${i + 1}</span> ${esc(l.title.replace('First Program — ', ''))}</span></button>`;
     }).join('');
     showModal('Level Map', `<p class="font-sans text-sm text-slate-300">A level opens when you've solved the ones that lead to it. Press a level to go there.</p>
-      <div class="relative" style="height:${height}px"><svg class="absolute inset-0 w-full h-full" viewBox="0 0 100 ${height}" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>${nodes}</div>`, false, true);
+      <p class="font-sans text-sm text-emerald-300">${count} of ${LEVELS.length} solved.${fresh.length ? ` <span class="text-amber-300">${esc(levelById(now).title)} opened: ${esc(fresh.map(l => l.title).join(', '))}.</span>` : ''}
+        <button id="btn-map-intro" class="ml-1 text-slate-400 underline hover:text-slate-200">Watch the opening</button></p>
+      <div class="relative" style="height:${height}px">${chapters}<svg class="absolute inset-0 w-full h-full" viewBox="0 0 100 ${height}" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>${nodes}</div>`, false, true);
     document.querySelectorAll('[data-map-level]').forEach(b => b.addEventListener('click', () => {
       const i = +b.dataset.mapLevel, missing = levelMissing(LEVELS[i].id);
       if (!levelOpen(LEVELS[i].id)) { showToast(`Locked. First solve: ${missing.map(n => levelById(n).title).join(', ')}.`, 'info'); return; }
       document.getElementById('result-modal').classList.add('hidden');
       if (i !== state.currentLevelIdx) loadLevel(i);
     }));
+    document.getElementById('btn-map-intro').addEventListener('click', playIntro);
     const here = document.querySelector('[data-map-level][aria-current]');
     here?.scrollIntoView({ block: 'center' });
     here?.focus({ preventScroll: true });
@@ -8209,6 +8250,41 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     } catch (e) { /* no audio: stay quiet */ }
   }
 
+  // A big Snake screen in an svg. Returns the function that draws a machine's screen memory on it.
+  function snakeScreen(svg) {
+    svg.innerHTML = Array.from({ length: 256 }, (_, c) => `<rect x="${(c & 15) * 10 + 0.3}" y="${(c >> 4) * 10 + 0.3}" width="9.4" height="9.4" rx="1.6"/>`).join('');
+    const cells = [...svg.children];
+    return (m) => cells.forEach((el, c) => el.setAttribute('fill', AS_COLORS[m.mem[MK2_SCREEN + c]] || '#a78bfa'));
+  }
+
+  // ---- The opening: the game's own Snake, really running on the Mk II, with the bot playing ----
+  let introTimer = null;
+  function playIntro() {
+    if (introTimer) return;
+    const level = levelById(39), { micro } = asmMicrocode(undefined);
+    const prog = asmAssemble(level.asm.ref, asmPlayBefore(level, {}, micro).before);
+    const m = asmMachine(prog, { setup: level.asm.playSetup });
+    const box = document.getElementById('intro'), draw = snakeScreen(document.getElementById('intro-screen'));
+    const frame = () => {
+      m.mem[MK2_KEYS] = gameOver(m, prog.names) ? (m.mem[MK2_KEYS] ? 0 : 1) : snakeBot(m);
+      m.mem[MK2_FRAME]++;
+    };
+    const run = (n) => { for (let k = 0; k < n && !m.halted; k++) asmStepInstr(m, micro); };
+    for (let k = 0; k < 40; k++) { run(1500); frame(); }   // join a game that is already going
+    let ticks = 0;
+    draw(m);
+    introTimer = setInterval(() => { run(500); if (++ticks % 4 === 0) frame(); draw(m); }, 25);
+    box.classList.remove('hidden');
+    box.classList.add('flex');
+    document.getElementById('btn-intro-start').focus();
+  }
+  function closeIntro() {
+    clearInterval(introTimer);
+    introTimer = null;
+    document.getElementById('intro').classList.add('hidden');
+    document.getElementById('intro').classList.remove('flex');
+  }
+
   function playEnding() {
     const level = getCurrentLevel();
     if (ending.on || !level.asm?.game) return;   // the player may have left the level
@@ -8251,8 +8327,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   function endingGame() {
     const level = getCurrentLevel(), m = asmMachine(as.prog, { setup: level.asm.playSetup });
     const names = as.prog.names, svg = document.getElementById('ending-screen');
-    svg.innerHTML = Array.from({ length: 256 }, (_, c) => `<rect x="${(c & 15) * 10 + 0.3}" y="${(c >> 4) * 10 + 0.3}" width="9.4" height="9.4" rx="1.6"/>`).join('');
-    const cells = [...svg.children], g = ending.game = { bot: true, best: 0, m, start: performance.now() };
+    const draw = snakeScreen(svg), g = ending.game = { bot: true, best: 0, m, start: performance.now() };
     as.held = [];
     as.tapped = 0;
     document.getElementById('ending-skip').textContent = 'Close';
@@ -8267,7 +8342,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         } else asFrame(m);
       }
       for (let k = 0; k < 1000 && !error && !m.halted; k++) error = asmStepInstr(m, as.micro);
-      cells.forEach((el, c) => el.setAttribute('fill', AS_COLORS[m.mem[MK2_SCREEN + c]] || '#a78bfa'));
+      draw(m);
       const score = m.mem[MK2_SCORE], over = gameOver(m, names);
       if (!g.bot) g.best = Math.max(g.best, score);
       const t = now - g.start;
@@ -8303,6 +8378,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
 
   function bindEndingUi() {
+    document.getElementById('btn-intro-start').addEventListener('click', closeIntro);
+    document.addEventListener('keydown', (e) => {   // the opening keeps the keyboard to itself
+      if (!introTimer) return;
+      if (e.key === 'Escape') closeIntro();
+      else if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); return; }
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
     const box = document.getElementById('ending'), last = () => ending.scenes.length - 1;
     document.getElementById('ending-skip').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -8806,6 +8889,13 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
       state.solved = keep;
       return (next === LEVELS.length && last === LEVELS.length && open === '1,2,13') || `${next} ${last} ${open}`;
     });
+    check('Chapters: every level is in one, inside its box', () => {
+      const d = levelDepths(), bad = LEVELS.filter(l => {
+        const c = CHAPTERS.filter(q => q.ids.includes(l.id)), col = LEVEL_GRAPH[l.id][1];
+        return c.length !== 1 || col < c[0].cols[0] || col > c[0].cols[1] || d[l.id] < c[0].rows[0] || d[l.id] > c[0].rows[1];
+      });
+      return !bad.length || bad.map(l => l.title).join(', ');
+    });
     check('Multiply does not start solved', () => {
       const r = runProgramTests(levelById(8), levelById(CPU_LEVEL_ID).refSolution(), CPU_BEHAVIORS.map(b => ({ mnemonic: b.key, bin: REF_ENCODING[b.key] })), START_ASM);
       return !r.error && !r.allPass;
@@ -9233,8 +9323,7 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
     document.getElementById('btn-close-modal').addEventListener('click', closeModal);
     document.getElementById('btn-modal-ok').addEventListener('click', closeModal);
     document.getElementById('btn-modal-next').addEventListener('click', () => {
-      closeModal();
-      loadLevel(nextLevelIdx(state.currentLevelIdx));
+      showLevelMap();
     });
 
     // Canvas Pointer Events: 1-finger pan, 2-finger pinch-zoom, node drag, wire drag
@@ -9447,6 +9536,8 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
       const names = outdated.map(l => `Level ${levelIdx(l.id) + 1} (${l.title})`).join(', ');
       showToast(`Changed since you solved it: ${names}. The game lends its own version until you redo it.`, 'info', 9000);
     } else if (restored) showToast('Progress restored.', 'info');
+
+    if (params.has('intro') || (!restored && !SELFTEST && !params.has('level'))) playIntro();
 
     setInterval(persist, 1500);
     window.addEventListener('pagehide', persist);
