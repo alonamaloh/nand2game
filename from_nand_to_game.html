@@ -247,9 +247,10 @@
         </div>
       </div>
 
-      <select id="level-select" aria-label="Level" class="bg-slate-800 border border-slate-700 text-slate-100 text-xs sm:text-sm font-mono rounded-lg px-2 py-1.5 focus:outline-none focus:border-sky-500 max-w-[165px] sm:max-w-xs truncate">
-      </select>
-      <button id="btn-level-map" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium" title="See every level and what opens it">Map</button>
+      <button id="btn-level-map" aria-haspopup="dialog" class="flex items-center gap-2 min-w-0 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs sm:text-sm font-mono transition max-w-[165px] sm:max-w-xs" title="Open the level map">
+        <svg width="16" height="16" viewBox="0 0 16 16" class="shrink-0 text-sky-400" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 4.5 L4 11 M8 4.5 L12 11"/><circle cx="8" cy="3" r="2" fill="currentColor"/><circle cx="3.5" cy="12.5" r="2" fill="currentColor"/><circle cx="12.5" cy="12.5" r="2" fill="currentColor"/></svg>
+        <span id="level-name" class="truncate"></span>
+      </button>
     </div>
 
     <!-- Live Metrics -->
@@ -4209,18 +4210,20 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         : open ? 'bg-sky-900 border-sky-400 text-white font-bold hover:bg-sky-800' : 'bg-slate-900 border-slate-700 text-slate-500';
       const status = done ? 'solved' : open ? 'open' : `locked, needs ${levelMissing(l.id).map(n => levelById(n).title).join(' and ')}`;
       return `<button data-map-level="${i}" ${open ? '' : 'aria-disabled="true"'} ${here ? 'aria-current="true"' : ''} title="${esc(status)}" aria-label="${esc(`${levelLabel(i)}: ${status}`)}"
-        class="absolute flex items-center justify-center text-center px-1 rounded-lg border font-sans text-[11px] leading-tight ${look} ${here ? 'ring-2 ring-pink-400' : ''}"
-        style="left:${x - W / 2}%;width:${W}%;top:${y - 20}px;height:40px">${done ? '✓ ' : open ? '' : '🔒 '}${esc(l.title)}</button>`;
+        class="absolute flex items-center justify-center text-center px-1 rounded-lg border font-sans text-[11px] sm:text-[13px] leading-tight ${look} ${here ? 'ring-2 ring-pink-400' : ''}"
+        style="left:${x - W / 2}%;width:${W}%;top:${y - 20}px;height:40px"><span>${done ? '✓' : open ? '' : '🔒'} <span class="font-mono opacity-60">${i + 1}</span> ${esc(l.title.replace('First Program — ', ''))}</span></button>`;
     }).join('');
     showModal('Level Map', `<p class="font-sans text-sm text-slate-300">A level opens when you've solved the ones that lead to it. Press a level to go there.</p>
-      <div class="relative" style="height:${height}px"><svg class="absolute inset-0 w-full h-full" viewBox="0 0 100 ${height}" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>${nodes}</div>`, false);
+      <div class="relative" style="height:${height}px"><svg class="absolute inset-0 w-full h-full" viewBox="0 0 100 ${height}" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>${nodes}</div>`, false, true);
     document.querySelectorAll('[data-map-level]').forEach(b => b.addEventListener('click', () => {
       const i = +b.dataset.mapLevel, missing = levelMissing(LEVELS[i].id);
       if (!levelOpen(LEVELS[i].id)) { showToast(`Locked. First solve: ${missing.map(n => levelById(n).title).join(', ')}.`, 'info'); return; }
       document.getElementById('result-modal').classList.add('hidden');
       if (i !== state.currentLevelIdx) loadLevel(i);
     }));
-    document.querySelector('[data-map-level][aria-current]')?.scrollIntoView({ block: 'center' });
+    const here = document.querySelector('[data-map-level][aria-current]');
+    here?.scrollIntoView({ block: 'center' });
+    here?.focus({ preventScroll: true });
   }
 
   function getChipDef(type) {
@@ -5171,8 +5174,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     clearSelection();
     state.tickCount = 0;
 
-    document.getElementById('level-select').value = String(idx);
-    refreshRefButton();
+    refreshLevelName();
     document.getElementById('level-desc').textContent = (isArchitect() && level.descArchitect) || level.desc;
     const badge = document.getElementById('level-badge');
     badge.textContent = level.mode === 'software' ? 'SW' : level.mode === 'micro' ? 'µC' : level.mode === 'asm' ? 'ASM' : 'HW';
@@ -5453,15 +5455,9 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       + (state.architectMode ? ' border-violet-500 text-violet-200 bg-violet-950/60' : ' border-slate-700 text-slate-400 hover:text-violet-300');
   }
 
-  function refreshLevelSelect() {
-    const select = document.getElementById('level-select');
-    LEVELS.forEach((lvl, idx) => {
-      const opt = select.options[idx], open = levelOpen(lvl.id);
-      if (!opt) return;
-      opt.textContent = `${state.solved[lvl.id] ? '✓ ' : open ? '' : '🔒 '}${levelLabel(idx)}`;
-      opt.disabled = !open;
-    });
-    select.value = String(state.currentLevelIdx);
+  function refreshLevelName() {
+    const i = state.currentLevelIdx;
+    document.getElementById('level-name').textContent = `${state.solved[LEVELS[i].id] ? '✓ ' : ''}${levelLabel(i)}`;
     refreshRefButton();
   }
 
@@ -6937,7 +6933,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   function markSolved(level) {
     state.solved[level.id] = true;
     setTimeout(celebrate, 0);   // after the result window opens
-    refreshLevelSelect();
+    refreshLevelName();
     persist();
   }
 
@@ -7247,7 +7243,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.querySelectorAll('#modal-body [data-gate-icon]').forEach(el => { el.innerHTML = gateIconSvg(el.dataset.gateIcon); });
   }
 
-  function showModal(title, bodyHtml, showNext) {
+  function showModal(title, bodyHtml, showNext, wide = false) {
+    const panel = document.getElementById('result-modal').firstElementChild;
+    panel.classList.toggle('max-w-xl', !wide);
+    panel.classList.toggle('max-w-4xl', wide);
     document.getElementById('modal-title').textContent = title;
     document.getElementById('modal-title').classList.remove('n2g-pop');
     document.getElementById('modal-body').innerHTML = bodyHtml;
@@ -9033,14 +9032,6 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
   // 12. GLOBAL POINTER EVENTS (PAN, PINCH-ZOOM, DRAG, WIRE) & INIT
   // =========================================================================
   function init() {
-    const select = document.getElementById('level-select');
-    LEVELS.forEach((lvl, idx) => {
-      const opt = document.createElement('option');
-      opt.value = String(idx);
-      opt.textContent = levelLabel(idx);
-      select.appendChild(opt);
-    });
-    select.addEventListener('change', () => loadLevel(parseInt(select.value, 10)));
     document.getElementById('btn-level-map').addEventListener('click', showLevelMap);
 
     // Mobile drawer & Level 8 tabs
@@ -9428,7 +9419,7 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
     const restored = loadSave();
     const outdated = dropOutdatedChips();
     upgradeChipTables();
-    refreshLevelSelect();
+    refreshLevelName();
     refreshArchitectButton();
     refreshSoundButton();
     refreshSnapButton();
