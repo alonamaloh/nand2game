@@ -3506,8 +3506,8 @@
       ${node.label ? `<div class="absolute -top-4 left-0 right-0 text-center text-[11px] font-mono font-bold text-white pointer-events-none">${esc(node.label)}</div>` : ''}
       <div data-drag="${node.id}" class="absolute inset-0 cursor-grab" title="${def.name}${PRIMITIVES[node.type] ? '' : ' (your chip)'}">
         <svg width="100" height="72" viewBox="0 0 100 72" class="overflow-visible">
-          ${g.ins.map(y => `<line x1="0" y1="${y}" x2="${g.stubIn}" y2="${y}" stroke="#64748b" stroke-width="2"/>`).join('')}
-          <line x1="${g.outFrom}" y1="36" x2="100" y2="36" stroke="#64748b" stroke-width="2"/>
+          ${g.ins.map((y, i) => `<line x1="0" y1="${y}" x2="${g.stubIn}" y2="${y}" stroke="#475569" stroke-width="2.4" class="gate-stub" data-node="${node.id}" data-dir="IN" data-pin="${def.inputs[i].name}"/>`).join('')}
+          <line x1="${g.outFrom}" y1="36" x2="100" y2="36" stroke="#475569" stroke-width="2.4" class="gate-stub" data-node="${node.id}" data-dir="OUT" data-pin="${def.outputs[0].name}"/>
           ${g.back ? `<path d="${g.back}" fill="none" stroke="${stroke}" stroke-width="2.5" class="gate-body"/>` : ''}
           <path d="${g.body}" fill="${fill}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round" class="gate-body"/>
           ${g.bubble ? `<circle cx="${g.bubble}" cy="36" r="5" fill="${fill}" stroke="${stroke}" stroke-width="2.5" class="gate-body"/>` : ''}
@@ -4070,6 +4070,13 @@
         const argBin = (arg & 15).toString(2).padStart(4, '0');
         el.textContent = `0x${(addr & 15).toString(16).toUpperCase()} → ${opBin} ${argBin}`;
       }
+    });
+
+    // A gate symbol's short lead lines take the colour of their signal, like wires
+    layer.querySelectorAll('.gate-stub').forEach(ln => {
+      const v = state.sim.getTopPinValue(ln.dataset.node, ln.dataset.dir, ln.dataset.pin);
+      ln.setAttribute('stroke', v === null ? '#f59e0b' : v > 0 ? '#10b981' : '#475569');
+      ln.setAttribute('stroke-dasharray', v === null ? '4 3' : '');
     });
 
     // Pin dot glow & floating X styling
