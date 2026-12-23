@@ -1754,6 +1754,67 @@
           ]
         };
       }
+    },
+    {
+      id: 26,
+      mode: 'hardware',
+      chipName: 'PLAYER_PIANO',
+      unlocks: false,
+      controlRom: true,
+      title: 'Player Piano',
+      desc: 'Let a ROM flip the switches. Each ROM word is one step of your tape (OP half = S1 S0 OP2 OP1, ARG half = OP0 LD0 LD1 LDT). A counter plays the words in order, one per Tick, into your datapath.',
+      inputs: [{ name: 'IN', bits: 4 }],
+      outputs: [{ name: 'R0', bits: 4 }, { name: 'R1', bits: 4 }, { name: 'T', bits: 4 }],
+      primitives: ['NAND', 'GND', 'VCC', 'DFF', 'SPLIT4', 'JOIN4', 'CONST4', 'PC4', 'ROM16'],
+      model: datapathModel,
+      // Your tape from Be the Control Unit, then a program that uses every switch.
+      get romTests() {
+        const own = Array.isArray(state.savedTape) && state.savedTape.length > 0 && state.savedTape.length <= 16;
+        const tape = own ? state.savedTape : levelById(25).refTape;
+        const rom = tape.map(stepToWord);
+        const name = own ? 'Your tape from Be the Control Unit' : 'A tape for R0 = 3 × IN';
+        const every = [
+          { S1: 1, OP2: 1, LDT: 1 },            // T = IN
+          { S1: 1, LD1: 1 },                    // R1 = IN + T
+          { S0: 1, OP0: 1, LD0: 1 },            // R0 = R1 − T
+          { OP1: 1, LD0: 1 },                   // R0 = R0 + 1
+          { OP2: 1, OP0: 1, LD1: 1 },           // R1 = T
+          { S0: 1, OP1: 1, OP0: 1, LDT: 1 },    // T = R1 − 1
+          { OP2: 1, OP1: 1, LD0: 1, LD1: 1 },   // R0 = R1 = R0 AND T
+          { S1: 1, OP2: 1, OP1: 1, OP0: 1, LDT: 1 }  // T = IN OR T
+        ].map(stepToWord);
+        return [
+          { name, rom, inputs: { IN: 5 }, ticks: rom.length },
+          { name: `${name}, IN = 7`, rom, inputs: { IN: 7 }, ticks: rom.length },
+          { name: 'Every switch, both ways', rom: every, inputs: { IN: 6 }, ticks: every.length }
+        ];
+      },
+      passNote: 'That is microcode: a ROM full of control words, played by a counter. The control unit is now just memory. CPU Mk II works this way: every instruction is a short tune for this piano.',
+      refSolution: () => {
+        const n = (id, type, x, y, extra = {}) => ({ id, type, x, y, ...extra });
+        const w = (from, fromPin, to, toPin) => ({ from, fromPin, to, toPin });
+        return {
+          nodes: [
+            n('c0', 'CONST4', 40, 40, { config: { val: 0 } }), n('gnd', 'GND', 40, 160),
+            n('pc', 'PC4', 220, 60, { label: 'µPC' }),
+            n('rom', 'ROM16', 460, 40, { label: 'CONTROL' }),
+            n('spH', 'SPLIT4', 760, 20), n('spL', 'SPLIT4', 760, 240),
+            n('in_IN', 'INPUT', 40, 420, { pinName: 'IN', bits: 4 }),
+            n('dp', 'DATAPATH4', 980, 160),
+            n('out_R0', 'OUTPUT', 1240, 140, { pinName: 'R0', bits: 4 }),
+            n('out_R1', 'OUTPUT', 1240, 270, { pinName: 'R1', bits: 4 }),
+            n('out_T', 'OUTPUT', 1240, 400, { pinName: 'T', bits: 4 })
+          ],
+          wires: [
+            w('c0', 'OUT', 'pc', 'D'), w('gnd', 'OUT', 'pc', 'LOAD'), w('pc', 'OUT', 'rom', 'ADDR'),
+            w('rom', 'OP', 'spH', 'IN'), w('rom', 'ARG', 'spL', 'IN'),
+            w('spH', 'B3', 'dp', 'S1'), w('spH', 'B2', 'dp', 'S0'), w('spH', 'B1', 'dp', 'OP2'), w('spH', 'B0', 'dp', 'OP1'),
+            w('spL', 'B3', 'dp', 'OP0'), w('spL', 'B2', 'dp', 'LD0'), w('spL', 'B1', 'dp', 'LD1'), w('spL', 'B0', 'dp', 'LDT'),
+            w('in_IN', 'OUT', 'dp', 'IN'),
+            w('dp', 'R0', 'out_R0', 'IN'), w('dp', 'R1', 'out_R1', 'IN'), w('dp', 'T', 'out_T', 'IN')
+          ]
+        };
+      }
     }
   ];
 
@@ -1937,6 +1998,20 @@
       <p>A list of steps that works for any input is a small <b>program</b>. It can be done in 3 ticks.</p>
       ${hint(`<p>A reminder of the switches: S1 S0 picks A (00 R0, 01 R1, 10 IN), B is always T. OP 100 copies A, OP 000 adds A + T. LD0, LD1, LDT pick which registers store the answer.</p>
         <p>First copy IN into T. Then 3 × IN = IN + IN + IN.</p>`)}
+    `,
+    // ---- Player Piano ----
+    26: `
+      <p>Being the control unit was slow: set eight switches, press Tick, again and again. A <b>player piano</b> plays music by itself from a roll of paper with holes in it. Let's build one for the datapath.</p>
+      ${H('The idea')}
+      <p>Your tape was a list of steps, and each step was eight switch settings. Eight bits fit exactly in one ROM word. So the tape fits in a ROM, one step per word, and a counter can play it: word 0 on the first Tick, word 1 on the next, and so on.</p>
+      ${H('The word')}
+      <p>The ROM's OP half (the high four bits) holds <b>S1 S0 OP2 OP1</b>. Its ARG half holds <b>OP0 LD0 LD1 LDT</b>. Use SPLIT4 to break each half into its four switches.</p>
+      <p>The ROM already holds your tape from the last level. Click <b>Edit ROM</b> to see it: each word shows the step it makes, like "T = IN".</p>
+      <p>Empty words (all 0) store nothing, so after your tape the datapath just waits.</p>
+      ${H('Your job')}
+      <p>Wire a counter (PC4), the ROM and your datapath block. Verify plays your tape and a second tune that uses every switch, so a swapped wire gets caught.</p>
+      ${hint(`<p>PC4 counts up when LOAD = 0 (GND). Its OUT goes to the ROM's ADDR.</p>
+        <p>ROM OP → SPLIT4: B3 is S1, B2 is S0, B1 is OP2, B0 is OP1. ROM ARG → SPLIT4: B3 is OP0, B2 is LD0, B1 is LD1, B0 is LDT.</p>`)}
     `,
     // ---- Ring Oscillator ----
     9: `
@@ -2857,6 +2932,16 @@
       : 'Sample uses the reference opcodes (yours are not complete yet).';
 
     container.innerHTML = '';
+    if (getCurrentLevel().controlRom) {
+      // Name the eight switch columns once, above the words.
+      const cell = (t) => `<span class="w-8 text-center">${t}</span>`;
+      const head = document.createElement('div');
+      head.className = 'flex items-center gap-2 px-2.5 text-[9px] font-mono text-slate-400';
+      head.innerHTML = `<div class="min-w-[78px]"></div><div class="flex items-center gap-2">
+        <div class="flex gap-1">${TAPE_KEYS.slice(0, 4).map(cell).join('')}</div><span class="text-transparent text-xs">:</span>
+        <div class="flex gap-1">${TAPE_KEYS.slice(4).map(cell).join('')}</div></div>`;
+      container.appendChild(head);
+    }
     for (let addr = 0; addr < 16; addr++) {
       const word = state.romData[addr] || 0;
       const isActive = activeAddr === addr;
@@ -2868,17 +2953,19 @@
           : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
       }`;
 
+      const ctl = getCurrentLevel().controlRom;
+      const bitTitle = (b) => (ctl ? ` title="${TAPE_KEYS[7 - b]}"` : '');
       let opBtns = '';
       for (let b = 7; b >= 4; b--) {
         const bit = (word >> b) & 1;
-        opBtns += `<button data-rom-addr="${addr}" data-rom-bit="${b}" class="w-8 h-8 rounded-md font-mono text-xs font-bold border transition ${
+        opBtns += `<button data-rom-addr="${addr}" data-rom-bit="${b}"${bitTitle(b)} class="w-8 h-8 rounded-md font-mono text-xs font-bold border transition ${
           bit ? 'bg-sky-500/25 border-sky-400 text-sky-200' : 'bg-slate-900 border-slate-700 text-slate-500 hover:border-slate-500'
         }">${bit}</button>`;
       }
       let argBtns = '';
       for (let b = 3; b >= 0; b--) {
         const bit = (word >> b) & 1;
-        argBtns += `<button data-rom-addr="${addr}" data-rom-bit="${b}" class="w-8 h-8 rounded-md font-mono text-xs font-bold border transition ${
+        argBtns += `<button data-rom-addr="${addr}" data-rom-bit="${b}"${bitTitle(b)} class="w-8 h-8 rounded-md font-mono text-xs font-bold border transition ${
           bit ? 'bg-amber-500/25 border-amber-400 text-amber-200' : 'bg-slate-900 border-slate-700 text-slate-500 hover:border-slate-500'
         }">${bit}</button>`;
       }
@@ -2896,9 +2983,11 @@
         <div class="flex items-center gap-1.5 ml-auto sm:ml-0">
           <span class="text-[10px] font-mono text-slate-500">0x</span>
           <input type="text" maxlength="2" value="${hexStr}" data-rom-hex="${addr}" class="w-10 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 font-mono text-xs text-center text-slate-100 uppercase focus:outline-none focus:border-sky-500" />
-          <span class="w-20 truncate font-mono text-[10px] ${names.has(word >> 4) ? 'text-emerald-300' : 'text-slate-600'}" title="Decoded with your opcodes">${
+          ${ctl
+            ? `<span class="w-36 truncate font-mono text-[10px] ${word & 7 ? 'text-emerald-300' : 'text-slate-600'}" title="What this word makes the datapath do">${esc(tapeStepText(wordToStep(word)))}</span>`
+            : `<span class="w-20 truncate font-mono text-[10px] ${names.has(word >> 4) ? 'text-emerald-300' : 'text-slate-600'}" title="Decoded with your opcodes">${
             names.has(word >> 4) ? `${esc(names.get(word >> 4))} ${word & 15}` : (word === 0 ? '·' : '?')
-          }</span>
+          }</span>`}
         </div>
       `;
       container.appendChild(row);
@@ -4031,7 +4120,26 @@
   }
 
   // ---- The tape (Be the Control Unit): every Tick's switch settings, in order ----
+  // In a control ROM (Player piano) one step is one 8-bit word, in this order, high bit first:
+  // OP half = S1 S0 OP2 OP1, ARG half = OP0 LD0 LD1 LDT.
   const TAPE_KEYS = ['S1', 'S0', 'OP2', 'OP1', 'OP0', 'LD0', 'LD1', 'LDT'];
+  const stepToWord = (st) => TAPE_KEYS.reduce((w, k) => (w << 1) | (st[k] ? 1 : 0), 0);
+  const wordToStep = (w) => Object.fromEntries(TAPE_KEYS.map((k, i) => [k, (w >> (7 - i)) & 1]));
+  // What the datapath does: the same jobs as the ALU level.
+  function datapathModel(rom, inputs, ticks) {
+    const r = { R0: 0, R1: 0, T: 0 };
+    const out = [{ ...r }];
+    for (let k = 0; k < ticks; k++) {
+      const st = wordToStep(rom[k & 15] || 0);
+      const A = st.S1 ? inputs.IN : st.S0 ? r.R1 : r.R0, B = r.T;
+      const res = [A + B, A - B, A + 1, A - 1, A, B, A & B, A | B][st.OP2 * 4 + st.OP1 * 2 + st.OP0] & 15;
+      if (st.LD0) r.R0 = res;
+      if (st.LD1) r.R1 = res;
+      if (st.LDT) r.T = res;
+      out.push({ ...r });
+    }
+    return out;
+  }
   const tapeStep = (inputs) => Object.fromEntries(TAPE_KEYS.map(k => [k, inputs[k] ? 1 : 0]));
   function tapeStepText(st) {
     const a = st.S1 ? 'IN' : st.S0 ? 'R1' : 'R0';
@@ -4087,6 +4195,7 @@
   const pad16 = (rom) => Array.from({ length: 16 }, (_, i) => rom[i] || 0);
   function romListing(level, rom) {
     const words = rom.slice(0, Math.max(1, rom.length));
+    if (level.controlRom) return words.map(w => tapeStepText(wordToStep(w))).join('; ');
     if (!level.romNames) return words.map(w => w & 15).join(' ');
     return words.map(w => {
       const name = level.romNames[(w >> 4) & 15] || `OP${(w >> 4) & 15}`;
@@ -4695,6 +4804,7 @@
     if (res.allPass && noFloating && level.unlocks === false) {
       state.savedBoards[level.id] = clone(state.board);
       if (level.id === 12) state.dffNands = res.sim.metrics.nandCount;   // the DFF part now costs what yours did
+      if (level.manual) state.savedTape = state.tape.map(st => ({ ...st }));   // Player piano starts from it
       markSolved(level);
       showModal(`Level ${state.currentLevelIdx + 1} Passed!`, `
         <div class="text-emerald-300 mb-2">It works. (${res.sim.metrics.nandCount} NANDs.)</div>
@@ -4847,7 +4957,8 @@
       architectUnlocked: state.architectUnlocked,
       architectMode: state.architectMode,
       asmSource: state.asmSource,
-      romData: state.romData
+      romData: state.romData,
+      savedTape: state.savedTape || null
     };
   }
 
@@ -4882,6 +4993,7 @@
       state.architectMode = state.architectUnlocked && !!d.architectMode;
       if (typeof d.asmSource === 'string') state.asmSource = d.asmSource;
       if (Array.isArray(d.romData) && d.romData.length === 16) state.romData = d.romData;
+      if (Array.isArray(d.savedTape)) state.savedTape = d.savedTape;
       // Older saves stored a position; back then, position + 1 was the level id.
       const savedId = Number.isInteger(d.currentLevelId) ? d.currentLevelId
         : (Number.isInteger(d.currentLevelIdx) ? d.currentLevelIdx + 1 : null);
@@ -5071,6 +5183,14 @@
       const [a, b2, c] = levelById(25).refTape.map(tapeStepText);
       return (a === 'T = IN' && b2 === 'R0 = IN + T' && c === 'R0 = R0 + T') || [a, b2, c].join(' | ');
     });
+    check('Player piano: swapping two switch wires fails', () => {
+      const lvl = levelById(26), b = lvl.refSolution();
+      const a = b.wires.find(w => w.to === 'dp' && w.toPin === 'OP1'), c = b.wires.find(w => w.to === 'dp' && w.toPin === 'OP0');
+      [a.toPin, c.toPin] = [c.toPin, a.toPin];
+      return !runHardwareTests(lvl, b).allPass || 'passed';
+    });
+    check('Control words and tape steps convert both ways', () =>
+      levelById(25).refTape.every(st => JSON.stringify(wordToStep(stepToWord(st))) === JSON.stringify(st)) || 'mismatch');
     check('SR latch reads X until it is first set', () => {
       const sim = compileNetlist(levelById(10).refSolution());
       return sim.evaluate({ SET: 0, RESET: 0 }).Q === null || 'not X';
