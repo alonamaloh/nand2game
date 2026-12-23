@@ -78,6 +78,12 @@
       box-shadow: none;
     }
     .gate-node .gate-body { transition: stroke 0.12s; }
+    /* A gate's pins stay hidden (the symbol's lines show where wires go); they appear
+       when you point at one, and light up as targets while you make a wire. */
+    .gate-node .pin-dot { opacity: 0; }
+    .gate-node .pin-hit:hover .pin-dot,
+    .gate-node .pin-dot.selected-pin,
+    .gate-node .pin-dot.compat-pin { opacity: 1; }
     .gate-node.selected-node .gate-body { stroke: #f472b6; filter: drop-shadow(0 0 4px rgba(244, 114, 182, 0.9)); }
     .gate-node.dragging .gate-body { stroke: #38bdf8; }
 
