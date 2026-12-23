@@ -1835,6 +1835,57 @@
           ]
         };
       }
+    },
+    {
+      id: 27,
+      mode: 'hardware',
+      chipName: 'RAM4',
+      title: 'Memory (RAM)',
+      desc: 'Four 4-bit words. A1 A0 pick a word; OUT shows it right away. On a Tick with WE = 1, the picked word stores D (the others keep theirs).',
+      inputs: [{ name: 'D', bits: 4 }, { name: 'A1', bits: 1 }, { name: 'A0', bits: 1 }, { name: 'WE', bits: 1 }],
+      outputs: [{ name: 'OUT', bits: 4 }],
+      primitives: ['NAND', 'GND', 'VCC', 'DFF', 'SPLIT4', 'JOIN4', 'CONST4'],
+      // In order; words keep their values between tests. Tests without a Tick check reading.
+      tests: [
+        { tick: true, inputs: { D: 5, A1: 0, A0: 0, WE: 1 }, expected: { OUT: 5 } },
+        { tick: true, inputs: { D: 9, A1: 1, A0: 0, WE: 1 }, before: { OUT: 0 }, expected: { OUT: 9 } },
+        { inputs: { D: 9, A1: 0, A0: 0, WE: 0 }, expected: { OUT: 5 } },
+        { tick: true, inputs: { D: 7, A1: 0, A0: 1, WE: 1 }, before: { OUT: 0 }, expected: { OUT: 7 } },
+        { tick: true, inputs: { D: 12, A1: 1, A0: 0, WE: 0 }, before: { OUT: 9 }, expected: { OUT: 9 } },
+        { inputs: { D: 12, A1: 1, A0: 1, WE: 0 }, expected: { OUT: 0 } },
+        { tick: true, inputs: { D: 3, A1: 1, A0: 1, WE: 1 }, before: { OUT: 0 }, expected: { OUT: 3 } },
+        { inputs: { D: 3, A1: 0, A0: 1, WE: 0 }, expected: { OUT: 7 } },
+        { inputs: { D: 3, A1: 0, A0: 0, WE: 0 }, expected: { OUT: 5 } },
+        { inputs: { D: 3, A1: 1, A0: 0, WE: 0 }, expected: { OUT: 9 } }
+      ],
+      refSolution: () => {
+        const n = (id, type, x, y, extra = {}) => ({ id, type, x, y, ...extra });
+        const w = (from, fromPin, to, toPin) => ({ from, fromPin, to, toPin });
+        return {
+          nodes: [
+            n('in_WE', 'INPUT', 40, 40, { pinName: 'WE', bits: 1 }),
+            n('in_A1', 'INPUT', 40, 180, { pinName: 'A1', bits: 1 }),
+            n('in_A0', 'INPUT', 40, 320, { pinName: 'A0', bits: 1 }),
+            n('in_D', 'INPUT', 40, 520, { pinName: 'D', bits: 4 }),
+            n('dHi', 'DMUX', 240, 80), n('dLo0', 'DMUX', 440, 20), n('dLo1', 'DMUX', 440, 200),
+            n('r0', 'REG4', 660, 20, { label: 'WORD 0' }), n('r1', 'REG4', 660, 180, { label: 'WORD 1' }),
+            n('r2', 'REG4', 660, 340, { label: 'WORD 2' }), n('r3', 'REG4', 660, 500, { label: 'WORD 3' }),
+            n('m01', 'MUX4', 900, 100), n('m23', 'MUX4', 900, 420), n('mOut', 'MUX4', 1100, 260),
+            n('out_OUT', 'OUTPUT', 1300, 280, { pinName: 'OUT', bits: 4 })
+          ],
+          wires: [
+            w('in_WE', 'OUT', 'dHi', 'IN'), w('in_A1', 'OUT', 'dHi', 'SEL'),
+            w('dHi', 'A', 'dLo0', 'IN'), w('in_A0', 'OUT', 'dLo0', 'SEL'),
+            w('dHi', 'B', 'dLo1', 'IN'), w('in_A0', 'OUT', 'dLo1', 'SEL'),
+            w('dLo0', 'A', 'r0', 'LOAD'), w('dLo0', 'B', 'r1', 'LOAD'), w('dLo1', 'A', 'r2', 'LOAD'), w('dLo1', 'B', 'r3', 'LOAD'),
+            w('in_D', 'OUT', 'r0', 'D'), w('in_D', 'OUT', 'r1', 'D'), w('in_D', 'OUT', 'r2', 'D'), w('in_D', 'OUT', 'r3', 'D'),
+            w('r0', 'OUT', 'm01', 'A'), w('r1', 'OUT', 'm01', 'B'), w('in_A0', 'OUT', 'm01', 'SEL'),
+            w('r2', 'OUT', 'm23', 'A'), w('r3', 'OUT', 'm23', 'B'), w('in_A0', 'OUT', 'm23', 'SEL'),
+            w('m01', 'OUT', 'mOut', 'A'), w('m23', 'OUT', 'mOut', 'B'), w('in_A1', 'OUT', 'mOut', 'SEL'),
+            w('mOut', 'OUT', 'out_OUT', 'IN')
+          ]
+        };
+      }
     }
   ];
 
@@ -2040,6 +2091,19 @@
       <p>Wire a counter (PC4), the ROM and your datapath block. Verify plays your tape and a second tune that uses every switch, so a swapped wire gets caught.</p>
       ${hint(`<p>PC4 counts up when LOAD = 0 (GND). Its OUT goes to the ROM's ADDR.</p>
         <p>ROM OP → SPLIT4: B3 is S1, B2 is S0, B1 is OP2, B0 is OP1. ROM ARG → SPLIT4: B3 is OP0, B2 is LD0, B1 is LD1, B0 is LDT.</p>`)}
+    `,
+    // ---- RAM ----
+    27: `
+      <p>The datapath has three registers. Real programs need many more places to keep numbers: a <b>memory</b>. It's a row of registers, called <b>words</b>, each with a number, its <b>address</b>.</p>
+      <p>This one is small: 4 words of 4 bits. The address is two bits, A1 A0, so the words are 00, 01, 10 and 11.</p>
+      ${H('How it works')}
+      <p>• <b>Reading:</b> OUT always shows the word at the address A1 A0. Change the address and OUT changes right away, no Tick needed.<br>
+      • <b>Writing:</b> on a Tick with <b>WE</b> = 1 ("write enable"), the word at the address stores D. Every other word keeps what it had. With WE = 0, a Tick changes nothing.</p>
+      <p>It's called <b>RAM</b>, "random access memory": you can reach any word directly, in any order, just by giving its address.</p>
+      ${H('Your job')}
+      <p>Build it from four of your registers. The tests write some words, then read them back in a different order.</p>
+      ${hint(`<p>Writing: only one register may get LOAD = 1, the one at the address, and only when WE = 1. A DMUX sends its IN to A or B: send WE through DMUXes steered by A1, then by A0. That's a <b>decoder</b>.</p>
+        <p>Reading: pick one of the four register outputs with MUX4s, steered by A0, then by A1.</p>`)}
     `,
     // ---- Ring Oscillator ----
     9: `
@@ -5295,6 +5359,11 @@
     });
     check('Control words and tape steps convert both ways', () =>
       levelById(25).refTape.every(st => JSON.stringify(wordToStep(stepToWord(st))) === JSON.stringify(st)) || 'mismatch');
+    check('RAM: every word loading on WE (no decoder) fails', () => {
+      const lvl = levelById(27), b = lvl.refSolution();
+      b.wires.filter(w => w.toPin === 'LOAD').forEach(w => { w.from = 'in_WE'; w.fromPin = 'OUT'; });
+      return !runHardwareTests(lvl, b).allPass || 'passed';
+    });
     check('SR latch reads X until it is first set', () => {
       const sim = compileNetlist(levelById(10).refSolution());
       return sim.evaluate({ SET: 0, RESET: 0 }).Q === null || 'not X';
