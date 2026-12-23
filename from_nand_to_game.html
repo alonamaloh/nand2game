@@ -82,6 +82,7 @@
        when you point at one, and light up as targets while you make a wire. */
     .gate-node .pin-dot { opacity: 0; }
     .gate-node .pin-hit:hover .pin-dot,
+    .gate-node .pin-hit:focus-visible .pin-dot,
     .gate-node .pin-dot.selected-pin,
     .gate-node .pin-dot.compat-pin { opacity: 1; }
     .gate-node.selected-node .gate-body { stroke: #f472b6; filter: drop-shadow(0 0 4px rgba(244, 114, 182, 0.9)); }
@@ -115,6 +116,8 @@
       transition: transform 0.1s, background-color 0.12s, border-color 0.12s, box-shadow 0.12s;
       pointer-events: none;
     }
+    .pin-hit:focus-visible, [data-drag]:focus-visible { outline: 2px solid #38bdf8; outline-offset: -1px; border-radius: 6px; }
+    .wire-hit:focus-visible { outline: none; stroke: rgba(56, 189, 248, 0.45); }
     .pin-hit:hover .pin-dot {
       transform: scale(1.25);
       border-color: #38bdf8;
@@ -244,7 +247,7 @@
         </div>
       </div>
 
-      <select id="level-select" class="bg-slate-800 border border-slate-700 text-slate-100 text-xs sm:text-sm font-mono rounded-lg px-2 py-1.5 focus:outline-none focus:border-sky-500 max-w-[165px] sm:max-w-xs truncate">
+      <select id="level-select" aria-label="Level" class="bg-slate-800 border border-slate-700 text-slate-100 text-xs sm:text-sm font-mono rounded-lg px-2 py-1.5 focus:outline-none focus:border-sky-500 max-w-[165px] sm:max-w-xs truncate">
       </select>
     </div>
 
@@ -375,7 +378,7 @@
       </div>
 
       <!-- Active Wiring Guidance Pill -->
-      <div id="wiring-banner" class="hidden absolute top-13 left-1/2 -translate-x-1/2 z-30 mt-2 px-3.5 py-1.5 rounded-full bg-sky-950/95 border border-sky-500/80 text-sky-200 text-xs font-mono shadow-xl flex items-center gap-2.5">
+      <div id="wiring-banner" role="status" class="hidden absolute top-13 left-1/2 -translate-x-1/2 z-30 mt-2 px-3.5 py-1.5 rounded-full bg-sky-950/95 border border-sky-500/80 text-sky-200 text-xs font-mono shadow-xl flex items-center gap-2.5">
         <span id="wiring-banner-text">Tap a compatible pin to connect</span>
         <button id="btn-cancel-wire" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]">Cancel</button>
       </div>
@@ -390,7 +393,7 @@
             <g id="wire-group" class="pointer-events-auto"></g>
             <path id="temp-wire" class="hidden" fill="none" stroke="#38bdf8" stroke-width="2.8" stroke-dasharray="6 4" stroke-linecap="round"></path>
           </svg>
-          <div id="node-layer" class="absolute top-0 left-0 w-[2400px] h-[1600px]"></div>
+          <div id="node-layer" role="group" aria-label="Circuit board. To make a wire, press one pin and then another." class="absolute top-0 left-0 w-[2400px] h-[1600px]"></div>
         </div>
       </div>
 
@@ -433,7 +436,7 @@
         </div>
         <div class="relative flex-1 min-h-[200px] m-2 mb-1 rounded-lg bg-slate-950 border border-slate-800 overflow-hidden">
           <div id="mc-hl" class="hidden absolute left-0 right-0 h-5 bg-sky-500/15 border-l-2 border-sky-400 pointer-events-none"></div>
-          <textarea id="mc-editor" spellcheck="false" autocomplete="off" class="absolute inset-0 w-full h-full bg-transparent p-2 font-mono text-[13px] leading-5 text-slate-100 resize-none focus:outline-none whitespace-pre overflow-auto"></textarea>
+          <textarea id="mc-editor" aria-label="Microcode" spellcheck="false" autocomplete="off" class="absolute inset-0 w-full h-full bg-transparent p-2 font-mono text-[13px] leading-5 text-slate-100 resize-none focus:outline-none whitespace-pre overflow-auto"></textarea>
         </div>
         <div id="mc-status" class="px-3 text-[11px] font-mono text-slate-400 min-h-[18px]"></div>
         <div id="mc-cheat" class="mx-2 my-1.5 p-2 rounded-lg bg-slate-950/60 border border-slate-800 text-[11px] font-mono text-slate-400 leading-relaxed"></div>
@@ -550,7 +553,7 @@
             Assemble &amp; Load ROM
           </button>
         </div>
-        <textarea id="asm-editor" spellcheck="false" class="flex-1 w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 font-mono text-xs text-slate-100 leading-relaxed focus:outline-none focus:border-sky-500 resize-none" placeholder="; Example:&#10;INIT 0&#10;JNZ 3&#10;HALT 0&#10;STEP 0&#10;JNZ 3&#10;HALT 0"></textarea>
+        <textarea id="asm-editor" aria-label="Assembly program for CPU Mk I" spellcheck="false" class="flex-1 w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 font-mono text-xs text-slate-100 leading-relaxed focus:outline-none focus:border-sky-500 resize-none" placeholder="; Example:&#10;INIT 0&#10;JNZ 3&#10;HALT 0&#10;STEP 0&#10;JNZ 3&#10;HALT 0"></textarea>
         <div id="asm-status" class="mt-2 text-[11px] font-mono text-slate-400 min-h-[16px]">
           Ready to assemble.
         </div>
@@ -576,11 +579,11 @@
     <button id="ending-skip" class="absolute top-3 right-4 px-3 py-1.5 rounded-md text-sm text-slate-500 hover:text-slate-200">Skip</button>
   </div>
 
-  <div id="result-modal" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+  <div id="result-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-xl max-w-xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
       <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
         <h2 id="modal-title" class="font-bold text-base text-slate-100">Verification Result</h2>
-        <button id="btn-close-modal" class="text-slate-400 hover:text-white text-xl leading-none px-1">&times;</button>
+        <button id="btn-close-modal" aria-label="Close" class="text-slate-400 hover:text-white text-xl leading-none px-1">&times;</button>
       </div>
       <div id="modal-body" class="p-4 overflow-y-auto space-y-3 text-xs font-mono"></div>
       <div class="px-4 py-3 border-t border-slate-800 bg-slate-950/60 flex items-center justify-end gap-2">
@@ -633,7 +636,7 @@
   </div>
 
   <!-- TOAST NOTIFICATION -->
-  <div id="toast" class="hidden fixed bottom-16 right-4 z-50 px-3.5 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 text-xs font-mono shadow-xl max-w-xs"></div>
+  <div id="toast" role="status" class="hidden fixed bottom-16 right-4 z-50 px-3.5 py-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-100 text-xs font-mono shadow-xl max-w-xs"></div>
 
 <script>
 (() => {
@@ -5847,6 +5850,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         ? `Wiring ${pin.bits}b OUT (${pin.pinName}) → Tap an INPUT pin`
         : `Wiring ${pin.bits}b IN (${pin.pinName}) ← Tap an OUTPUT pin`;
     banner.classList.remove('hidden');
+    if (state.sim) labelBoard();
   }
 
   function clearSelectedPin() {
@@ -5854,6 +5858,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.querySelectorAll('.pin-dot').forEach(d => d.classList.remove('selected-pin', 'compat-pin'));
     document.getElementById('temp-wire').classList.add('hidden');
     document.getElementById('wiring-banner').classList.add('hidden');
+    document.querySelectorAll('.pin-hit[aria-pressed="true"]').forEach(el => el.setAttribute('aria-pressed', 'false'));
   }
 
   function completeWireConnection(pinA, pinB) {
@@ -5974,6 +5979,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       handle.addEventListener('pointerdown', (e) => {
         if (e.target.closest('button')) return;
         e.stopPropagation();
+        pointerPress();
         const id = handle.dataset.drag;
         const node = state.board.nodes.find(n => n.id === id);
         const el = layer.querySelector(`[data-node-id="${id}"]`);
@@ -5991,6 +5997,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
           moved: false
         };
       });
+      onPress(handle, () => { clearSelectedPin(); selectEntity({ kind: 'node', id: handle.dataset.drag }); });
     });
 
     // Pin wiring (Bidirectional Tap-to-Connect & Drag-to-Connect with Nearest-Pin Resolution)
@@ -5998,8 +6005,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       layer.querySelectorAll('.pin-hit').forEach(hit => {
         hit.addEventListener('pointerdown', (e) => {
           e.stopPropagation();
-          const nearest = findNearestPin(e.clientX, e.clientY, 26);
-          if (!nearest) return;
+          pointerPress();
+          const nearest = findNearestPin(e.clientX, e.clientY, 26) || pinOf(hit);
 
           if (state.selectedPin) {
             completeWireConnection(state.selectedPin, nearest);
@@ -6016,8 +6023,96 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
             dragged: false
           };
         });
+        onPress(hit, () => {
+          if (state.selectedPin) completeWireConnection(state.selectedPin, pinOf(hit));
+          else startPinWiring(pinOf(hit));
+        });
       });
     }
+  }
+
+  // ---- Pins, parts and wires as buttons: for keyboards, screen readers and AI players ----
+  // The mouse and touch code above works on pointerdown. A click that comes without one
+  // (Enter, Space, element.click(), a screen reader) lands here instead.
+  let pointerPressed = false;
+  function pointerPress() {
+    pointerPressed = true;
+    const done = () => {
+      window.removeEventListener('pointerup', done, true);
+      window.removeEventListener('pointercancel', done, true);
+      setTimeout(() => { pointerPressed = false; }, 50);   // the mouse's own click comes right after
+    };
+    window.addEventListener('pointerup', done, true);
+    window.addEventListener('pointercancel', done, true);
+  }
+  function onPress(el, action) {
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
+    el.addEventListener('click', (e) => {
+      if (pointerPressed || e.target.closest('button')) return;
+      e.stopPropagation();
+      action();
+    });
+    el.addEventListener('keydown', (e) => {
+      if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      if (!e.repeat) action();
+    });
+  }
+  const pinOf = (hit) => ({ nodeId: hit.dataset.node, dir: hit.dataset.dir, pinName: hit.dataset.pin, bits: parseInt(hit.dataset.bits, 10) || 1 });
+
+  // A name for each part that says what it is: "Input A", "NAND 2", "ACC (REG4)".
+  function partNames(board) {
+    const names = {}, count = {};
+    for (const n of board.nodes) {
+      if (n.type === 'INPUT') names[n.id] = `Input ${n.pinName}`;
+      else if (n.type === 'OUTPUT') names[n.id] = `Output ${n.pinName}`;
+      else {
+        count[n.type] = (count[n.type] || 0) + 1;
+        names[n.id] = n.label ? `${n.label} (${n.type} ${count[n.type]})` : `${n.type} ${count[n.type]}`;
+      }
+    }
+    return names;
+  }
+
+  // What to call each pin, with its wires: "NAND 1 input A, from Input B". Keys: node/dir/pin.
+  function pinNames(board, pins) {
+    const names = partNames(board), io = {}, base = {}, out = {};
+    for (const n of board.nodes) io[n.id] = n.type === 'INPUT' || n.type === 'OUTPUT';
+    const key = (id, dir, pin) => `${id}/${dir}/${pin}`;
+    const short = (id, dir, pin) => io[id] ? names[id] : `${names[id]} ${dir === 'IN' ? 'input' : 'output'} ${pin}`;
+    for (const q of pins) base[key(q.nodeId, q.dir, q.pinName)] = short(q.nodeId, q.dir, q.pinName) + (io[q.nodeId] ? ' pin' : '');
+    const links = {};
+    for (const w of board.wires) {
+      (links[key(w.to, 'IN', w.toPin)] ||= []).push(short(w.from, 'OUT', w.fromPin));
+      (links[key(w.from, 'OUT', w.fromPin)] ||= []).push(short(w.to, 'IN', w.toPin));
+    }
+    for (const q of pins) {
+      const k = key(q.nodeId, q.dir, q.pinName), l = links[k];
+      out[k] = `${base[k]}${q.bits > 1 ? `, ${q.bits} bits` : ''}, ${l ? `${q.dir === 'IN' ? 'from' : 'to'} ${l.join(' and ')}` : 'not connected'}`;
+    }
+    return out;
+  }
+
+  function labelBoard() {
+    const layer = document.getElementById('node-layer'), readOnly = boardLocked();
+    const set = (el, name, v) => { if (el.getAttribute(name) !== v) el.setAttribute(name, v); };
+    const say = (v) => v === null || v === undefined ? 'unknown (X)' : String(v);
+    const hits = [...layer.querySelectorAll('.pin-hit')], pins = hits.map(pinOf);
+    const parts = partNames(state.board), names = pinNames(state.board, pins), sel = state.selectedPin;
+    hits.forEach((hit, i) => {
+      const q = pins[i];
+      set(hit, 'aria-label', `${names[`${q.nodeId}/${q.dir}/${q.pinName}`]}, value ${say(state.sim.getTopPinValue(q.nodeId, q.dir, q.pinName))}`);
+      if (readOnly) set(hit, 'role', 'img');
+      else set(hit, 'aria-pressed', String(!!sel && sel.nodeId === q.nodeId && sel.dir === q.dir && sel.pinName === q.pinName));
+    });
+    layer.querySelectorAll('[data-drag]').forEach(el => set(el, 'aria-label', `Select ${parts[el.dataset.drag]}`));
+    layer.querySelectorAll('[data-toggle-input]').forEach(el => set(el, 'aria-label', `Input ${el.dataset.toggleInput} is ${el.textContent.trim()}, press to change`));
+    layer.querySelectorAll('[data-num-input]').forEach(el => set(el, 'aria-label', `Input ${el.dataset.numInput}, a number from 0 to ${2 ** el.dataset.bits - 1}`));
+    layer.querySelectorAll('[data-step-input]').forEach(el => set(el, 'aria-label', `Input ${el.dataset.stepInput}: one ${el.dataset.step === '1' ? 'more' : 'less'}`));
+    layer.querySelectorAll('[data-out-val]').forEach(el => { set(el, 'role', 'img'); set(el, 'aria-label', `Output ${el.dataset.outVal} is ${el.textContent === 'X' ? 'unknown (X)' : el.textContent}`); });
+    layer.querySelectorAll('[data-const-node]').forEach(el => set(el, 'aria-label', `${parts[el.dataset.constNode]} is ${el.textContent.trim()}, press to add 1`));
+    layer.querySelectorAll('[data-edit-rom]').forEach(el => set(el, 'aria-label', `Edit ${parts[el.dataset.editRom]}`));
   }
 
   function makeBezier(p1, p2) {
@@ -6112,6 +6207,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       dot.classList.toggle('active-1', val !== null && bits === 1 && val > 0);
       dot.classList.toggle('active-bus', val !== null && bits > 1 && val > 0);
     });
+    labelBoard();
 
     redrawWires();
   }
@@ -6121,6 +6217,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     if (!state.sim) return;
     const layer = document.getElementById('node-layer');
     const wireGroup = document.getElementById('wire-group');
+    const parts = partNames(state.board);
+    const focused = document.activeElement?.closest?.('.wire-hit')?.dataset.wire;   // drawn anew below
     wireGroup.innerHTML = '';
     const readOnly = boardLocked();
 
@@ -6159,9 +6257,15 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (!readOnly) {
         hitPath.addEventListener('pointerdown', (e) => {
           e.stopPropagation();
+          pointerPress();
           clearSelectedPin();
           selectEntity({ kind: 'wire', idx });
         });
+        onPress(hitPath, () => { clearSelectedPin(); selectEntity({ kind: 'wire', idx }); });
+        const name = (id, pin) => /^(Input|Output) /.test(parts[id]) ? parts[id] : `${parts[id]} ${pin}`;
+        hitPath.setAttribute('aria-label', `Select the wire from ${name(w.from, w.fromPin)} to ${name(w.to, w.toPin)}`);
+        hitPath.setAttribute('aria-pressed', String(isSelected));
+        if (focused === String(idx)) hitPath.focus({ preventScroll: true });
       }
     });
     refreshValueTip();
@@ -8489,6 +8593,14 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
       const boards = [3, 4, 5, 10, 19, 24].map(id => ({ id, b: levelById(id).refSolution() }));
       const bad = boards.find(({ b }) => { const h = boardSvg(b, 'NAND'); return /NaN|undefined|Infinity/.test(h) || (h.match(/class="flow"/g) || []).length !== b.wires.length; });
       return !bad || `level ${bad.id}`;
+    });
+    check('Pins and parts have clear names, with their wires', () => {
+      const b = levelById(3).refSolution(), pin = (nodeId, dir, pinName) => ({ nodeId, dir, pinName, bits: 1 });
+      const n = pinNames(b, [pin('in_A', 'OUT', 'OUT'), pin('n1', 'OUT', 'OUT'), pin('n4', 'IN', 'B'), pin('out_OUT', 'IN', 'IN')]);
+      const lone = pinNames({ nodes: [{ id: 'r', type: 'REG4', label: 'ACC' }], wires: [] }, [{ ...pin('r', 'IN', 'D'), bits: 4 }]);
+      const got = [...Object.values(n), ...Object.values(lone)].join(' | ');
+      return got === 'Input A pin, to NAND 1 input A and NAND 2 input A | NAND 1 output OUT, to NAND 2 input B and NAND 3 input A'
+        + ' | NAND 4 input B, from NAND 3 output OUT | Output OUT pin, from NAND 4 output OUT | ACC (REG4 1) input D, 4 bits, not connected' || got;
     });
     check("Programs run on the player's microcode only if it passes every CPU level", () =>
       (asmMicrocode(MK2_FULL_MICROCODE).own && !asmMicrocode(undefined).own && !asmMicrocode(levelById(32).micro.ref).own
