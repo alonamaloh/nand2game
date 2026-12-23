@@ -447,6 +447,52 @@
       </div>
     </section>
 
+    <!-- ASSEMBLY VIEW (Act V): program on the left, screen and machine on the right -->
+    <section id="asm-section" class="hidden flex-1 flex flex-col md:flex-row min-w-0 min-h-0 overflow-auto md:overflow-hidden">
+      <div class="md:w-[400px] lg:w-[430px] shrink-0 flex flex-col bg-slate-900 border-r border-slate-800 min-h-0">
+        <div class="h-11 shrink-0 px-2.5 border-b border-slate-800 flex items-center gap-1.5">
+          <button id="as-step" class="px-2.5 py-1.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-xs font-mono font-semibold" title="Run one instruction">&#9654;| Step</button>
+          <button id="as-run" class="px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold w-14">Run</button>
+          <button id="as-reset" class="px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-mono" title="Put the machine back to the start">Reset</button>
+          <select id="as-speed" class="ml-auto bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-[11px] font-mono text-slate-300" title="Instructions per second">
+            <option value="2" selected>2 steps/s</option><option value="10">10 steps/s</option><option value="50">50 steps/s</option>
+          </select>
+        </div>
+        <div class="px-3 pt-2 flex items-baseline justify-between">
+          <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400">Assembly</span>
+          <span class="text-[10px] font-mono text-slate-500">source first, then destination</span>
+        </div>
+        <div class="relative flex-1 min-h-[200px] m-2 mb-1 rounded-lg bg-slate-950 border border-slate-800 overflow-hidden">
+          <div id="as-hl" class="hidden absolute left-0 right-0 h-5 border-l-2 pointer-events-none"></div>
+          <textarea id="as-editor" spellcheck="false" autocomplete="off" aria-label="Assembly program" class="absolute inset-0 w-full h-full bg-transparent p-2 font-mono text-[13px] leading-5 text-slate-100 resize-none focus:outline-none whitespace-pre overflow-auto"></textarea>
+        </div>
+        <div id="as-status" class="px-3 text-[11px] font-mono text-slate-400 min-h-[34px]"></div>
+        <div class="mx-2 mt-1.5 mb-2 p-2 rounded-lg bg-slate-950/60 border border-slate-800 text-[11px] font-mono text-slate-300 leading-relaxed">
+          <div><span class="text-slate-500">#5</span> the number 5 &nbsp; <span class="text-slate-500">R0</span> a register &nbsp; <span class="text-slate-500">(R0)</span> memory at R0</div>
+          <div><span class="text-slate-500">SCREEN</span> = 16384 &nbsp; <span class="text-slate-500">EMPTY SNAKE FOOD WALL</span> = 0 1 2 3</div>
+          <div class="text-slate-500">Sums work after #, like #100 + 2*3. A ; starts a comment.</div>
+        </div>
+      </div>
+      <div class="flex-1 min-w-0 flex flex-col p-3 gap-3 md:overflow-y-auto md:min-h-0">
+        <div class="flex flex-col xl:flex-row gap-5 min-w-0">
+          <div class="shrink-0 w-full max-w-[500px]">
+            <div class="flex items-baseline justify-between mb-1">
+              <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400">Screen</span>
+              <span id="as-hover" class="text-[11px] font-mono text-slate-400"></span>
+            </div>
+            <svg id="as-screen" viewBox="0 0 262 262" class="w-full select-none"></svg>
+          </div>
+          <div class="min-w-0 flex-1 max-w-[420px] font-mono text-xs">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Registers</div>
+            <div id="as-regs" class="grid grid-cols-4 gap-1.5"></div>
+            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mt-4 mb-1">Your program in memory</div>
+            <div id="as-memory"></div>
+            <div id="as-machine" class="mt-4 text-[11px] text-slate-500"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- SOFTWARE SPLIT PANE (Level 8 Only) -->
     <aside id="software-panel" class="hidden w-full md:w-[410px] lg:w-[470px] shrink-0 bg-slate-900 border-l border-slate-800 flex flex-col overflow-hidden z-20">
       <div class="p-3 border-b border-slate-800 bg-slate-950/40">
@@ -2230,6 +2276,39 @@ CALL.r:
             program: ['CALL #double', 'CALL #double', 'HALT', 'double: ADD R0, R0', 'MOV (SP)+, PC'] }
         ]
       }
+    },
+    {
+      id: 34,
+      mode: 'asm',
+      unlocks: false,
+      title: 'First Dot',
+      desc: 'Your computer gets a screen, and the screen is just memory. Write a program that puts a snake dot at x = 8, y = 8.',
+      inputs: [], outputs: [], primitives: [],
+      asm: {
+        start: `; Light the dashed cell: x = 8, y = 8.
+; Store SNAKE in that cell's word.
+
+        ; your code here
+
+        HALT
+`,
+        ref: `; Row 8, column 8. Each row is 16 words.
+        MOV  #SCREEN + 8*16 + 8, R0   ; R0 points at the cell
+        MOV  #SNAKE, (R0)             ; light it
+        HALT
+`,
+        target: [8 * 16 + 8],
+        winText: 'A program you wrote just drew on the screen. That dot is the head of your snake.',
+        check: (m) => {
+          const at = 8 * 16 + 8, cell = (c) => m.mem[MK2_SCREEN + c];
+          let stray = -1;
+          for (let c = 0; c < 256 && stray < 0; c++) if (c !== at && cell(c) !== 0) stray = c;
+          return [
+            { left: 'x 8, y 8 holds SNAKE (1)', right: `holds ${cell(at)}`, pass: cell(at) === 1 },
+            { left: 'Every other cell is empty', right: stray < 0 ? 'all empty' : `x ${stray & 15}, y ${stray >> 4} holds ${cell(stray)}`, pass: stray < 0 }
+          ];
+        }
+      }
     }
   ];
 
@@ -2638,6 +2717,131 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     return out.join(', ') || 'ok';
   }
 
+  // ---- Assembler for Act V programs (a port of sketches/snake/mk3sim.py) ----
+  // Source operand first. Shorthand: JMP x, RET, PUSH x, POP x are all MOVs.
+  // Returns { words, lineOf, isNumber } (by address), or { error, line }.
+  const MK2_SCREEN = 0x4000;
+  const ASM_NAMES = { SCREEN: MK2_SCREEN, EMPTY: 0, SNAKE: 1, FOOD: 2, WALL: 3 };
+  const ASM_ALIAS = {
+    JMP: [1, (a) => ['MOV', a[0], 'PC']], RET: [0, () => ['MOV', '(SP)+', 'PC']],
+    PUSH: [1, (a) => ['MOV', a[0], '-(SP)']], POP: [1, (a) => ['MOV', '(SP)+', a[0]]]
+  };
+  function asmAssemble(text) {
+    const names = new Map(Object.entries(ASM_NAMES));
+    const items = [];   // one per word: { line, word } or { line, expr }
+    let line = 0;
+    const fail = (msg) => { throw { asm: msg }; };
+    // Numbers, names, + - and *
+    const value = (expr) => {
+      const tok = expr.match(/0x[0-9a-f]+|\w+|\S/gi) || [];
+      let k = 0;
+      const factor = () => {
+        const t = tok[k++];
+        if (t === undefined) fail('A number or a name is missing here.');
+        if (t === '-') return -factor();
+        if (/^(0x[0-9a-f]+|\d+)$/i.test(t)) return Number(t);
+        if (names.has(t)) return names.get(t);
+        return fail(/^\w+$/.test(t) ? `I don't know the name "${t}".` : `I can't read "${expr.trim()}" as a number.`);
+      };
+      const term = () => { let v = factor(); while (tok[k] === '*') { k++; v *= factor(); } return v; };
+      let v = term();
+      while (tok[k] === '+' || tok[k] === '-') v = tok[k++] === '+' ? v + term() : v - term();
+      if (k < tok.length) fail(`I can't read "${expr.trim()}" as a number.`);
+      if (v > 65535 || v < -32768) fail(`${v} doesn't fit in 16 bits.`);
+      return v & 0xFFFF;
+    };
+    const define = (name, v) => {
+      if (!/^[A-Za-z_]\w*$/.test(name)) fail(`"${name}" can't be a name: start with a letter.`);
+      const up = name.toUpperCase();
+      if (MK2_REGNAME.includes(up) || ['R6', 'R7'].includes(up)) fail(`"${name}" is a register, so it can't be a name.`);
+      if (names.has(name)) fail(`"${name}" is already defined.`);
+      names.set(name, v);
+    };
+    const operand = (t) => {
+      if (t.startsWith('#')) return { mode: 2, reg: 7, expr: t.slice(1) };
+      const forms = [[0, /^(\w+)$/], [1, /^\(\s*(\w+)\s*\)$/], [2, /^\(\s*(\w+)\s*\)\s*\+$/], [3, /^-\s*\(\s*(\w+)\s*\)$/]];
+      for (const [mode, re] of forms) {
+        const m = t.match(re);
+        if (!m) continue;
+        const reg = { R6: 6, R7: 7 }[m[1].toUpperCase()] ?? MK2_REGNAME.indexOf(m[1].toUpperCase());
+        if (reg >= 0) return { mode, reg };
+        if (mode === 0 && (names.has(t) || /^\d/.test(t))) fail(`Put a # before a number: #${t}`);
+      }
+      return fail(`I can't read "${t}". Use a register like R0, memory like (R0), or a number like #5.`);
+    };
+    try {
+      const lines = text.split('\n');
+      for (line = 0; line < lines.length; line++) {
+        let src = lines[line].split(';')[0].trim();
+        const lab = src.match(/^(\w+)\s*:\s*(.*)$/);
+        if (lab) { define(lab[1], items.length); src = lab[2]; }
+        if (!src) continue;
+        const [, first, rest] = src.match(/^(\S+)\s*(.*)$/);
+        let op = first.toUpperCase();
+        if (op === '.EQU') {
+          const e = rest.match(/^(\w+)\s+(.+)$/);
+          if (!e) fail('Write it like this: .equ NAME 5');
+          define(e[1], value(e[2]));
+          continue;
+        }
+        let args = rest ? rest.split(',').map(a => a.trim()) : [];
+        if (op === '.WORD') {
+          if (!args.length) fail('.word needs at least one number.');
+          args.forEach(a => items.push({ line, expr: a }));
+          continue;
+        }
+        const alias = Object.hasOwn(ASM_ALIAS, op) ? ASM_ALIAS[op] : null;
+        if (!alias && !Object.hasOwn(MK2_OPS, op)) fail(`"${first}" is not an instruction.`);
+        const want = alias ? alias[0] : MK2_TWO.has(op) ? 2 : op === 'HALT' ? 0 : 1;
+        if (args.length !== want || args.includes('')) {
+          fail(want === 2 ? `${op} needs a source and a destination: ${op} #5, R0`
+            : want === 1 ? `${op} needs one operand.` : `${op} stands alone, with nothing after it.`);
+        }
+        if (alias) [op, ...args] = alias[1](args);
+        const [a, b] = args.map(operand);
+        if (b && b.expr !== undefined && op !== 'CMP') fail(`A number can't be a destination. The source comes first: ${op} #5, R0`);
+        const src5 = a ? (a.mode << 3) | a.reg : 0, dst5 = b ? (b.mode << 3) | b.reg : 0;
+        items.push({ line, word: (MK2_OPS[op] << 10) | (src5 << 5) | dst5 });
+        for (const o of [a, b]) if (o && o.expr !== undefined) items.push({ line, expr: o.expr });
+        if (items.length > MK2_SCREEN) fail('The program is too long: it would run into the screen.');
+      }
+      if (!items.length) { line = 0; fail('Write your first instruction.'); }
+      const words = items.map(it => { line = it.line; return it.expr === undefined ? it.word : value(it.expr); });
+      return { words, lineOf: items.map(it => it.line), isNumber: items.map(it => it.expr !== undefined) };
+    } catch (e) {
+      if (e && e.asm) return { error: e.asm, line };
+      throw e;
+    }
+  }
+
+  function asmMachine(prog) {
+    const m = mk2New();
+    prog.words.forEach((w, i) => { m.mem[i] = w; });
+    return m;
+  }
+
+  // Runs one whole instruction on the microcode. Returns an error text or null.
+  function asmStepInstr(m, micro) {
+    for (let k = 0; k < 60; k++) {
+      const info = mk2Tick(m, micro);
+      if (info.error) return info.error;
+      if (info.ended) return null;
+    }
+    return 'The microcode never finished this instruction.';
+  }
+
+  // Runs a level's program to HALT and checks the result.
+  function runAsmTests(level, text, micro) {
+    const prog = asmAssemble(text);
+    if (prog.error) return { error: `Line ${prog.line + 1}: ${prog.error}`, rows: [], allPass: false };
+    const m = asmMachine(prog), limit = level.asm.maxSteps || 1000;
+    let steps = 0, bad = null;
+    while (!m.halted && !bad && steps < limit) { bad = asmStepInstr(m, micro); steps++; }
+    const rows = [{ left: 'The program reaches HALT', right: bad || (m.halted ? `after ${steps} instructions` : `still running after ${limit}`), pass: m.halted && !bad },
+      ...level.asm.check(m)];
+    return { rows, allPass: rows.every(r => r.pass), prog, steps };
+  }
+
   // =========================================================================
   // 3b. LEVEL BRIEFS — the fuller explanation behind each level's one-liner.
   // Written for players who have never seen a logic gate. Trusted HTML.
@@ -2951,6 +3155,28 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>Write the four jumps and <code>CALL.r</code>. Then CPU Mk II is complete.</p>
       ${hint(`<p><code>JZ.r:   T -> PC ; if Z ; fetch</code></p>
         <p>CALL is a push, like dst3, followed by a jump: <code>SP - 1 -> SP, MAR</code>, then <code>PC -> MEM</code>, then <code>T -> PC ; fetch</code>.</p>`)}
+    `,
+    // ---- First Dot ----
+    34: `
+      <p>Your computer works. Now let's make it <b>show</b> something. From here on you write programs, and they run on the machine you built.</p>
+      ${H('The screen is memory')}
+      <p>The screen has 16 rows of 16 cells. Each cell is one word of memory. Put a number in that word and the cell changes color:</p>
+      ${tt(['Number', 'Name', 'Looks like'], [['0', 'EMPTY', 'dark'], ['1', 'SNAKE', 'green'], ['2', 'FOOD', 'red'], ['3', 'WALL', 'gray']], 1)}
+      <p>So drawing needs no new instruction. <code>MOV</code> already writes to memory!</p>
+      ${H('Which word is which cell?')}
+      <p>The top left cell is at address <code>SCREEN</code> (16384). The next words go to the right along the row. After 16 cells, the next row begins. x counts from the left and y counts from the top, both starting at 0.</p>
+      ${H('Writing assembly')}
+      <p>One line is one instruction. The source comes first, then the destination:</p>
+      <p>• <code>MOV #5, R0</code> puts the number 5 in R0.<br>
+      • <code>MOV #5, (R0)</code> puts 5 in memory, at the address in R0.<br>
+      • <code>HALT</code> stops the machine.</p>
+      <p>You can use names and do sums after the #, like <code>#SCREEN + 3</code>. The assembler works out the number for you.</p>
+      ${H('Your job')}
+      <p>Put a <b>SNAKE</b> dot at x = 8, y = 8, the dashed cell. Leave all the other cells empty, then HALT.</p>
+      <p>Press <b>Step</b> to run one instruction at a time. Try other numbers and places too. It's your screen!</p>
+      ${hint(`<p>First make R0 point at the cell. Then store SNAKE where R0 points.</p>
+        <p>To get down to row y, you skip y rows of 16 cells. Then you go x cells to the right.</p>`)}
+      ${hint(`<p><code>MOV #SCREEN + 8*16 + 8, R0</code><br><code>MOV #SNAKE, (R0)</code><br><code>HALT</code></p>`, 'Show me the answer')}
     `,
     // ---- Ring Oscillator ----
     9: `
@@ -4055,6 +4281,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   function loadLevel(idx) {
     stopRunLoop();
     mcStop();
+    asStop();
     const prevLvl = getCurrentLevel();
     if (prevLvl && prevLvl.mode === 'hardware' && state.board.nodes.length > 0) {
       state.savedBoards[prevLvl.id] = JSON.parse(JSON.stringify(state.board));
@@ -4071,7 +4298,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     refreshRefButton();
     document.getElementById('level-desc').textContent = (isArchitect() && level.descArchitect) || level.desc;
     const badge = document.getElementById('level-badge');
-    badge.textContent = level.mode === 'software' ? 'SW' : level.mode === 'micro' ? 'µC' : 'HW';
+    badge.textContent = level.mode === 'software' ? 'SW' : level.mode === 'micro' ? 'µC' : level.mode === 'asm' ? 'ASM' : 'HW';
     badge.className = level.mode !== 'hardware'
       ? 'px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[10px] font-bold uppercase shrink-0'
       : 'px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[10px] font-bold uppercase shrink-0';
@@ -4095,17 +4322,18 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('speed-control').classList.toggle('hidden', !runsPrograms);
     document.getElementById('speed-control').classList.toggle('flex', runsPrograms);
     document.getElementById('btn-verify-label').textContent = isSw ? 'Run Suite' : 'Verify';
-    // Microcode levels swap the whole board area for the microcode view.
-    const isMicro = level.mode === 'micro';
+    // Microcode and assembly levels swap the whole board area for their own view.
+    const isMicro = level.mode === 'micro', isAsm = level.mode === 'asm', noBoard = isMicro || isAsm;
     document.getElementById('micro-section').classList.toggle('hidden', !isMicro);
-    document.getElementById('wiring-hint').classList.toggle('sm:flex', !isMicro);
-    document.getElementById('board-metrics').classList.toggle('xl:flex', !isMicro);
-    if (isMicro) {
-      for (const id of ['toolbox-panel', 'btn-mobile-toolbox', 'btn-clear', 'canvas-section']) document.getElementById(id).classList.add('hidden');
+    document.getElementById('asm-section').classList.toggle('hidden', !isAsm);
+    document.getElementById('wiring-hint').classList.toggle('sm:flex', !noBoard);
+    document.getElementById('board-metrics').classList.toggle('xl:flex', !noBoard);
+    if (noBoard) {
+      for (const id of ['toolbox-panel', 'btn-mobile-toolbox', 'btn-clear', 'canvas-section', 'btn-watch']) document.getElementById(id).classList.add('hidden');
     }
 
     // Reset mobile Level 8 tabs to Circuit view
-    document.getElementById('canvas-section').classList.toggle('hidden', isMicro);
+    document.getElementById('canvas-section').classList.toggle('hidden', noBoard);
     if (isSw && window.innerWidth < 768) {
       setMobileSwTab('circuit');
     }
@@ -4122,10 +4350,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       Object.assign(state.manualInputs, level.romTests[0].inputs || {});
     }
 
-    if (isMicro) {
+    if (noBoard) {
       state.board = { nodes: [], wires: [] };
       rebuildSim();
-      enterMicroLevel(level);
+      if (isMicro) enterMicroLevel(level); else enterAsmLevel(level);
     } else if (isSw) {
       ensureDependenciesUnlocked(levelIdx(CPU_LEVEL_ID));
       // Only a CPU that passed Level 7 runs here; otherwise the reference CPU.
@@ -4143,7 +4371,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (level.isCpuDesignLevel) renderEncodingPanel();
     }
 
-    if (!isMicro) {
+    if (!noBoard) {
       rebuildSim();
       renderBoard();
       fitBoardToView();
@@ -4396,7 +4624,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // is about flipping switches, not wiring.
   function boardLocked() {
     const l = getCurrentLevel();
-    return !!l && (l.mode === 'software' || l.mode === 'micro' || !!l.fixedBoard);
+    return !!l && (l.mode === 'software' || l.mode === 'micro' || l.mode === 'asm' || !!l.fixedBoard);
   }
 
   function rebuildSim() {
@@ -5632,6 +5860,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   async function runVerification(opts = {}) {
     if (verifyAnim.running) { verifyAnim.skip = true; return; }   // a second press skips
     if (getCurrentLevel().mode === 'micro') { await runMicroVerify(opts); return; }
+    if (getCurrentLevel().mode === 'asm') { await runAsmVerify(opts); return; }
     try {
       await runVerificationInner(opts);
     } catch (err) {
@@ -6008,7 +6237,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       asmSource: state.asmSource,
       romData: state.romData,
       savedTape: state.savedTape || null,
-      microSaved: state.microSaved || {}
+      microSaved: state.microSaved || {},
+      asmSaved: state.asmSaved || {}
     };
   }
 
@@ -6046,6 +6276,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (Array.isArray(d.romData) && d.romData.length === 16) state.romData = d.romData;
       if (Array.isArray(d.savedTape)) state.savedTape = d.savedTape;
       if (d.microSaved && typeof d.microSaved === 'object') state.microSaved = d.microSaved;
+      if (d.asmSaved && typeof d.asmSaved === 'object') state.asmSaved = d.asmSaved;
       // Older saves stored a position; back then, position + 1 was the level id.
       const savedId = Number.isInteger(d.currentLevelId) ? d.currentLevelId
         : (Number.isInteger(d.currentLevelIdx) ? d.currentLevelIdx + 1 : null);
@@ -6454,6 +6685,172 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
 
   // =========================================================================
+  // 12a2. ASSEMBLY VIEW (Act V): editor, screen, registers, verify
+  // =========================================================================
+  const as = { m: null, prog: null, error: null, runError: null, timer: null, micro: null, own: false, steps: 0 };
+  const asEditor = () => document.getElementById('as-editor');
+  const AS_COLORS = ['#0f172a', '#34d399', '#f43f5e', '#64748b'];
+
+  // Programs run on the player's own microcode, if it passes every CPU level. Otherwise on the game's.
+  function asmMicrocode(saved) {
+    if (saved !== undefined && [30, 31, 32, 33].every(id => runMicroTests(levelById(id), saved).allPass)) {
+      return { micro: microAssemble(saved), own: true };
+    }
+    return { micro: microAssemble(MK2_FULL_MICROCODE), own: false };
+  }
+
+  function enterAsmLevel(level) {
+    Object.assign(as, asmMicrocode((state.microSaved || {})[33]));
+    asEditor().value = (state.asmSaved || {})[level.id] ?? level.asm.start;
+    asEditor().scrollTop = 0;
+    document.getElementById('as-machine').textContent = as.own
+      ? 'Running on the microcode you wrote.'
+      : "Running on the game's Mk II microcode. Finish Jumps to run on your own.";
+    // The screen: 16 x 16 cells with x along the top and y down the side
+    const target = new Set(level.asm.target || []);
+    let g = '';
+    for (let i = 0; i < 16; i++) {
+      g += `<text x="${21.5 + i * 15}" y="13" text-anchor="middle">${i}</text><text x="11" y="${28.5 + i * 15}" text-anchor="end">${i}</text>`;
+    }
+    for (let c = 0; c < 256; c++) g += `<rect data-cell="${c}" x="${14.5 + (c & 15) * 15}" y="${18.5 + (c >> 4) * 15}" width="14" height="14" rx="2"/>`;
+    for (const c of target) g += `<rect x="${14.5 + (c & 15) * 15}" y="${18.5 + (c >> 4) * 15}" width="14" height="14" rx="2" fill="none" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="2.5 2" pointer-events="none"/>`;
+    const svg = document.getElementById('as-screen');
+    svg.innerHTML = `<g font-size="7" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace">${g}</g>`;
+    as.cells = [...svg.querySelectorAll('[data-cell]')];
+    document.getElementById('as-hover').textContent = '';
+    asReset();
+  }
+
+  function asReset() {
+    asStop();
+    const p = asmAssemble(asEditor().value);
+    as.prog = p.error ? null : p;
+    as.error = p.error ? p : null;
+    as.m = p.error ? mk2New() : asmMachine(p);
+    as.runError = null;
+    as.steps = 0;
+    asDraw();
+  }
+
+  function asStep() {
+    if (verifyAnim.running || !as.prog || as.runError || as.m.halted) return false;
+    as.runError = asmStepInstr(as.m, as.micro);
+    as.steps++;
+    asDraw();
+    return !as.runError && !as.m.halted;
+  }
+
+  function asStop() {
+    if (as.timer) { clearInterval(as.timer); as.timer = null; }
+    document.getElementById('as-run').textContent = 'Run';
+  }
+
+  function asRun() {
+    if (as.timer) { asStop(); return; }
+    if (verifyAnim.running || !as.prog) return;
+    if (as.m.halted || as.runError) asReset();   // Run again from the start
+    as.timer = setInterval(() => { if (!asStep()) asStop(); }, 1000 / +document.getElementById('as-speed').value);
+    document.getElementById('as-run').textContent = 'Stop';
+  }
+
+  function asDraw() {
+    const m = as.m, ed = asEditor(), pc = m.R[7];
+    const line = as.error ? as.error.line : as.prog ? as.prog.lineOf[pc] : undefined;
+    const bad = !!(as.error || as.runError);
+    const hl = document.getElementById('as-hl');
+    hl.classList.toggle('hidden', line === undefined);
+    if (line !== undefined) hl.style.top = `${8 + line * 20 - ed.scrollTop}px`;
+    hl.style.backgroundColor = bad ? 'rgba(244,63,94,0.18)' : 'rgba(14,165,233,0.15)';
+    hl.style.borderColor = bad ? '#fb7185' : '#38bdf8';
+    const st = document.getElementById('as-status');
+    st.textContent = as.error ? `Line ${as.error.line + 1}: ${as.error.error}`
+      : as.runError ? as.runError
+      : m.halted ? `Halted after ${as.steps} instructions.`
+      : as.steps ? `${as.steps} instructions done.` : 'Ready. Press Step or Run.';
+    st.classList.toggle('text-rose-300', bad);
+    st.classList.toggle('text-slate-400', !bad);
+
+    as.cells.forEach((el, c) => el.setAttribute('fill', AS_COLORS[m.mem[MK2_SCREEN + c]] || '#a78bfa'));
+    document.getElementById('as-regs').innerHTML = MK2_REGNAME.map((n, r) =>
+      `<div class="px-2 py-1 rounded bg-slate-900 border border-slate-800 flex justify-between"><span class="text-slate-500">${n}</span><span class="text-slate-100">${m.R[r]}</span></div>`).join('')
+      + `<div class="col-span-4 text-slate-400">Z ${+m.z} &nbsp; C ${+m.c}</div>`;
+
+    let html = '';
+    if (as.prog) {
+      const n = as.prog.words.length, from = Math.max(0, Math.min(pc - 5, n - 14));
+      for (let a = from; a < Math.min(n, from + 14); a++) {
+        const what = as.prog.isNumber[a] ? `the number ${m.mem[a]}` : mk2Disasm(m.mem[a], m.mem[a + 1]);
+        html += `<div class="grid grid-cols-[32px_40px_48px_1fr] gap-x-2 px-1 py-0.5 rounded ${a === pc ? 'text-slate-100 bg-sky-950/40' : 'text-slate-400'}"><span class="text-sky-300">${a === pc ? 'PC▸' : ''}</span><span>${a}</span><span>${mcHex(m.mem[a])}</span><span>${esc(what)}</span></div>`;
+      }
+    }
+    document.getElementById('as-memory').innerHTML = html || '<div class="text-slate-500">Fix the red line first.</div>';
+  }
+
+  // Verify: play the program on the screen, then show the checks.
+  async function runAsmVerify(opts = {}) {
+    const level = getCurrentLevel();
+    asReset();
+    const res = runAsmTests(level, asEditor().value, as.micro);
+    if (res.error) {
+      sfx('fail');
+      showModal('Assembly Error', `<div class="text-rose-400">${esc(res.error)}</div>`, false);
+      return;
+    }
+    verifyAnim.running = true;
+    verifyAnim.skip = !!opts.instant;
+    try {
+      const batch = Math.ceil(res.steps / 40), delay = Math.min(300, 1500 / res.steps * batch);
+      for (let k = 0; k < res.steps && !as.runError; k++) {
+        as.runError = asmStepInstr(as.m, as.micro);
+        as.steps++;
+        if (!verifyAnim.skip && (k + 1) % batch === 0) { asDraw(); await vSleep(delay); }
+      }
+      asDraw();
+      await vSleep(350);
+    } finally {
+      verifyAnim.running = false;
+    }
+    const rowsHtml = `<div class="space-y-1.5">${testRowsHtml(res.rows)}</div>`;
+    if (res.allPass) {
+      markSolved(level);
+      showModal(`${level.title} Works!`, `
+        <div class="text-emerald-300">${esc(level.asm.winText)}</div>${rowsHtml}`, state.currentLevelIdx < LEVELS.length - 1);
+    } else {
+      sfx('fail');
+      showModal('Not Yet', rowsHtml, false);
+    }
+  }
+
+  function bindAsmUi() {
+    document.getElementById('as-step').addEventListener('click', () => { asStop(); asStep(); });
+    document.getElementById('as-run').addEventListener('click', asRun);
+    document.getElementById('as-reset').addEventListener('click', asReset);
+    document.getElementById('as-speed').addEventListener('change', () => { if (as.timer) { asStop(); asRun(); } });
+    const svg = document.getElementById('as-screen'), hover = document.getElementById('as-hover');
+    svg.addEventListener('pointerover', (e) => {
+      const c = e.target.dataset.cell;
+      hover.textContent = c === undefined ? '' : `x ${c & 15}, y ${c >> 4}`;
+    });
+    svg.addEventListener('pointerleave', () => { hover.textContent = ''; });
+    const ed = asEditor();
+    ed.addEventListener('input', () => {
+      const level = getCurrentLevel();
+      if (level.mode !== 'asm') return;
+      state.asmSaved = state.asmSaved || {};
+      state.asmSaved[level.id] = ed.value;
+      asReset();
+    });
+    ed.addEventListener('scroll', () => { if (as.m) asDraw(); });
+    ed.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {   // Tab types spaces instead of leaving the editor
+        e.preventDefault();
+        ed.setRangeText('  ', ed.selectionStart, ed.selectionEnd, 'end');
+        ed.dispatchEvent(new Event('input'));
+      }
+    });
+  }
+
+  // =========================================================================
   // 12b. SELF-TEST (open the page with ?selftest) — checks the game logic
   // =========================================================================
   function runSelfTest() {
@@ -6718,6 +7115,30 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       mk2RefStep(m);
       return (m.R[1] === 101 && m.R[6] === 49 && m.mem[49] === 7 && m.R[7] === 1) || JSON.stringify(m.R);
     });
+    const DOT = levelById(34), FULL = microAssemble(MK2_FULL_MICROCODE);
+    const dot = (t) => runAsmTests(DOT, t, FULL);
+    const asmErr = (t, re) => { const r = asmAssemble(t); return re.test(r.error || '') || r.error || 'no error'; };
+    check('First Dot: reference passes', () => dot(DOT.asm.ref).allPass || failed(dot(DOT.asm.ref)));
+    check('First Dot: the start text assembles but fails', () => { const r = dot(DOT.asm.start); return (!r.error && !r.allPass) || r.error || 'passed'; });
+    check('First Dot: counting the address with ADD passes too', () =>
+      dot('MOV #SCREEN, R0\nADD #0x88, R0\nMOV #1, (R0)\nHALT').allPass || 'failed');
+    check('First Dot: wrong cell, extra dot, wrong color and no HALT all fail', () =>
+      ['MOV #SCREEN+8, R0\nMOV #1,(R0)\nHALT', 'MOV #SCREEN+136, R0\nMOV #1,(R0)+\nMOV #1,(R0)\nHALT',
+        'MOV #SCREEN+136, R0\nMOV #2,(R0)\nHALT', 'MOV #SCREEN+136, R0\nMOV #1,(R0)\nx: JMP #x'].every(t => { const r = dot(t); return !r.error && !r.allPass; }) || 'one passed');
+    check('Assembler: names, sums, labels, .equ, .word and shorthand', () => {
+      const r = asmAssemble('.equ N 2 + 3*4\nMOV #N, R0\nx: JMP #y\ny: PUSH R1\nPOP r2\nRET\n.word -1, x');
+      const want = [mk2Word('MOV (PC)+, R0'), 14, mk2Word('MOV (PC)+, PC'), 4, mk2Word('MOV R1, -(SP)'), mk2Word('MOV (SP)+, R2'), mk2Word('MOV (SP)+, PC'), 65535, 2];
+      return JSON.stringify(r.words) === JSON.stringify(want) || JSON.stringify(r);
+    });
+    check('Assembler: destination-first gets a clear message', () => asmErr('MOV R0, #5', /source comes first/));
+    check('Assembler: a missing # gets a clear message', () => asmErr('MOV 5, R0', /Put a #/));
+    check('Assembler: unknown names and instructions are named', () => {
+      const a = asmErr('MOV #FOO, R0', /"FOO"/), b = asmErr('constructor R0', /not an instruction/);
+      return a === true ? b : a;
+    });
+    check("Programs run on the player's microcode only if it passes every CPU level", () =>
+      (asmMicrocode(MK2_FULL_MICROCODE).own && !asmMicrocode(undefined).own && !asmMicrocode(levelById(32).micro.ref).own
+        && !asmMicrocode(MK2_FULL_MICROCODE.replace('Rs - 1 -> Rs, MAR', 'Rs -> MAR')).own) || 'wrong choice');
     check('SR latch reads X until it is first set', () => {
       const sim = compileNetlist(levelById(10).refSolution());
       return sim.evaluate({ SET: 0, RESET: 0 }).Q === null || 'not X';
@@ -6948,6 +7369,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     });
     document.getElementById('btn-redo').addEventListener('click', () => undoRedo(false));
     bindMicroUi();
+    bindAsmUi();
     document.getElementById('verify-shield').addEventListener('pointerdown', () => { verifyAnim.skip = true; });
     document.addEventListener('keydown', (e) => {
       if (verifyAnim.running) { verifyAnim.skip = true; e.preventDefault(); }
@@ -6984,6 +7406,12 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         mcEditor().value = level.micro.ref;
         mcEditor().dispatchEvent(new Event('input'));
         showToast(`Loaded the game's ${level.title} microcode.`, 'info');
+        return;
+      }
+      if (level.mode === 'asm') {
+        asEditor().value = level.asm.ref;
+        asEditor().dispatchEvent(new Event('input'));
+        showToast(`Loaded the game's ${level.title} program.`, 'info');
         return;
       }
       if (level.mode === 'software') {
