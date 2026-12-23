@@ -2897,6 +2897,25 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
 
   // Older saves have chips without tables: add them now.
+  // A chip saved before its level changed shape (like the old 2-bit-OP ALU) no longer
+  // fits the levels that use it: drop it, mark the level unsolved, and say so.
+  function dropOutdatedChips() {
+    const sig = (ports) => (ports || []).map(p => `${p.name}:${p.bits}`).join(',');
+    const dropped = [];
+    for (const lvl of LEVELS) {
+      if (lvl.mode !== 'hardware' || !lvl.chipName) continue;
+      const rec = state.unlockedChips[lvl.chipName];
+      if (!rec || (sig(rec.inputs) === sig(lvl.inputs) && sig(rec.outputs) === sig(lvl.outputs))) continue;
+      delete state.unlockedChips[lvl.chipName];
+      for (const k of Object.keys(state.unlockedChips)) {
+        if (state.unlockedChips[k] && state.unlockedChips[k].widenOf === lvl.chipName) delete state.unlockedChips[k];
+      }
+      delete state.solved[lvl.id];
+      dropped.push(lvl);
+    }
+    return dropped;
+  }
+
   function upgradeChipTables() {
     for (const lvl of LEVELS) {
       const rec = state.unlockedChips[lvl.chipName];
@@ -3512,7 +3531,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // =========================================================================
   // 9. UI RENDERING & INTERACTION
   // =========================================================================
-  function showToast(msg, tone = 'info') {
+  function showToast(msg, tone = 'info', ms = 2600) {
     const el = document.getElementById('toast');
     el.textContent = msg;
     el.className = `fixed bottom-16 right-4 z-50 px-3.5 py-2 rounded-lg text-xs font-mono shadow-xl border max-w-xs ${
@@ -3521,7 +3540,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       'bg-slate-800 border-slate-700 text-slate-100'
     }`;
     clearTimeout(el._t);
-    el._t = setTimeout(() => el.classList.add('hidden'), 2600);
+    el._t = setTimeout(() => el.classList.add('hidden'), ms);
   }
 
   function createEmptyBoardForLevel(level) {
@@ -6632,6 +6651,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
     // Boot: restore progress, then open the saved level (or ?level=N for testing)
     const restored = loadSave();
+    const outdated = dropOutdatedChips();
     upgradeChipTables();
     refreshLevelSelect();
     refreshArchitectButton();
@@ -6655,7 +6675,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     if (params.has('verify')) runVerification({ instant: true });   // test hook
     if (params.has('verifyfreeze')) runVerification({ freezeAt: +params.get('verifyfreeze') });   // test hook: stop mid-way
     if (params.has('brief')) showBrief();          // test hook
-    if (restored) showToast('Progress restored.', 'info');
+    if (outdated.length) {
+      const names = outdated.map(l => `Level ${levelIdx(l.id) + 1} (${l.title})`).join(', ');
+      showToast(`Changed since you solved it: ${names}. The game lends its own version until you redo it.`, 'info', 9000);
+    } else if (restored) showToast('Progress restored.', 'info');
 
     setInterval(persist, 1500);
     window.addEventListener('pagehide', persist);
