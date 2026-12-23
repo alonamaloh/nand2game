@@ -127,7 +127,7 @@ This is also a good "aha" level: the player discovers that an immediate value is
 Level names are working titles. Counts are rough.
 
 ### Act I — Logic (≈10 levels)
-NOT, AND, OR, XOR, MUX, DMUX → half adder, full adder → **4-bit adder** → zero detector → 4-bit subtractor (borrow flag) → **4-bit ALU** (add, subtract, AND, OR; flags Z and C). *(Built in the slice.)* The Widen tool is introduced in the Subtractor's explanation, where NOT4 is first needed. (A separate "Go Wide" level was tried and removed: Widen was already in use by then. If testers find Widen confusing, bring it back right after the 4-bit adder and hide Widen until then.) Later: a 16-bit ALU, and an optional carry-lookahead adder for speed.
+NOT, AND, OR, XOR, MUX, DMUX → half adder, full adder → **4-bit adder** → zero detector → 4-bit subtractor (borrow flag). *(Built in the slice.)* The ALU is not here any more: it moved to the start of Act IV, where Mk II first uses it (Mk I only needs an adder and a zero test). The Widen tool is introduced in the Subtractor's explanation, where NOT4 is first needed. (A separate "Go Wide" level was tried and removed: Widen was already in use by then. If testers find Widen confusing, bring it back right after the 4-bit adder and hide Widen until then.) Later: a 16-bit ALU, and an optional carry-lookahead adder for speed.
 
 ### Act II — Memory and time (≈8 levels)
 Ring oscillator (build a clock) → SR latch → D latch → DFF (master-slave) → 1-bit register → **4-bit register** (widened to 16) → counter → small RAM (8 words) → **manual datapath**: wire registers and the ALU, then work the control switches by hand, tick by tick, to compute something. *Pain: "I'm the control unit, and it's boring."*
@@ -145,6 +145,8 @@ The player builds a small **4-bit datapath** in Act II's manual-datapath level a
 5. **The stack:** `-(R)`. `PUSH` and `POP` come free (they are `MOV`s).
 6. **Arithmetic and flags:** `ADD`, `SUB`, `CMP`, `AND`, on registers and memory.
 7. **Jumps and `CALL`:** conditional writes; `RET` is `MOV (SP)+, PC`.
+
+Before the ramp: **The ALU** *(built, right after Multiply)*. Three-bit OP, the jobs Mk II's microcode needs: 000 A+B, 001 A−B, 010 A+1, 011 A−1, 100 A, 101 B, 110 AND, 111 OR (spare). Flags Z, and C = carry / borrow for the four arithmetic jobs, 0 otherwise. Its explanation says what each job is for (A+1 moves the PC on, A−1 grows the stack).
 
 Then program levels with functions (sort, GCD). Architect mode deepens here: design your own instruction set and microcode.
 

@@ -1096,86 +1096,6 @@
       })
     },
     {
-      id: 19,
-      mode: 'hardware',
-      chipName: 'ALU4',
-      spec: (i) => {
-        const op = i.OP1 * 2 + i.OP0;
-        let out;
-        let c = 0;
-        if (op === 0) { const t = i.A + i.B; out = t & 15; c = t >> 4; }
-        else if (op === 1) { out = (i.A - i.B) & 15; c = i.A < i.B ? 1 : 0; }
-        else if (op === 2) out = i.A & i.B;
-        else out = i.A | i.B;
-        return { OUT: out, Z: out === 0 ? 1 : 0, C: c };
-      },
-      title: '4-Bit ALU',
-      desc: 'The CPU\'s calculator. OP1 OP0 picks the job: 00 add, 01 subtract, 10 AND, 11 OR. Z=1 when OUT is 0. C is the carry (add) or borrow (subtract), and 0 for AND / OR.',
-      inputs: [{ name: 'A', bits: 4 }, { name: 'B', bits: 4 }, { name: 'OP1', bits: 1 }, { name: 'OP0', bits: 1 }],
-      outputs: [{ name: 'OUT', bits: 4 }, { name: 'Z', bits: 1 }, { name: 'C', bits: 1 }],
-      primitives: ['NAND', 'GND', 'VCC'],
-      tests: [
-        { inputs: { A: 9, B: 8, OP1: 0, OP0: 0 }, expected: { OUT: 1, Z: 0, C: 1 } },
-        { inputs: { A: 3, B: 7, OP1: 0, OP0: 1 }, expected: { OUT: 12, Z: 0, C: 1 } },
-        { inputs: { A: 6, B: 6, OP1: 0, OP0: 1 }, expected: { OUT: 0, Z: 1, C: 0 } },
-        { inputs: { A: 12, B: 10, OP1: 1, OP0: 0 }, expected: { OUT: 8, Z: 0, C: 0 } },
-        { inputs: { A: 12, B: 10, OP1: 1, OP0: 1 }, expected: { OUT: 14, Z: 0, C: 0 } }
-      ],
-      refSolution: () => ({
-        nodes: [
-          { id: 'in_A', type: 'INPUT', pinName: 'A', bits: 4, x: 40, y: 80 },
-          { id: 'in_B', type: 'INPUT', pinName: 'B', bits: 4, x: 40, y: 260 },
-          { id: 'in_OP1', type: 'INPUT', pinName: 'OP1', bits: 1, x: 40, y: 600 },
-          { id: 'in_OP0', type: 'INPUT', pinName: 'OP0', bits: 1, x: 40, y: 450 },
-          { id: 'gnd', type: 'GND', x: 40, y: 730 },
-          { id: 'add', type: 'ADD4', x: 250, y: 40 },
-          { id: 'sub', type: 'SUB4', x: 250, y: 220 },
-          { id: 'and', type: 'AND4', x: 250, y: 380 },
-          { id: 'or', type: 'OR4', x: 250, y: 520 },
-          { id: 'm0', type: 'MUX4', x: 470, y: 100 },
-          { id: 'm1', type: 'MUX4', x: 470, y: 420 },
-          { id: 'm2', type: 'MUX4', x: 680, y: 250 },
-          { id: 'z', type: 'EQ0', x: 880, y: 360 },
-          { id: 'cm', type: 'MUX', x: 470, y: 640 },
-          { id: 'nop1', type: 'NOT', x: 470, y: 800 },
-          { id: 'cand', type: 'AND', x: 680, y: 680 },
-          { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 4, x: 1080, y: 260 },
-          { id: 'out_Z', type: 'OUTPUT', pinName: 'Z', bits: 1, x: 1080, y: 380 },
-          { id: 'out_C', type: 'OUTPUT', pinName: 'C', bits: 1, x: 1080, y: 700 }
-        ],
-        wires: [
-          { from: 'in_A', fromPin: 'OUT', to: 'add', toPin: 'A' },
-          { from: 'in_B', fromPin: 'OUT', to: 'add', toPin: 'B' },
-          { from: 'gnd', fromPin: 'OUT', to: 'add', toPin: 'CIN' },
-          { from: 'in_A', fromPin: 'OUT', to: 'sub', toPin: 'A' },
-          { from: 'in_B', fromPin: 'OUT', to: 'sub', toPin: 'B' },
-          { from: 'in_A', fromPin: 'OUT', to: 'and', toPin: 'A' },
-          { from: 'in_B', fromPin: 'OUT', to: 'and', toPin: 'B' },
-          { from: 'in_A', fromPin: 'OUT', to: 'or', toPin: 'A' },
-          { from: 'in_B', fromPin: 'OUT', to: 'or', toPin: 'B' },
-          { from: 'add', fromPin: 'SUM', to: 'm0', toPin: 'A' },
-          { from: 'sub', fromPin: 'OUT', to: 'm0', toPin: 'B' },
-          { from: 'in_OP0', fromPin: 'OUT', to: 'm0', toPin: 'SEL' },
-          { from: 'and', fromPin: 'OUT', to: 'm1', toPin: 'A' },
-          { from: 'or', fromPin: 'OUT', to: 'm1', toPin: 'B' },
-          { from: 'in_OP0', fromPin: 'OUT', to: 'm1', toPin: 'SEL' },
-          { from: 'm0', fromPin: 'OUT', to: 'm2', toPin: 'A' },
-          { from: 'm1', fromPin: 'OUT', to: 'm2', toPin: 'B' },
-          { from: 'in_OP1', fromPin: 'OUT', to: 'm2', toPin: 'SEL' },
-          { from: 'm2', fromPin: 'OUT', to: 'z', toPin: 'IN' },
-          { from: 'm2', fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' },
-          { from: 'z', fromPin: 'Z', to: 'out_Z', toPin: 'IN' },
-          { from: 'add', fromPin: 'COUT', to: 'cm', toPin: 'A' },
-          { from: 'sub', fromPin: 'C', to: 'cm', toPin: 'B' },
-          { from: 'in_OP0', fromPin: 'OUT', to: 'cm', toPin: 'SEL' },
-          { from: 'in_OP1', fromPin: 'OUT', to: 'nop1', toPin: 'A' },
-          { from: 'cm', fromPin: 'OUT', to: 'cand', toPin: 'A' },
-          { from: 'nop1', fromPin: 'OUT', to: 'cand', toPin: 'B' },
-          { from: 'cand', fromPin: 'OUT', to: 'out_C', toPin: 'IN' }
-        ]
-      })
-    },
-    {
       id: 9,
       mode: 'hardware',
       chipName: 'RING',
@@ -1648,6 +1568,88 @@
         { a: 2, b: 7, expected: 14 }
       ],
       refAsm: REF_ASM
+    },
+    {
+      id: 19,
+      mode: 'hardware',
+      chipName: 'ALU4',
+      // Mk II's ALU (see sketches/mk2): OP2 = 0 arithmetic, 1 pass / logic.
+      spec: (i) => {
+        const op = i.OP2 * 4 + i.OP1 * 2 + i.OP0;
+        const A = i.A, B = i.B;
+        let out, c = 0;
+        if (op === 0) { out = (A + B) & 15; c = A + B > 15 ? 1 : 0; }
+        else if (op === 1) { out = (A - B) & 15; c = A < B ? 1 : 0; }
+        else if (op === 2) { out = (A + 1) & 15; c = A === 15 ? 1 : 0; }
+        else if (op === 3) { out = (A - 1) & 15; c = A === 0 ? 1 : 0; }
+        else if (op === 4) out = A;
+        else if (op === 5) out = B;
+        else if (op === 6) out = A & B;
+        else out = A | B;
+        return { OUT: out, Z: out === 0 ? 1 : 0, C: c };
+      },
+      title: 'The ALU',
+      desc: 'The calculator for CPU Mk II. OP picks the job: 000 A+B, 001 A−B, 010 A+1, 011 A−1, 100 A, 101 B, 110 A AND B, 111 A OR B. Z = 1 when OUT is 0; C = carry or borrow (0 for the last four).',
+      inputs: [{ name: 'A', bits: 4 }, { name: 'B', bits: 4 }, { name: 'OP2', bits: 1 }, { name: 'OP1', bits: 1 }, { name: 'OP0', bits: 1 }],
+      outputs: [{ name: 'OUT', bits: 4 }, { name: 'Z', bits: 1 }, { name: 'C', bits: 1 }],
+      primitives: ['NAND', 'GND', 'VCC', 'SPLIT4', 'JOIN4', 'CONST4'],
+      tests: [
+        { inputs: { A: 9, B: 8, OP2: 0, OP1: 0, OP0: 0 }, expected: { OUT: 1, Z: 0, C: 1 } },
+        { inputs: { A: 3, B: 7, OP2: 0, OP1: 0, OP0: 1 }, expected: { OUT: 12, Z: 0, C: 1 } },
+        { inputs: { A: 6, B: 6, OP2: 0, OP1: 0, OP0: 1 }, expected: { OUT: 0, Z: 1, C: 0 } },
+        { inputs: { A: 15, B: 3, OP2: 0, OP1: 1, OP0: 0 }, expected: { OUT: 0, Z: 1, C: 1 } },
+        { inputs: { A: 0, B: 3, OP2: 0, OP1: 1, OP0: 1 }, expected: { OUT: 15, Z: 0, C: 1 } },
+        { inputs: { A: 5, B: 9, OP2: 1, OP1: 0, OP0: 0 }, expected: { OUT: 5, Z: 0, C: 0 } },
+        { inputs: { A: 5, B: 9, OP2: 1, OP1: 0, OP0: 1 }, expected: { OUT: 9, Z: 0, C: 0 } },
+        { inputs: { A: 12, B: 10, OP2: 1, OP1: 1, OP0: 0 }, expected: { OUT: 8, Z: 0, C: 0 } },
+        { inputs: { A: 12, B: 10, OP2: 1, OP1: 1, OP0: 1 }, expected: { OUT: 14, Z: 0, C: 0 } }
+      ],
+      refSolution: () => {
+        const n = (id, type, x, y, extra = {}) => ({ id, type, x, y, ...extra });
+        const w = (from, fromPin, to, toPin) => ({ from, fromPin, to, toPin });
+        return {
+          nodes: [
+            n('in_A', 'INPUT', 30, 60, { pinName: 'A', bits: 4 }),
+            n('in_B', 'INPUT', 30, 250, { pinName: 'B', bits: 4 }),
+            n('in_OP0', 'INPUT', 30, 470, { pinName: 'OP0', bits: 1 }),
+            n('in_OP1', 'INPUT', 30, 600, { pinName: 'OP1', bits: 1 }),
+            n('in_OP2', 'INPUT', 30, 730, { pinName: 'OP2', bits: 1 }),
+            n('gnd', 'GND', 30, 860), n('vcc', 'VCC', 30, 960),
+            n('c0', 'CONST4', 220, 900, { config: { val: 0 } }), n('c1', 'CONST4', 220, 1000, { config: { val: 1 } }),
+            n('add', 'ADD4', 240, 20), n('sub', 'SUB4', 240, 170), n('inc', 'ADD4', 240, 300), n('dec', 'SUB4', 240, 450),
+            n('and', 'AND4', 240, 580), n('or', 'OR4', 240, 710),
+            n('mAr0', 'MUX4', 470, 40), n('mAr1', 'MUX4', 470, 300), n('mLg0', 'MUX4', 470, 540), n('mLg1', 'MUX4', 470, 760),
+            n('mAr', 'MUX4', 680, 160), n('mLg', 'MUX4', 680, 640), n('mOut', 'MUX4', 880, 400),
+            n('z', 'EQ0', 1080, 300),
+            n('cAr0', 'MUX', 680, 900), n('cAr1', 'MUX', 680, 1040), n('cm', 'MUX', 880, 960),
+            n('nop2', 'NOT', 880, 1100), n('cand', 'AND', 1080, 1000),
+            n('out_OUT', 'OUTPUT', 1260, 420, { pinName: 'OUT', bits: 4 }),
+            n('out_Z', 'OUTPUT', 1260, 300, { pinName: 'Z', bits: 1 }),
+            n('out_C', 'OUTPUT', 1260, 1000, { pinName: 'C', bits: 1 })
+          ],
+          wires: [
+            w('in_A', 'OUT', 'add', 'A'), w('in_B', 'OUT', 'add', 'B'), w('gnd', 'OUT', 'add', 'CIN'),
+            w('in_A', 'OUT', 'sub', 'A'), w('in_B', 'OUT', 'sub', 'B'),
+            w('in_A', 'OUT', 'inc', 'A'), w('c0', 'OUT', 'inc', 'B'), w('vcc', 'OUT', 'inc', 'CIN'),
+            w('in_A', 'OUT', 'dec', 'A'), w('c1', 'OUT', 'dec', 'B'),
+            w('in_A', 'OUT', 'and', 'A'), w('in_B', 'OUT', 'and', 'B'),
+            w('in_A', 'OUT', 'or', 'A'), w('in_B', 'OUT', 'or', 'B'),
+            w('add', 'SUM', 'mAr0', 'A'), w('sub', 'OUT', 'mAr0', 'B'), w('in_OP0', 'OUT', 'mAr0', 'SEL'),
+            w('inc', 'SUM', 'mAr1', 'A'), w('dec', 'OUT', 'mAr1', 'B'), w('in_OP0', 'OUT', 'mAr1', 'SEL'),
+            w('in_A', 'OUT', 'mLg0', 'A'), w('in_B', 'OUT', 'mLg0', 'B'), w('in_OP0', 'OUT', 'mLg0', 'SEL'),
+            w('and', 'OUT', 'mLg1', 'A'), w('or', 'OUT', 'mLg1', 'B'), w('in_OP0', 'OUT', 'mLg1', 'SEL'),
+            w('mAr0', 'OUT', 'mAr', 'A'), w('mAr1', 'OUT', 'mAr', 'B'), w('in_OP1', 'OUT', 'mAr', 'SEL'),
+            w('mLg0', 'OUT', 'mLg', 'A'), w('mLg1', 'OUT', 'mLg', 'B'), w('in_OP1', 'OUT', 'mLg', 'SEL'),
+            w('mAr', 'OUT', 'mOut', 'A'), w('mLg', 'OUT', 'mOut', 'B'), w('in_OP2', 'OUT', 'mOut', 'SEL'),
+            w('mOut', 'OUT', 'out_OUT', 'IN'), w('mOut', 'OUT', 'z', 'IN'), w('z', 'Z', 'out_Z', 'IN'),
+            w('add', 'COUT', 'cAr0', 'A'), w('sub', 'C', 'cAr0', 'B'), w('in_OP0', 'OUT', 'cAr0', 'SEL'),
+            w('inc', 'COUT', 'cAr1', 'A'), w('dec', 'C', 'cAr1', 'B'), w('in_OP0', 'OUT', 'cAr1', 'SEL'),
+            w('cAr0', 'OUT', 'cm', 'A'), w('cAr1', 'OUT', 'cm', 'B'), w('in_OP1', 'OUT', 'cm', 'SEL'),
+            w('in_OP2', 'OUT', 'nop2', 'A'), w('cm', 'OUT', 'cand', 'A'), w('nop2', 'OUT', 'cand', 'B'),
+            w('cand', 'OUT', 'out_C', 'IN')
+          ]
+        };
+      }
     }
   ];
 
@@ -1788,15 +1790,24 @@
     `,
     // ---- ALU ----
     19: `
-      <p>The <b>ALU</b> (Arithmetic Logic Unit) is the calculator inside a CPU. It gets two numbers, A and B, and an <b>operation code</b> that says which job to do. Here the code is two bits, OP1 and OP0:</p>
-      ${tt(['OP1', 'OP0', 'job'], [['0', '0', 'A + B'], ['0', '1', 'A − B'], ['1', '0', 'A AND B'], ['1', '1', 'A OR B']], 2)}
-      <p><b>A AND B</b> on 4-bit numbers means AND on each column of bits separately: 1100 AND 1010 = 1000. Same for OR.</p>
+      <p>CPU Mk I had one adder for each job. The next CPU, <b>Mk II</b>, has a single calculator that every instruction shares: the <b>ALU</b> (Arithmetic Logic Unit). It gets two numbers, A and B, and an <b>operation code</b> OP (three bits) that says which job to do:</p>
+      ${tt(['OP', 'job', 'what Mk II uses it for'], [
+        ['000', 'A + B', 'ADD'],
+        ['001', 'A − B', 'SUB, and CMP (compare)'],
+        ['010', 'A + 1', 'move PC on to the next word'],
+        ['011', 'A − 1', 'make room on the stack'],
+        ['100', 'A', 'copy a value through'],
+        ['101', 'B', 'copy the other value through'],
+        ['110', 'A AND B', 'AND'],
+        ['111', 'A OR B', 'spare room, for later']], 1)}
+      <p><b>A AND B</b> on 4-bit numbers means AND on each column of bits: 1100 AND 1010 = 1000. Same for OR.</p>
       <p>It also has two <b>flags</b>, little signals that report something about the answer:</p>
       <p>• <b>Z</b> = 1 when OUT is zero.<br>
-      • <b>C</b> = the carry for A + B, or the borrow for A − B. For AND and OR it's 0.</p>
-      <p>A CPU uses these flags to make decisions, like "jump if the result was zero".</p>
-      ${hint(`<p>Don't try to be clever: build all four answers at once, then use MUXes to pick one. (Widen your MUX to 4 bits in the toolbox.) OP0 picks within each pair, and OP1 picks between the pairs.</p>
-        <p>Z is easy with your zero detector. For C, pick the adder's or subtractor's carry with OP0, then force it to 0 when OP1 = 1.</p>`)}
+      • <b>C</b> = 1 when the answer didn't fit: a carry for the + jobs, a borrow for the − jobs (so 15 + 1 and 0 − 1 both give C = 1). For the last four jobs, C is 0.</p>
+      <p>Programs use the flags to make decisions, like "jump if the result was zero".</p>
+      ${hint(`<p>Don't try to be clever: build all eight answers at once, then use MUXes to pick one. OP0 picks within each pair, OP1 between pairs, OP2 between the top half and the bottom half.</p>
+        <p>A + 1 is an adder with B = 0 and CIN = 1. CONST4 makes a fixed 4-bit number. A − 1 is your subtractor with B = 1.</p>
+        <p>Z is your zero detector. For C, pick the right carry or borrow among the four arithmetic jobs, then force it to 0 when OP2 = 1.</p>`)}
     `,
     // ---- Ring Oscillator ----
     9: `
@@ -4418,7 +4429,7 @@
       }
       if (res.allPass) markSolved(level); else sfx('fail');
       const cpuNote = activeCpu().own ? 'your CPU Mk I' : 'the reference CPU Mk I (beat the CPU Mk I level to use your own)';
-      showModal(res.allPass ? 'Campaign Complete! Multiply Verified' : 'Some Tests Failed', `
+      showModal(res.allPass ? 'Multiply Verified!' : 'Some Tests Failed', `
         <div class="text-[11px] text-slate-400">Running on ${cpuNote}. Click a test case to load its inputs:</div>
         <div class="space-y-1.5">${testRowsHtml(res.rows)}</div>${scorecard}${unlockNote}`, false);
       bindModalTestRows(level);
@@ -4684,7 +4695,7 @@
       }
     };
     const failed = (r) => r.error || JSON.stringify(r.rows.filter(x => !x.pass).map(x => `${x.left}: ${x.right}`));
-    ensureDependenciesUnlocked(levelIdx(8));
+    ensureDependenciesUnlocked(LEVELS.length - 1);   // every chip the reference designs use
 
     const N = PRIMITIVES.NAND.eval;
     check('NAND: a 0 input wins over X', () => N({ A: 0, B: null }).OUT === 1);
@@ -4944,7 +4955,7 @@
     });
     check('Widen: cost is copies of your chip', () => state.unlockedChips.ADD16.nands === 4 * state.unlockedChips.ADD4.nands || `${state.unlockedChips.ADD16.nands}`);
     check('Ready-made MUX, MUX4 and EQ0 are gone (players build them)', () => !PRIMITIVES.MUX && !PRIMITIVES.MUX4 && !PRIMITIVES.EQ0);
-    check('ALU that leaves C on for AND/OR fails the every-input check', () => {
+    check('ALU that leaves C on for the pass / logic jobs fails the every-input check', () => {
       const lvl = levelById(19);
       const b = lvl.refSolution();
       b.wires = b.wires.filter(w => w.to !== 'out_C');
