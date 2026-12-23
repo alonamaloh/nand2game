@@ -206,6 +206,21 @@
     #mc-diagram .mc-box { fill: #0f172a; stroke: #475569; stroke-width: 1.5; }
     #mc-diagram .mc-box.r { stroke: #34d399; stroke-width: 2.5; }
     #mc-diagram .mc-box.w { stroke: #fbbf24; stroke-width: 3; fill: #1c1917; }
+    #ending .scene { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 4vh 4vw 22vh;
+      opacity: 0; transform: scale(7); transition: transform 1.1s cubic-bezier(.3,.05,.2,1), opacity .8s; }
+    #ending .scene.on { opacity: 1; transform: scale(1); }
+    #ending .scene.gone { opacity: 0; transform: scale(.05); }
+    #ending .flow { stroke-dasharray: 5 13; animation: ending-flow .7s linear infinite; }
+    @keyframes ending-flow { to { stroke-dashoffset: -18; } }
+    #ending .code { columns: 4; column-gap: 3vw; font: clamp(7px, 1.45vh, 13px)/1.45 ui-monospace, Menlo, monospace; color: #6ee7b7; }
+    #ending .code.big { columns: 2; font-size: clamp(8px, 2.1vh, 20px); }
+    #ending .code div { white-space: pre; overflow: hidden; opacity: 0; animation: ending-line .3s forwards; }
+    @keyframes ending-line { to { opacity: 1; } }
+    @media (max-width: 767px) { #ending .code, #ending .code.big { font-size: 8px; columns: 2; max-height: 70vh; } }
+    @media (prefers-reduced-motion: reduce) {
+      #ending .scene, #ending .scene.gone { transform: none; }
+      #ending .flow { animation: none; }
+    }
     #mc-diagram text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   </style>
 </head>
@@ -497,6 +512,7 @@
                 <button data-key="2" aria-label="Right" class="w-9 h-8 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">&rarr;</button>
               </div>
               <span id="as-keys" class="text-[11px] text-slate-400"></span>
+              <button id="as-ending" class="hidden ml-auto px-2 py-1 rounded-md border border-slate-700 text-[11px] text-slate-400 hover:text-slate-100">Ending</button>
             </div>
           </div>
           <div class="min-w-0 flex-1 max-w-[420px] font-mono text-xs">
@@ -544,6 +560,22 @@
   </main>
 
   <!-- VERIFICATION & SCORECARD MODAL -->
+  <!-- The ending, shown after the last level -->
+  <div id="ending" class="hidden fixed inset-0 z-[70] bg-black text-slate-100 overflow-hidden select-none" role="dialog" aria-label="The ending">
+    <div id="ending-stage"></div>
+    <div class="absolute inset-x-0 bottom-0 h-[20vh] flex flex-col items-center justify-center gap-1.5 px-4 text-center pointer-events-none">
+      <div id="ending-title" class="text-xl sm:text-3xl font-semibold" aria-live="polite"></div>
+      <div id="ending-sub" class="text-sm sm:text-base text-slate-400"></div>
+      <div id="ending-pad" class="hidden pointer-events-auto gap-2 mt-1 touch-none">
+        <button data-key="4" aria-label="Left" class="w-11 h-9 rounded-md bg-slate-900 border border-slate-700">&larr;</button>
+        <button data-key="1" aria-label="Up" class="w-11 h-9 rounded-md bg-slate-900 border border-slate-700">&uarr;</button>
+        <button data-key="3" aria-label="Down" class="w-11 h-9 rounded-md bg-slate-900 border border-slate-700">&darr;</button>
+        <button data-key="2" aria-label="Right" class="w-11 h-9 rounded-md bg-slate-900 border border-slate-700">&rarr;</button>
+      </div>
+    </div>
+    <button id="ending-skip" class="absolute top-3 right-4 px-3 py-1.5 rounded-md text-sm text-slate-500 hover:text-slate-200">Skip</button>
+  </div>
+
   <div id="result-modal" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-xl max-w-xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
       <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
@@ -804,7 +836,8 @@
   const MK2_KEYNAME = ['none', 'up', 'right', 'down', 'left'];
   const MK2_STEP = [0, -16, 1, 16, -1];
   const MK2_BODY = 0x2000;   // the snake's body list: 256 slots, used round and round
-  const MK2_SEED = 0x2100;   // the number that place_food scrambles
+  const MK2_SEED = 0x2100; // the number that place_food scrambles
+  const MK2_SCORE = 0x2101;
 
   const LEVELS = [
     {
@@ -2664,6 +2697,111 @@ JMP #_frame`,
         // Real memory wakes up with random values, so every game starts differently.
         playSetup: (m) => { drawWalls(m); m.mem[MK2_SEED] = Math.floor(Math.random() * 65536); }
       }
+    },
+    {
+      id: 39,
+      mode: 'asm',
+      unlocks: false,
+      title: 'Snake',
+      desc: 'The last piece: the main loop. Look at the cell in front of the snake, and decide: move, eat or crash.',
+      inputs: [], outputs: [], primitives: [],
+      asm: {
+        game: true,
+        speed: 10,
+        uses: [35, 36, 37, 38],
+        cheat: '<span class="text-slate-500">SCORE</span> = 8449, a word the game shows under the screen',
+        start: `; Your functions are all here:
+;   draw_board  read_keys  place_food
+;   add_head    cut_tail
+; And two from the game:
+;   wait_frame  waits for the next frame
+;   game_over   waits until you press a key
+
+start:  MOV  #STACK_TOP, SP
+        CALL #draw_board
+        MOV  #SCREEN + 8*16 + 8, R0
+        MOV  #SNAKE, (R0)   ; the head
+        MOV  #BODY, R2
+        MOV  R2, R3
+        MOV  R0, (R2)+      ; the body list
+        MOV  #0, R1         ; standing still
+        MOV  #SCORE, R4
+        MOV  #0, (R4)
+        CALL #place_food
+
+loop:   CALL #wait_frame
+        CALL #read_keys
+
+        ; R0 is the head, R1 is the step.
+        ; What is in the next cell?
+
+        JMP  #loop
+`,
+        ref: `start:  MOV  #STACK_TOP, SP
+        CALL #draw_board
+        MOV  #SCREEN + 8*16 + 8, R0
+        MOV  #SNAKE, (R0)   ; the head
+        MOV  #BODY, R2
+        MOV  R2, R3
+        MOV  R0, (R2)+      ; the body list
+        MOV  #0, R1         ; standing still
+        MOV  #SCORE, R4
+        MOV  #0, (R4)
+        CALL #place_food
+
+loop:   CALL #wait_frame
+        CALL #read_keys
+        CMP  #0, R1
+        JZ   #loop          ; standing still
+        MOV  R0, R4
+        ADD  R1, R4         ; the next cell
+        CMP  #EMPTY, (R4)
+        JZ   #move
+        CMP  #FOOD, (R4)
+        JZ   #eat
+        CALL #game_over     ; a wall or the body
+        JMP  #start
+
+move:   CALL #add_head
+        CALL #cut_tail
+        JMP  #loop
+
+eat:    CALL #add_head      ; and keep the tail
+        MOV  #SCORE, R4
+        ADD  #1, (R4)
+        CALL #place_food
+        JMP  #loop
+`,
+        winText: 'You did it. From one NAND gate to Snake.',
+        // script: a number is one frame with that key; 'food' puts the food right in front, going right;
+        // 'bot' plays 300 frames.
+        tests: [
+          { name: 'A new game', script: [0, 0, 0] },
+          { name: 'Moving', script: [2, 0, 0, 1, 0] },
+          { name: 'Eating', script: ['food', 2, 0, 0, 0] },
+          { name: 'Three in a row', script: ['food', 2, 'food', 0, 'food', 0, 0, 0] },
+          { name: 'Into the wall', script: [4, 0, 0, 0, 0, 0, 0, 0, 0] },
+          { name: 'Biting yourself', script: ['food', 2, 'food', 0, 'food', 0, 'food', 0, 3, 4, 1] },
+          { name: 'Playing again', script: ['food', 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 3, 0] },
+          { name: 'A long game', script: ['bot'] }
+        ],
+        play: `JMP #start
+wait_frame: MOV #FRAME, R4
+PUSH (R4)
+MOV #SEED, R5
+_wait: ADD #1, (R5)
+CMP (SP), (R4)
+JZ #_wait
+POP R5
+RET
+game_over: MOV #KEYS, R4
+_up: CMP #0, (R4)
+JNZ #_up
+_key: CMP #0, (R4)
+JZ #_key
+RET`,
+        playSetup: (m) => { m.mem[MK2_SEED] = Math.floor(Math.random() * 65536); }
+      }
     }
   ];
 
@@ -3077,7 +3215,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // Returns { words, lineOf, isNumber } (by address), or { error, line }.
   const MK2_SCREEN = 0x4000;
   const MK2_STACK_TOP = 0x8000, MK2_KEYS = 0x6000, MK2_FRAME = 0x6001;
-  const ASM_NAMES = { SCREEN: MK2_SCREEN, STACK_TOP: MK2_STACK_TOP, KEYS: MK2_KEYS, FRAME: MK2_FRAME, BODY: MK2_BODY, SEED: MK2_SEED, EMPTY: 0, SNAKE: 1, FOOD: 2, WALL: 3 };
+  const ASM_NAMES = { SCREEN: MK2_SCREEN, STACK_TOP: MK2_STACK_TOP, KEYS: MK2_KEYS, FRAME: MK2_FRAME, BODY: MK2_BODY, SEED: MK2_SEED, SCORE: MK2_SCORE, EMPTY: 0, SNAKE: 1, FOOD: 2, WALL: 3 };
   const ASM_ALIAS = {
     JMP: [1, (a) => ['MOV', a[0], 'PC']], RET: [0, () => ['MOV', '(SP)+', 'PC']],
     PUSH: [1, (a) => ['MOV', a[0], '-(SP)']], POP: [1, (a) => ['MOV', '(SP)+', a[0]]]
@@ -3165,7 +3303,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       }
       if (!items.length) { line = 0; fail('Write your first instruction.'); }
       const words = items.map(it => { line = it.line; return it.expr === undefined ? it.word : value(it.expr); });
-      return { words, lineOf: items.map(it => Math.max(-1, it.line - skip)), isNumber: items.map(it => it.expr !== undefined) };
+      return { words, lineOf: items.map(it => Math.max(-1, it.line - skip)), isNumber: items.map(it => it.expr !== undefined), names };
     } catch (e) {
       if (e && e.asm && line < skip) {   // the game's code calls a function that isn't there
         const fn = (e.asm.match(/"(\w+)"/) || [])[1];
@@ -3253,6 +3391,122 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     ];
   }
 
+  // Is the game waiting? 'wait' inside wait_frame, 'over' inside game_over, null when it's busy.
+  function gameIdle(m, names) {
+    const pc = m.R[7];
+    if (pc === names.get('_wait')) return m.mem[m.R[6]] === m.mem[MK2_FRAME] ? 'wait' : null;
+    if (pc === names.get('_up')) return m.mem[MK2_KEYS] !== 0 ? 'over' : null;
+    if (pc === names.get('_key')) return m.mem[MK2_KEYS] === 0 ? 'over' : null;
+    return null;
+  }
+
+  // For live play: is the machine anywhere in game_over's waiting loops? (They end at _key + 4.)
+  const gameOver = (m, names) => names.has('_key') && m.R[7] >= names.get('_up') && m.R[7] < names.get('_key') + 4;
+
+  // A small Snake player: the nearest way to the food that leaves room for the whole body.
+  function snakeBot(m) {
+    const at = (c) => m.mem[MK2_SCREEN + c], head = m.R[0] - MK2_SCREEN, going = m.R[1] << 16 >> 16;
+    const free = (c) => c >= 0 && c < 256 && (at(c) === 0 || at(c) === 2);
+    let food = -1, length = 0;
+    for (let c = 0; c < 256; c++) { if (at(c) === 2) food = c; if (at(c) === 1) length++; }
+    const room = (c) => {
+      const seen = new Set([c]);
+      for (const x of seen) for (const d of [-16, 1, 16, -1]) if (free(x + d)) seen.add(x + d);
+      return seen.size;
+    };
+    const far = (c) => Math.abs((c & 15) - (food & 15)) + Math.abs((c >> 4) - (food >> 4));
+    const ways = [1, 2, 3, 4].filter(k => MK2_STEP[k] !== -going || !going).map(k => ({ k, c: head + MK2_STEP[k] }))
+      .filter(w => free(w.c)).map(w => ({ ...w, room: room(w.c), far: far(w.c) }));
+    ways.sort((a, b) => (Math.min(b.room, length + 2) - Math.min(a.room, length + 2)) || a.far - b.far);
+    return ways.length ? ways[0].k : 0;
+  }
+
+  // The last level: play scripted games frame by frame, next to a plain model of Snake.
+  function runGameTests(level, text, micro, before) {
+    const prog = asmAssemble(text, before);
+    if (prog.error) return { error: `Line ${prog.line + 1}: ${prog.error}`, rows: [], allPass: false };
+    const where = (c) => `x ${c & 15}, y ${c >> 4}`;
+    const rows = [], runs = [];
+    for (const [ti, t] of level.asm.tests.entries()) {
+      const m = asmMachine(prog, { setup: (x) => { x.mem.fill(1, MK2_SCREEN, MK2_SCREEN + 256); x.mem[MK2_SEED] = 700 + ti; x.mem[MK2_SCORE] = 55; } });
+      const at = (c) => m.mem[MK2_SCREEN + c];
+      const foods = () => { const f = []; for (let c = 0; c < 256; c++) if (at(c) === 2) f.push(c); return f; };
+      const frames = [];
+      let g, bad = null, n = 0, bites = 0;
+      const fresh = () => { g = { snake: [136], step: 0, score: 0, over: false, up: false, food: null }; };
+      const run = () => {   // until the game waits for the next frame
+        for (let k = 0; k < 30000; k++) {
+          const idle = gameIdle(m, prog.names);
+          if (idle) return idle;
+          const e = asmStepInstr(m, micro);
+          if (e) { bad = e; return null; }
+          if (m.halted) { bad = 'the machine halted'; return null; }
+        }
+        bad = 'the game never got back to wait_frame';
+        return null;
+      };
+      const check = (idle) => {
+        if (bad) return bad;
+        if (idle !== (g.over ? 'over' : 'wait')) return g.over ? 'a crash, but game_over was not called' : 'game_over was called, but nothing was hit';
+        if (m.mem[MK2_SCORE] !== g.score) return `SCORE is ${m.mem[MK2_SCORE]}, want ${g.score}`;
+        if (g.over) return null;
+        const want = mk2New();
+        drawWalls(want);
+        g.snake.forEach(c => { want.mem[MK2_SCREEN + c] = 1; });
+        for (let c = 0; c < 256; c++) if (at(c) !== want.mem[MK2_SCREEN + c] && at(c) !== 2) return `${where(c)} holds ${at(c)}, want ${want.mem[MK2_SCREEN + c]}`;
+        const f = foods();
+        if (f.length !== 1) return `${f.length} pieces of food on the board, want 1`;
+        if (want.mem[MK2_SCREEN + f[0]] !== 0) return `food on top of something at ${where(f[0])}`;
+        if (g.food !== null && f[0] !== g.food) return 'the food moved without being eaten';
+        g.food = f[0];
+        return null;
+      };
+      const snap = () => frames.push({ screen: m.mem.slice(MK2_SCREEN, MK2_SCREEN + 256), R: [...m.R], score: m.mem[MK2_SCORE], key: m.mem[MK2_KEYS] });
+      const frame = (key) => {
+        n++;
+        let what = 'standing still';
+        if (g.over) {
+          what = 'after game_over';
+          if (!key) g.up = true;
+          else if (g.up) { fresh(); what = 'a new game after a key'; }
+        } else {
+          if (key && MK2_STEP[key] !== -g.step) g.step = MK2_STEP[key];
+          if (g.step) {
+            const next = g.snake[g.snake.length - 1] + g.step, v = at(next);
+            what = `onto ${['an empty cell', 'the body', 'food', 'a wall'][v]}`;
+            if (v === 0 || v === 2) {
+              g.snake.push(next);
+              if (v === 2) { g.score++; bites++; g.food = null; } else g.snake.shift();
+            } else { g.over = true; g.up = !key; }
+          }
+        }
+        m.mem[MK2_KEYS] = key;
+        m.mem[MK2_FRAME]++;
+        const e = check(run());
+        snap();
+        if (e) bad = `frame ${n}, ${what}: ${e}`;
+      };
+      fresh();
+      const first = check(run());
+      snap();
+      if (first) bad = `at the start: ${first}`;
+      for (const op of t.script) {
+        if (bad) break;
+        if (op === 'food') {
+          foods().forEach(c => { m.mem[MK2_SCREEN + c] = 0; });
+          g.food = g.snake[g.snake.length - 1] + 1;
+          m.mem[MK2_SCREEN + g.food] = 2;
+        } else if (op === 'bot') {
+          for (let k = 0; k < 300 && !bad; k++) frame(g.over ? (g.up ? 1 : 0) : snakeBot(m));
+        } else frame(op);
+      }
+      rows.push({ left: t.name, right: bad || (bites ? `${n} frames, ${bites} eaten` : `${n} frames`), pass: !bad });
+      runs.push({ pass: !bad, prog, frames, bites });
+      if (bad) break;
+    }
+    return { rows, allPass: rows.every(r => r.pass), runs };
+  }
+
   // Food's tests: a board where only the cells in t.free are empty.
   function foodSetup(m, t) {
     drawWalls(m);
@@ -3295,7 +3549,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
 
   // Runs a level's program to HALT once per test, stopping at the first test that fails.
-  function runAsmTests(level, text, micro) {
+  function runAsmTests(level, text, micro, before) {
+    if (level.asm.game) return runGameTests(level, text, micro, before || asmPlayBefore(level, {}, micro).before);
     const progs = asmTests(level).map(t => asmAssemble(text, asmBefore(level, t)));
     const broken = progs.find(p => p.error);
     if (broken) return { error: `Line ${broken.line + 1}: ${broken.error}`, rows: [], allPass: false };
@@ -3751,6 +4006,28 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ${hint(`<p>There is no multiply instruction. But <code>ADD R4, R4</code> doubles R4. Double it twice to get 4 times the number, then add the old number once more.</p>
         <p><code>AND #255, R5</code> keeps only the part from 0 to 255. Add <code>#SCREEN</code> to turn that into a screen address.</p>`)}
       ${hint(`<p>The scramble, with the number in R4:</p><p><code class="whitespace-pre">        MOV  R4, R5<br>        ADD  R4, R4<br>        ADD  R4, R4<br>        ADD  R5, R4<br>        ADD  #1, R4</code></p><p>Then copy R4 to R5 and make the screen address there. That way R4 still holds the number when you need to scramble again.</p>`, 'A bigger hint')}
+    `,
+    // ---- Snake ----
+    39: `
+      <p>This is it. You have a computer, and you have all the pieces of a game. One piece is missing: the <b>main loop</b>, the part that decides what happens.</p>
+      ${H('What you have')}
+      <p>Your own functions from the last levels are loaded: <code>draw_board</code>, <code>read_keys</code>, <code>add_head</code>, <code>cut_tail</code> and <code>place_food</code>. The start of a new game is written for you too.</p>
+      <p>The game adds two small functions:</p>
+      <p>• <code>wait_frame</code> waits for the next frame, and stirs SEED while it waits.<br>
+      • <code>game_over</code> waits until you press a key.</p>
+      ${H('Your job')}
+      <p>After <code>read_keys</code>, look at the cell the snake is about to enter:</p>
+      ${tt(['Next cell', 'What to do'], [['EMPTY', 'add_head, then cut_tail'], ['FOOD', 'add_head, add 1 to SCORE, then place_food'], ['anything else', 'crash! game_over, then jump to start']], 1)}
+      <p>Then go back to <code>loop</code> for the next frame.</p>
+      <p>Careful: at the beginning R1 is 0, so the snake stands still. The "next cell" is then its own head. That's not a crash!</p>
+      <p>The functions may change R4 and R5, so don't keep anything there across a <code>CALL</code>.</p>
+      ${H('Play your game')}
+      <p>Press <b>Play</b> as often as you like. When you're happy, press <b>Verify</b>.</p>
+      ${hint(`<p>The next cell is at R0 + R1. Work that out in R4, so that R0 stays where it is:</p>
+        <p><code>MOV R0, R4</code><br><code>ADD R1, R4</code></p>
+        <p>Then compare what is there: <code>CMP #EMPTY, (R4)</code>, and <code>JZ</code> to the part of your program that moves.</p>`)}
+      ${hint(`<p>To add 1 to SCORE, point R4 at it and add to memory: <code>MOV #SCORE, R4</code> and <code>ADD #1, (R4)</code>.</p>
+        <p>To skip everything while standing still: <code>CMP #0, R1</code> and <code>JZ #loop</code>.</p>`, 'More hints')}
     `,
     // ---- Ring Oscillator ----
     9: `
@@ -7277,13 +7554,15 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     Object.assign(as, asmMicrocode((state.microSaved || {})[33]));
     asEditor().value = (state.asmSaved || {})[level.id] ?? level.asm.start;
     asEditor().scrollTop = 0;
+    if (level.asm.game) as.game = asmPlayBefore(level, state.asmSaved, as.micro);
     const tests = asmTests(level);
     as.testIdx = 0;
-    document.getElementById('as-test-row').classList.toggle('hidden', tests.length < 2);
+    document.getElementById('as-test-row').classList.toggle('hidden', tests.length < 2 || !!level.asm.game);
     document.getElementById('as-test').innerHTML = tests.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('');
     document.getElementById('as-speed').value = String(level.asm.speed || 2);
-    document.getElementById('as-cheat-jumps').classList.toggle('hidden', !level.asm.fn);
-    document.getElementById('as-cheat-regs').classList.toggle('hidden', !level.asm.fn);
+    document.getElementById('as-cheat-jumps').classList.toggle('hidden', !level.asm.fn && !level.asm.game);
+    document.getElementById('as-cheat-regs').classList.toggle('hidden', !level.asm.fn && !level.asm.game);
+    document.getElementById('as-ending').classList.toggle('hidden', !(level.asm.game && state.solved[level.id]));
     document.getElementById('as-cheat-extra').innerHTML = level.asm.cheat || '';
     document.getElementById('as-body-box').classList.toggle('hidden', !level.asm.showBody);
     document.getElementById('as-play-row').classList.toggle('hidden', !level.asm.play);
@@ -7308,10 +7587,11 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   function asReset() {
     asStop();
     const level = getCurrentLevel();
-    const p = asmAssemble(asEditor().value, asmBefore(level, asmTests(level)[as.testIdx]));
+    const test = level.asm.game ? { setup: level.asm.playSetup } : asmTests(level)[as.testIdx];
+    const p = asmAssemble(asEditor().value, level.asm.game ? as.game.before : asmBefore(level, test));
     as.prog = p.error ? null : p;
     as.error = p.error ? p : null;
-    as.m = asmMachine(p.error ? { words: [] } : p, asmTests(level)[as.testIdx]);
+    as.m = asmMachine(p.error ? { words: [] } : p, test);
     as.runError = null;
     as.steps = 0;
     asDraw();
@@ -7319,7 +7599,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
   function asStep(count = 1) {
     if (verifyAnim.running || !as.prog || as.runError || as.m.halted) return false;
+    const game = getCurrentLevel().asm.game && !as.playing;
     for (let k = 0; k < count && !as.runError && !as.m.halted; k++) {
+      // Stepping through the game: when it waits, let the next frame come.
+      if (game && gameIdle(as.m, as.prog.names)) asFrame(as.m);
       as.runError = asmStepInstr(as.m, as.micro);
       as.steps++;
     }
@@ -7350,14 +7633,18 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     as.timer = setInterval(() => {
       if (performance.now() >= next) {
         next = performance.now() + AS_FRAME_MS;
-        // A quick tap counts for one whole frame, even if the key is already up.
-        as.m.mem[MK2_KEYS] = as.tapped || as.held[as.held.length - 1] || 0;
-        as.tapped = 0;
-        as.m.mem[MK2_FRAME]++;
+        asFrame(as.m);
       }
       if (!asStep(1000)) { asStop(); asDraw(); }
     }, 20);
     asDraw();
+  }
+
+  // The next frame. A quick tap counts for one whole frame, even if the key is already up.
+  function asFrame(m) {
+    m.mem[MK2_KEYS] = as.tapped || as.held[as.held.length - 1] || 0;
+    as.tapped = 0;
+    m.mem[MK2_FRAME]++;
   }
 
   function asKey(key, down) {
@@ -7395,6 +7682,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const st = document.getElementById('as-status');
     st.textContent = as.error ? `Line ${as.error.line + 1}: ${as.error.error}`
       : as.runError ? as.runError
+      : as.playing && gameOver(m, as.prog.names) ? `Game over! Score: ${m.mem[MK2_SCORE]}. Press a key to play again.`
       : as.playing ? `Playing. Steer with the arrow keys.${as.playNote}`
       : m.halted ? `Halted after ${as.steps} instructions.`
       : as.steps ? `${as.steps} instructions done.` : 'Ready. Press Step or Run.';
@@ -7407,7 +7695,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       + `<div class="col-span-4 text-slate-400">Z ${+m.z} &nbsp; C ${+m.c}</div>`;
 
     if (getCurrentLevel().asm?.showBody) document.getElementById('as-body').innerHTML = asBodyHtml(m);
-    document.getElementById('as-keys').textContent = `KEYS = ${m.mem[MK2_KEYS]} (${MK2_KEYNAME[m.mem[MK2_KEYS]] || '?'})`;
+    document.getElementById('as-keys').textContent = `KEYS = ${m.mem[MK2_KEYS]} (${MK2_KEYNAME[m.mem[MK2_KEYS]] || '?'})${getCurrentLevel().asm?.game ? `   SCORE = ${m.mem[MK2_SCORE]}` : ''}`;
 
     let html = '';
     if (as.prog) {
@@ -7441,7 +7729,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   async function runAsmVerify(opts = {}) {
     const level = getCurrentLevel();
     asReset();
-    const res = runAsmTests(level, asEditor().value, as.micro);
+    const res = runAsmTests(level, asEditor().value, as.micro, level.asm.game && as.game.before);
     if (res.error) {
       sfx('fail');
       showModal('Assembly Error', `<div class="text-rose-400">${esc(res.error)}</div>`, false);
@@ -7451,7 +7739,19 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     verifyAnim.skip = !!opts.instant;
     try {
       const budget = Math.min(1500, 5000 / asmTests(level).length);
-      for (let ti = 0; ti < res.runs.length; ti++) {
+      if (level.asm.game) {   // show the recorded games
+        for (const { frames } of res.runs) {
+          for (const f of verifyAnim.skip ? frames.slice(-1) : frames) {
+            as.m.mem.set(f.screen, MK2_SCREEN);
+            as.m.mem[MK2_SCORE] = f.score;
+            as.m.mem[MK2_KEYS] = f.key;
+            as.m.R = [...f.R];
+            asDraw();
+            await vSleep(Math.min(90, 4500 / frames.length));
+          }
+          await vSleep(150);
+        }
+      } else for (let ti = 0; ti < res.runs.length; ti++) {
         const steps = res.runs[ti].steps;
         as.testIdx = ti;
         document.getElementById('as-test').value = String(ti);
@@ -7475,6 +7775,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const rowsHtml = `<div class="space-y-1.5">${testRowsHtml(res.rows)}</div>`;
     if (res.allPass) {
       markSolved(level);
+      if (level.asm.game) {
+        document.getElementById('as-ending').classList.remove('hidden');
+        if (!opts.instant) {   // straight into the ending
+          asReset();
+          setTimeout(playEnding, 1500);
+          return;
+        }
+      }
       showModal(`${level.title} Works!`, `
         <div class="text-emerald-300">${esc(level.asm.winText)}</div>${rowsHtml}`, state.currentLevelIdx < LEVELS.length - 1);
     } else {
@@ -7490,6 +7798,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('as-test').addEventListener('change', (e) => { as.testIdx = +e.target.value; asReset(); });
     document.getElementById('as-speed').addEventListener('change', () => { if (as.timer) { asStop(); asRun(); } });
     document.getElementById('as-play').addEventListener('click', asPlay);
+    document.getElementById('as-ending').addEventListener('click', playEnding);
+    bindEndingUi();
     const ARROWS = { ArrowUp: 1, ArrowRight: 2, ArrowDown: 3, ArrowLeft: 4 };
     for (const type of ['keydown', 'keyup']) {
       document.addEventListener(type, (e) => {
@@ -7527,6 +7837,226 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         ed.setRangeText('  ', ed.selectionStart, ed.selectionEnd, 'end');
         ed.dispatchEvent(new Event('input'));
       }
+    });
+  }
+
+  // =========================================================================
+  // 12a3. THE ENDING: from one NAND out to the running game, through the
+  // player's own circuits and programs. Then the game is theirs to play.
+  // =========================================================================
+  const ending = { on: false, timer: null, scene: -1, scenes: [], game: null };
+
+  // The player's board for a level, or the game's answer if there is none.
+  function endingBoard(id) {
+    const mine = state.solved[id] && state.savedBoards[id];
+    const own = !!(mine && mine.nodes && mine.nodes.some(n => n.type !== 'INPUT' && n.type !== 'OUTPUT'));
+    return { board: own ? mine : levelById(id).refSolution(), own };
+  }
+
+  // A board as a simple drawing. Parts of the type "lit" glow.
+  function boardSvg(board, lit) {
+    const pins = {}, box = {};
+    for (const n of board.nodes) {
+      const def = getChipDef(n.type), gate = GATE_SHAPES[n.type];
+      const used = (dir) => [...new Set(board.wires.filter(w => (dir === 'in' ? w.to : w.from) === n.id).map(w => dir === 'in' ? w.toPin : w.fromPin))];
+      const ins = n.type === 'INPUT' ? [] : def ? def.inputs.map(q => q.name) : used('in');
+      const outs = n.type === 'OUTPUT' ? [] : def ? def.outputs.map(q => q.name) : used('out');
+      const io = n.type === 'INPUT' || n.type === 'OUTPUT';
+      const b = box[n.id] = gate ? { w: 100, h: 72 } : io ? { w: 84, h: 38 } : { w: 124, h: 32 + 24 * Math.max(ins.length, outs.length, 1) };
+      const y = (i) => io ? 19 : 32 + 24 * i + 10;
+      ins.forEach((q, i) => { pins[`${n.id}/in/${q}`] = [n.x, n.y + (gate ? gate.ins[i] ?? 36 : y(i))]; });
+      outs.forEach((q, i) => { pins[`${n.id}/out/${q}`] = [n.x + b.w, n.y + (gate ? 36 : y(i))]; });
+      if (n.type === 'OUTPUT') pins[`${n.id}/in/IN`] = [n.x, n.y + 19];
+      if (n.type === 'INPUT') pins[`${n.id}/out/OUT`] = [n.x + b.w, n.y + 19];
+    }
+    const x0 = Math.min(...board.nodes.map(n => n.x)) - 30, y0 = Math.min(...board.nodes.map(n => n.y)) - 30;
+    const x1 = Math.max(...board.nodes.map(n => n.x + box[n.id].w)) + 30, y1 = Math.max(...board.nodes.map(n => n.y + box[n.id].h)) + 30;
+    let g = '';
+    board.wires.forEach((w, i) => {
+      const a = pins[`${w.from}/out/${w.fromPin}`], b = pins[`${w.to}/in/${w.toPin}`];
+      if (!a || !b) return;
+      const bend = Math.max(30, Math.abs(b[0] - a[0]) / 2);
+      const d = `M${a[0]} ${a[1]} C${a[0] + bend} ${a[1]} ${b[0] - bend} ${b[1]} ${b[0]} ${b[1]}`;
+      g += `<path d="${d}" stroke="#334155" stroke-width="3" fill="none"/><path d="${d}" class="flow" style="animation-delay:${-(i % 7) / 10}s" stroke="${i % 3 ? '#34d399' : '#38bdf8'}" stroke-width="3" fill="none"/>`;
+    });
+    for (const n of board.nodes) {
+      const b = box[n.id], gate = GATE_SHAPES[n.type], glow = n.type === lit;
+      const line = glow ? '#fbbf24' : '#94a3b8';
+      if (gate) {
+        g += `<g transform="translate(${n.x} ${n.y})" stroke="${line}" stroke-width="3" fill="#0b1120">${gate.ins.map(y => `<line x1="0" y1="${y}" x2="${gate.stubIn}" y2="${y}"/>`).join('')}<line x1="${gate.outFrom}" y1="36" x2="100" y2="36"/>`
+          + `${gate.back ? `<path d="${gate.back}" fill="none"/>` : ''}<path d="${gate.body}" stroke-linejoin="round"/>${gate.bubble ? `<circle cx="${gate.bubble}" cy="36" r="5"/>` : ''}</g>`;
+      } else {
+        const io = n.type === 'INPUT' || n.type === 'OUTPUT';
+        g += `<rect x="${n.x}" y="${n.y}" width="${b.w}" height="${b.h}" rx="8" fill="#0b1120" stroke="${line}" stroke-width="2.5"/>`
+          + `<text x="${n.x + b.w / 2}" y="${n.y + (io ? 25 : 21)}" text-anchor="middle" font-size="16" font-weight="700" fill="${io ? '#7dd3fc' : glow ? '#fcd34d' : '#e2e8f0'}">${esc(io ? n.pinName : n.type)}</text>`;
+      }
+    }
+    return `<svg viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}" style="width:100%;height:100%" font-family="ui-monospace, Menlo, monospace">${g}</svg>`;
+  }
+
+  function codeHtml(text, seconds, big) {
+    const lines = text.split('\n').map(l => l.split(';;')[0].trimEnd()).filter(l => l.trim());
+    return { count: lines.length, html: `<div class="code${big ? ' big' : ''}">${lines.map((l, i) => `<div style="animation-delay:${(0.6 + i / lines.length * seconds).toFixed(2)}s">${esc(l)}</div>`).join('')}</div>` };
+  }
+
+  function endingScenes() {
+    const scenes = [], theirs = (own) => own ? '' : " (the game's version)";
+    scenes.push({ ms: 3800, title: 'It started with one gate.', sub: 'NAND. It says 0 only when both inputs are 1.',
+      html: `<div style="width:min(46vw,60vh);filter:drop-shadow(0 0 30px rgba(52,211,153,.45))">${gateIconSvg('NAND').replace('width="50" height="36"', 'style="width:100%"')}</div>` });
+    const board = (id, lit, title, sub) => {
+      const { board: b, own } = endingBoard(id), n = b.nodes.filter(x => x.type !== 'INPUT' && x.type !== 'OUTPUT').length;
+      scenes.push({ ms: 2900, title: title(n), sub: sub + theirs(own), html: boardSvg(b, lit) });
+    };
+    board(3, 'NAND', n => `You wired ${n} parts together.`, 'XOR: are they different?');
+    board(4, 'XOR', () => 'They learned to add.', 'One column of a sum, with a carry.');
+    board(5, 'FULL_ADD', () => 'Then to add bigger numbers.', 'The carry walks from bit to bit.');
+    board(10, 'NAND', () => 'In a loop, they learned to remember.', 'One bit of memory.');
+    board(19, 'ADD4', () => 'You gave them choices.', 'The ALU: add, subtract, AND and more.');
+    board(24, 'ALU4', () => 'You gave them somewhere to work.', 'Registers and an ALU: the heart of a CPU.');
+    const micro = codeHtml(as.own ? state.microSaved[33] : MK2_FULL_MICROCODE, 1.6, true);
+    scenes.push({ ms: 3600, title: `${micro.count} lines of microcode made it a computer.`, sub: 'The same ideas, 16 bits wide.' + theirs(as.own), html: micro.html });
+    const saved = state.asmSaved || {};
+    const mine = (id) => state.solved[id] && saved[id] !== undefined;
+    const all = codeHtml([35, 36, 37, 38, 39].map(id => mine(id) || id === 39 ? saved[id] ?? asEditor().value : levelById(id).asm.ref).join('\n').replace(/;.*/g, ''), 1.6);
+    scenes.push({ ms: 3600, title: `${all.count} lines of assembly made it a game.`, sub: 'draw, steer, slither, eat, crash.' + theirs([35, 36, 37, 38].every(mine)), html: all.html });
+    scenes.push({ ms: 0, last: true, title: '', sub: '', html: '<svg id="ending-screen" viewBox="0 0 160 160" style="height:100%;max-width:100%"></svg>' });
+    return scenes;
+  }
+
+  function endingNote(i) {
+    if (state.soundOn === false || SELFTEST) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const t0 = audioCtx.currentTime + 0.05, f = 130.81 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19][i % 9] / 12);
+      for (const [mul, vol] of [[1, 0.09], [1.5, 0.05], [2, 0.04]]) {
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = 'triangle';
+        o.frequency.value = f * mul;
+        g.gain.setValueAtTime(0, t0);
+        g.gain.linearRampToValueAtTime(vol, t0 + 0.4);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.6);
+        o.connect(g).connect(audioCtx.destination);
+        o.start(t0); o.stop(t0 + 2.7);
+      }
+    } catch (e) { /* no audio: stay quiet */ }
+  }
+
+  function playEnding() {
+    const level = getCurrentLevel();
+    if (ending.on || !level.asm?.game) return;   // the player may have left the level
+    asReset();
+    if (!as.prog) { showToast('Fix the red line first.', 'info'); return; }
+    Object.assign(ending, { on: true, scene: -1, scenes: endingScenes(), game: null });
+    document.getElementById('ending-stage').innerHTML = '';
+    document.getElementById('ending-pad').classList.add('hidden');
+    document.getElementById('ending-pad').classList.remove('flex');
+    document.getElementById('ending-skip').textContent = 'Skip';
+    document.getElementById('ending').classList.remove('hidden');
+    asEditor().blur();
+    endingShow(0);
+  }
+
+  function endingShow(i) {
+    clearTimeout(ending.timer);
+    const sc = ending.scenes[i], stage = document.getElementById('ending-stage');
+    ending.scene = i;
+    [...stage.children].forEach(el => { el.classList.add('gone'); setTimeout(() => el.remove(), 1200); });
+    const el = document.createElement('div');
+    el.className = 'scene';
+    el.innerHTML = sc.html;
+    stage.appendChild(el);
+    void el.offsetWidth;   // start from the zoomed-in place
+    el.classList.add('on');
+    endingText(sc.title, sc.sub);
+    endingNote(i);
+    if (sc.last) endingGame();
+    else ending.timer = setTimeout(() => endingShow(i + 1), sc.ms);
+  }
+
+  function endingText(title, sub) {
+    const a = document.getElementById('ending-title'), b = document.getElementById('ending-sub');
+    if (a.textContent !== title) a.textContent = title;
+    if (b.textContent !== sub) b.textContent = sub;
+  }
+
+  // The last scene: the player's program runs, with a bot at the wheel until a key is pressed.
+  function endingGame() {
+    const level = getCurrentLevel(), m = asmMachine(as.prog, { setup: level.asm.playSetup });
+    const names = as.prog.names, svg = document.getElementById('ending-screen');
+    svg.innerHTML = Array.from({ length: 256 }, (_, c) => `<rect x="${(c & 15) * 10 + 0.3}" y="${(c >> 4) * 10 + 0.3}" width="9.4" height="9.4" rx="1.6"/>`).join('');
+    const cells = [...svg.children], g = ending.game = { bot: true, best: 0, m, start: performance.now() };
+    as.held = [];
+    as.tapped = 0;
+    document.getElementById('ending-skip').textContent = 'Close';
+    let next = 0, error = null;
+    ending.timer = setInterval(() => {
+      const now = performance.now();
+      if (now >= next) {
+        next = now + (g.bot ? 90 : AS_FRAME_MS);
+        if (g.bot) {
+          m.mem[MK2_KEYS] = gameOver(m, names) ? (m.mem[MK2_KEYS] ? 0 : 1) : snakeBot(m);
+          m.mem[MK2_FRAME]++;
+        } else asFrame(m);
+      }
+      for (let k = 0; k < 1000 && !error && !m.halted; k++) error = asmStepInstr(m, as.micro);
+      cells.forEach((el, c) => el.setAttribute('fill', AS_COLORS[m.mem[MK2_SCREEN + c]] || '#a78bfa'));
+      const score = m.mem[MK2_SCORE], over = gameOver(m, names);
+      if (!g.bot) g.best = Math.max(g.best, score);
+      const t = now - g.start;
+      if (g.bot) {
+        endingText(t < 3500 ? 'And now it plays Snake.' : 'It has been playing by itself. Take over!',
+          t < 3500 ? `${m.ticks.toLocaleString('en')} ticks of ${as.own ? 'your' : 'the'} microcode so far` : 'Press an arrow key.');
+      } else {
+        endingText(over ? `Game over: ${score}` : `Score ${score}`, over ? 'Press an arrow key to play again.' : `Best ${g.best}. You built this.`);
+      }
+    }, 20);
+    setTimeout(() => {
+      if (!ending.on) return;
+      document.getElementById('ending-pad').classList.remove('hidden');
+      document.getElementById('ending-pad').classList.add('flex');
+    }, 3500);
+  }
+
+  function endingClose() {
+    clearTimeout(ending.timer);
+    clearInterval(ending.timer);
+    ending.on = false;
+    ending.game = null;
+    as.held = [];
+    as.tapped = 0;
+    document.getElementById('ending').classList.add('hidden');
+    document.getElementById('ending-stage').innerHTML = '';
+  }
+
+  function endingKey(key, down) {
+    if (!ending.game) return;
+    if (down && ending.game.bot) ending.game.bot = false;
+    asKey(key, down);
+  }
+
+  function bindEndingUi() {
+    const box = document.getElementById('ending'), last = () => ending.scenes.length - 1;
+    document.getElementById('ending-skip').addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (ending.scene < last()) endingShow(last()); else endingClose();
+    });
+    box.addEventListener('click', () => { if (ending.scene < last()) endingShow(ending.scene + 1); });
+    const ARROWS = { ArrowUp: 1, ArrowRight: 2, ArrowDown: 3, ArrowLeft: 4 };
+    for (const type of ['keydown', 'keyup']) {
+      document.addEventListener(type, (e) => {
+        if (!ending.on) return;
+        const key = ARROWS[e.key], down = type === 'keydown';
+        if (key) { if (!e.repeat) endingKey(key, down); }
+        else if (e.key === 'Escape') { if (down) document.getElementById('ending-skip').click(); }
+        else if (e.key === 'Tab' || e.key === 'Enter' || e.key === ' ') return;
+        e.preventDefault();
+        e.stopPropagation();
+      }, true);
+    }
+    document.querySelectorAll('#ending-pad button').forEach(b => {
+      const key = +b.dataset.key;
+      b.addEventListener('pointerdown', (e) => { endingKey(key, true); b.setPointerCapture(e.pointerId); });
+      for (const type of ['pointerup', 'pointercancel']) b.addEventListener(type, () => endingKey(key, false));
     });
   }
 
@@ -7932,6 +8462,33 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
       }
       const len = (m.R[2] - m.R[3]) & 255;
       return (bites > 10 && cells(2).length === 1 && cells(1).length === bites + 1 && len === bites + 1) || `${bites} bites, ${cells(1).length} cells, list ${len}, food ${cells(2).length}`;
+    });
+    const SNK = levelById(39), snk = (t) => runAsmTests(SNK, t, FULL);
+    const snkBad = (from, to, re) => { const t = SNK.asm.ref.replace(from, to), r = snk(t); return (t !== SNK.asm.ref && !r.error && !r.allPass && re.test(failed(r))) || failed(r); };
+    check('Snake: reference passes all 8 games, and the long one eats a lot', () => { const r = snk(SNK.asm.ref); return (r.allPass && r.runs.length === 8 && r.runs[7].bites >= 15) || failed(r) + r.runs.map(x => x.bites); });
+    check('Snake: cutting the tail before adding the head passes too', () => { const r = snk(SNK.asm.ref.replace('CALL #add_head\n        CALL #cut_tail', 'CALL #cut_tail\n        CALL #add_head')); return r.allPass || failed(r); });
+    check('Snake: the start text assembles but does not move', () => { const r = snk(SNK.asm.start); return (!r.error && !r.allPass && /Moving/.test(failed(r))) || failed(r); });
+    check('Snake: standing still is not a crash', () => snkBad('JZ   #loop          ; standing still', '', /nothing was hit/));
+    check('Snake: forgetting the score fails', () => snkBad('ADD  #1, (R4)', '', /SCORE is 0, want 1/));
+    check('Snake: forgetting new food fails', () => snkBad(/CALL #place_food\n        JMP/, 'JMP', /0 pieces of food/));
+    check('Snake: never cutting the tail fails', () => snkBad('CALL #cut_tail', '', /Moving/));
+    check('Snake: cutting the tail when eating fails', () => snkBad('; and keep the tail', '\n CALL #cut_tail', /Eating/));
+    check('Snake: crashing without game_over fails', () => snkBad('CALL #game_over', '', /game_over was not called/));
+    check('Snake: not starting over fails', () => snkBad('JMP  #start', 'HALT', /halted/));
+    check('Live play sees game over at every step of the wait, and never before it', () => {
+      const p = asmAssemble(SNK.asm.ref, asmPlayBefore(SNK, {}, FULL).before), m = asmMachine(p);
+      const run = (n) => { let over = 0; for (let k = 0; k < n; k++) { asmStepInstr(m, FULL); over += gameOver(m, p.names); } return over; };
+      const seen = [run(1500)];
+      for (let f = 0; f < 7; f++) { m.mem[MK2_KEYS] = f ? 0 : 1; m.mem[MK2_FRAME]++; seen.push(run(400)); }
+      m.mem[MK2_FRAME]++;
+      run(400);
+      seen.push(run(50));
+      return seen.join() === '0,0,0,0,0,0,0,0,50' || seen.join();
+    });
+    check('Ending: every scene can be drawn', () => {
+      const boards = [3, 4, 5, 10, 19, 24].map(id => ({ id, b: levelById(id).refSolution() }));
+      const bad = boards.find(({ b }) => { const h = boardSvg(b, 'NAND'); return /NaN|undefined|Infinity/.test(h) || (h.match(/class="flow"/g) || []).length !== b.wires.length; });
+      return !bad || `level ${bad.id}`;
     });
     check("Programs run on the player's microcode only if it passes every CPU level", () =>
       (asmMicrocode(MK2_FULL_MICROCODE).own && !asmMicrocode(undefined).own && !asmMicrocode(levelById(32).micro.ref).own
