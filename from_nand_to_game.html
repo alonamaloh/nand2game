@@ -1285,43 +1285,6 @@
       })
     },
     {
-      id: 9,
-      mode: 'hardware',
-      chipName: 'RING',
-      unlocks: false,
-      powerCycle: true,
-      title: 'Ring Oscillator',
-      desc: 'Build a clock: gates in a ring that never settles. EN=0 must hold it still; EN=1 must make OUT keep flipping. Press Watch to see it run.',
-      inputs: [{ name: 'EN', bits: 1 }],
-      outputs: [{ name: 'OUT', bits: 1 }],
-      primitives: ['NAND', 'GND', 'VCC'],
-      tests: [
-        { inputs: { EN: 0 }, defined: ['OUT'] },
-        { inputs: { EN: 1 }, oscillates: 'OUT' },
-        { inputs: { EN: 0 }, defined: ['OUT'] }
-      ],
-      refSolution: () => ({
-        nodes: [
-          { id: 'in_EN', type: 'INPUT', pinName: 'EN', bits: 1, x: 60, y: 160 },
-          { id: 'start', type: 'NAND', x: 240, y: 150 },
-          { id: 'i1', type: 'NOT', x: 420, y: 60 },
-          { id: 'i2', type: 'NOT', x: 600, y: 60 },
-          { id: 'i3', type: 'NOT', x: 600, y: 260 },
-          { id: 'i4', type: 'NOT', x: 420, y: 260 },
-          { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 1, x: 800, y: 160 }
-        ],
-        wires: [
-          { from: 'in_EN', fromPin: 'OUT', to: 'start', toPin: 'A' },
-          { from: 'i4', fromPin: 'OUT', to: 'start', toPin: 'B' },
-          { from: 'start', fromPin: 'OUT', to: 'i1', toPin: 'A' },
-          { from: 'i1', fromPin: 'OUT', to: 'i2', toPin: 'A' },
-          { from: 'i2', fromPin: 'OUT', to: 'i3', toPin: 'A' },
-          { from: 'i3', fromPin: 'OUT', to: 'i4', toPin: 'A' },
-          { from: 'i4', fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' }
-        ]
-      })
-    },
-    {
       id: 10,
       mode: 'hardware',
       chipName: 'SR_LATCH',
@@ -4035,16 +3998,6 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ${hint(`<p>To add 1 to SCORE, point R4 at it and add to memory: <code>MOV #SCORE, R4</code> and <code>ADD #1, (R4)</code>.</p>
         <p>To skip everything while standing still: <code>CMP #0, R1</code> and <code>JZ #loop</code>.</p>`, 'More hints')}
     `,
-    // ---- Ring Oscillator ----
-    9: `
-      <p>So far, every circuit settled down: change an input, wait a moment, and the output stops changing. Each gate takes a tiny bit of time to react, called its <b>delay</b>.</p>
-      <p>Now let's break that rule on purpose. Connect an odd number of NOT gates in a circle. Each one flips the signal, and an odd number of flips means the signal comes back around as the opposite of what it was. So it flips again... and again, forever.</p>
-      <p>That's a <b>ring oscillator</b>: a circuit that ticks on its own, like a heartbeat. A computer's <b>clock</b> works on this idea.</p>
-      ${H('Your job')}
-      <p>Add an on/off switch: when <b>EN</b> = 0 the ring must hold still. When EN = 1, OUT must keep flipping.</p>
-      <p>Press <b>Watch</b> to see it in slow motion. When the board is first switched on, wires show <b>X</b>, which means "unknown yet".</p>
-      ${hint(`<p>Replace one NOT in the ring with a NAND. One NAND input is EN, the other comes from the ring. When EN = 0, the NAND outputs 1 no matter what, which freezes the ring.</p>`)}
-    `,
     // ---- SR Latch ----
     10: `
       <p>Here's a surprise: if gates feed back into each other, they can <b>remember</b>. This is how a computer stores bits.</p>
@@ -4052,6 +4005,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>• <b>SET</b> = 1 makes Q = 1.<br>
       • <b>RESET</b> = 1 makes Q = 0.<br>
       • With both at 0, Q keeps whatever it was. That's the memory!</p>
+      <p>Each gate takes a tiny bit of time to react. Press <b>Watch</b> to see it in slow motion: the signal runs around the loop until it settles.</p>
       <p>(Don't worry about pressing both at once. The tests never do that.)</p>
       <p>Before the first SET or RESET, Q shows <b>X</b> (unknown). Real memory also wakes up with random values.</p>
       ${hint(`<p>Take two NANDs and cross them: each one's output goes into one input of the other. This loop can rest in two different ways, and that's the stored bit.</p>
@@ -4207,9 +4161,9 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // id: [ids it needs, column on the map]. Needs come earlier in LEVELS, and all roads lead to Snake.
   const LEVEL_GRAPH = {
     1: [[], 1.5],                                                              // NOT
-    2: [[1], 1.5], 13: [[1], 0.5], 9: [[1], 3],                                // AND, OR, Ring Oscillator
-    17: [[13], 0], 3: [[2, 13], 1], 14: [[2, 13], 2], 10: [[9], 3],            // Zero Detector, XOR, MUX, SR Latch
-    16: [[3], 1], 15: [[14], 2], 11: [[2, 10], 3],                             // Half Adder, DMUX, D Latch
+    2: [[1], 1.5], 13: [[1], 0.5],                                              // AND, OR
+    17: [[13], 0], 3: [[2, 13], 1], 14: [[2, 13], 2], 10: [[2, 13], 3],            // Zero Detector, XOR, MUX, SR Latch
+    16: [[3], 1], 15: [[14], 2], 11: [[10], 3],                                // Half Adder, DMUX, D Latch
     4: [[16], 1], 12: [[11], 3],                                               // Full Adder, DFF
     5: [[4], 1], 6: [[12, 14], 3],                                             // 4-Bit Adder, Register
     18: [[5], 1], 21: [[6], 3],                                                // Subtractor, Playback
@@ -6723,23 +6677,6 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     let allPass = true;
     const rows = level.tests.map((t, i) => {
       const inStr = Object.entries(t.inputs).map(([k, v]) => `${k}=${v}`).join(' ');
-      if (t.oscillates) {
-        // Watch the output for 400 time steps: it must keep flipping, never be X.
-        sim.setInputs(t.inputs);
-        let prev = sim.outputs()[t.oscillates];
-        let flips = 0;
-        let sawX = false;
-        for (let k = 0; k < 400; k++) {
-          sim.run(1);
-          const v = sim.outputs()[t.oscillates];
-          if (v === null) sawX = true;
-          if (v !== prev) flips++;
-          prev = v;
-        }
-        const pass = flips >= 6 && !sawX;
-        if (!pass) allPass = false;
-        return { pass, left: `#${i + 1} ${inStr}`, right: `Exp: ${t.oscillates} keeps flipping | Got: ${sawX ? 'X (unknown)' : `${flips} flips in 400 steps`}` };
-      }
       // Clocked tests may first check that new inputs alone don't change the outputs yet.
       const pre = t.before ? sim.evaluate(t.inputs) : null;
       const preOk = !t.before || (sim.status.settled && Object.entries(t.before).every(([k, v]) => pre[k] === v));
@@ -6752,13 +6689,11 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const out = t.tick ? sim.tick(t.inputs) : sim.evaluate(t.inputs);
       const settled = sim.status.settled;
       const expected = t.expected || {};
-      const defined = t.defined || [];
       const pass = settled
-        && Object.entries(expected).every(([k, v]) => out[k] === v)
-        && defined.every(k => out[k] === 0 || out[k] === 1);
+        && Object.entries(expected).every(([k, v]) => out[k] === v);
       if (!pass) allPass = false;
-      const expStr = [...Object.entries(expected).map(([k, v]) => `${k}=${v}`), ...defined.map(k => `${k}=0 or 1, still`)].join(' ') || 'settles';
-      const gotStr = ([...Object.keys(expected), ...defined].map(k => `${k}=${fmtVal(out[k])}`).join(' ') || (settled ? 'settled' : '')) + (settled ? '' : ' (never settles)');
+      const expStr = Object.entries(expected).map(([k, v]) => `${k}=${v}`).join(' ') || 'settles';
+      const gotStr = (Object.keys(expected).map(k => `${k}=${fmtVal(out[k])}`).join(' ') || (settled ? 'settled' : '')) + (settled ? '' : ' (never settles)');
       return { pass, left: `#${i + 1} ${t.tick ? '[TICK] ' : ''}${inStr}`, right: `Exp: ${expStr} | Got: ${gotStr}` };
     });
     if (level.spec) {
@@ -7135,7 +7070,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         state.manualInputs = { ...t.inputs };
         if (t.tick) { state.sim.tick(state.manualInputs); state.tickCount++; }
         show(true);
-        await vSleep(t.oscillates ? delay * 3 : delay);
+        await vSleep(delay);
       } else {
         // "Every input" row: checked all at once; on a miss, show the input that is wrong.
         if (r.load) state.manualInputs = { ...r.load };
@@ -7460,7 +7395,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       // Older saves stored a position; back then, position + 1 was the level id.
       const savedId = Number.isInteger(d.currentLevelId) ? d.currentLevelId
         : (Number.isInteger(d.currentLevelIdx) ? d.currentLevelIdx + 1 : null);
-      const REMOVED = { 20: 9 };   // Go Wide was removed: continue at the Ring Oscillator
+      const REMOVED = { 9: 10, 20: 10 };   // Ring Oscillator and Go Wide were removed: continue at the SR Latch
       const id = REMOVED[savedId] || savedId;
       if (id !== null && levelIdx(id) >= 0) state.currentLevelIdx = levelIdx(id);
       lastSaved = raw;
@@ -8447,18 +8382,15 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       b.wires.push({ from: `g${n - 1}`, fromPin: 'OUT', to: 'out_OUT', toPin: 'IN' });
       return b;
     };
-    const RING = levelById(9);
     check('Ring of 5 NOTs with no start stays X (needs a start input)', () => {
       const sim = compileNetlist(ringOf(5, false));
       const out = sim.evaluate({ EN: 0 });
       return (out.OUT === null && sim.status.settled) || `OUT=${out.OUT}, settled=${sim.status.settled}`;
     });
-    check('Ring with an even number of stages fails the ring level', () => !runHardwareTests(RING, ringOf(4, true)).allPass);
-    check('Ring with 3 stages passes the ring level', () => runHardwareTests(RING, ringOf(3, true)).allPass || 'failed');
     check('Ring started from power-on stays X; held at EN=0 first, it runs', () => {
-      const cold = compileNetlist(RING.refSolution());
+      const cold = compileNetlist(ringOf(5, true));
       const coldOut = cold.evaluate({ EN: 1 });
-      const sim = compileNetlist(RING.refSolution());
+      const sim = compileNetlist(ringOf(5, true));
       sim.evaluate({ EN: 0 });
       sim.evaluate({ EN: 1 });
       return (coldOut.OUT === null && !sim.status.settled) || `cold OUT=${coldOut.OUT}, warm settled=${sim.status.settled}`;
@@ -8873,7 +8805,7 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
       state.solved = { 1: true };
       const open = LEVELS.filter(l => levelOpen(l.id)).map(l => l.id).join();
       state.solved = keep;
-      return (next === LEVELS.length && last === LEVELS.length && open === '1,2,13,9') || `${next} ${last} ${open}`;
+      return (next === LEVELS.length && last === LEVELS.length && open === '1,2,13') || `${next} ${last} ${open}`;
     });
     check('Multiply does not start solved', () => {
       const r = runProgramTests(levelById(8), levelById(CPU_LEVEL_ID).refSolution(), CPU_BEHAVIORS.map(b => ({ mnemonic: b.key, bin: REF_ENCODING[b.key] })), START_ASM);
