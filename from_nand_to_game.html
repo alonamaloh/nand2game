@@ -398,7 +398,7 @@
     </section>
 
     <!-- MICROCODE VIEW (CPU Mk II levels): text on the left, the machine on the right -->
-    <section id="micro-section" class="hidden flex-1 flex flex-col md:flex-row min-w-0 min-h-0 overflow-auto">
+    <section id="micro-section" class="hidden flex-1 flex flex-col md:flex-row min-w-0 min-h-0 overflow-auto md:overflow-hidden">
       <div class="md:w-[400px] lg:w-[430px] shrink-0 flex flex-col bg-slate-900 border-r border-slate-800 min-h-0">
         <div class="h-11 shrink-0 px-2.5 border-b border-slate-800 flex items-center gap-1.5">
           <button id="mc-step" class="px-2.5 py-1.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-xs font-mono font-semibold" title="Run one line of microcode (one clock tick)">&#9654;| Tick</button>
@@ -420,7 +420,7 @@
         <div id="mc-cheat" class="mx-2 my-1.5 p-2 rounded-lg bg-slate-950/60 border border-slate-800 text-[11px] font-mono text-slate-400 leading-relaxed"></div>
         <div id="mc-checks" class="mx-2 mb-2 space-y-1 font-mono text-[11px] max-h-40 overflow-y-auto"></div>
       </div>
-      <div class="flex-1 min-w-0 flex flex-col p-3 gap-2">
+      <div class="flex-1 min-w-0 flex flex-col p-3 gap-2 md:overflow-y-auto md:min-h-0">
         <div id="mc-caption" class="font-mono text-xs text-slate-300 min-h-[20px]"></div>
         <svg id="mc-diagram" viewBox="0 0 660 380" class="w-full max-w-[760px] shrink-0 select-none"></svg>
         <div class="flex flex-col xl:flex-row gap-4 min-w-0">
@@ -432,6 +432,13 @@
             <div class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400 mb-1">Control unit</div>
             <div id="mc-control" class="font-mono text-[11px] space-y-2"></div>
           </div>
+        </div>
+        <div class="mt-2 min-w-0">
+          <div class="flex items-baseline gap-3 mb-1">
+            <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400">Microcode ROM</span>
+            <span class="text-[10px] font-mono text-slate-500">your text, as the numbers the control unit really stores: one 28-bit word per line</span>
+          </div>
+          <div id="mc-rom" class="font-mono text-[11px] overflow-x-auto"></div>
         </div>
       </div>
     </section>
@@ -5847,6 +5854,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('mc-diagram').innerHTML = mcDiagramSvg(m, mc.last);
     document.getElementById('mc-memory').innerHTML = mcMemoryHtml(m, mc.last);
     document.getElementById('mc-control').innerHTML = mcControlHtml(m, mc.last, getCurrentLevel());
+    document.getElementById('mc-rom').innerHTML = mcRomHtml(m, mc.last);
     const checks = document.getElementById('mc-checks');
     const rows = mc.checks || getCurrentLevel().micro.tests.map(t => ({ left: t.name, st: 'todo' }));
     checks.innerHTML = '<div class="text-slate-500 px-1">Verify checks:</div>' + rows.map(r => {
@@ -5954,7 +5962,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const row = (key, target, isLit) => {
       const have = prog && prog.labels[target] !== undefined;
       return `<div class="flex justify-between gap-2 px-1.5 py-0.5 rounded ${isLit ? 'bg-emerald-950/60 text-emerald-200 ring-1 ring-emerald-500' : 'text-slate-400'}">
-        <span>${key}</span><span>→ ${esc(target)}${have ? '' : ' <span class="text-slate-600">(not written)</span>'}</span></div>`;
+        <span>${key}</span><span>→ ${have ? `${prog.labels[target]} <span class="text-slate-500">${esc(target)}</span>` : `${esc(target)} <span class="text-slate-600">(not written)</span>`}</span></div>`;
     };
     const srcT = [0, 1, 2, 3].map(k => row(`${k.toString(2).padStart(2, '0')} ${MK2_MODENAME[k]}`, `src${k}`, chosen === `src${k}` && w.next === 'DISPATCH_SRC' && k === sm)).join('');
     const dstT = [0, 1, 2, 3].map(k => {
@@ -5969,6 +5977,57 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
           <div class="text-[10px] text-slate-500 mt-0.5 px-1.5">For mode R, the opcode picks the row's routine: ${esc(opName)}.r</div></div>
       </div></div>`;
     return h;
+  }
+
+  // ---- The microcode ROM: each line as a horizontal microword (28 bits) ----
+  const MC_FIELDS = [
+    { key: 's', name: 'S', bits: 3, codes: [null, 'Rs', 'Rd', 'PC', 'SP', 'MEM'], show: ['none', 'Rs', 'Rd', 'PC', 'SP', 'MEM'], what: 'what drives the S bus' },
+    { key: 'alu', name: 'ALU', bits: 3, codes: [null, 'PASS_S', 'PASS_T', 'INC', 'DEC', 'ADD', 'SUB', 'AND'], show: ['off', 'S', 'T', 'S+1', 'S−1', 'S+T', 'S−T', 'S&T'], what: 'the ALU job (its answer is the R bus)' },
+    { key: 'reg', name: 'REG', bits: 3, codes: [null, 'Rs', 'Rd', 'PC', 'SP'], show: ['none', 'Rs', 'Rd', 'PC', 'SP'], what: 'register that stores the R bus' },
+    { key: 't', name: 'T', bits: 1, codes: [false, true], show: ['no', 'load'], what: 'T stores the R bus' },
+    { key: 'ir', name: 'IR', bits: 1, codes: [false, true], show: ['no', 'load'], what: 'IR stores the R bus' },
+    { key: 'mem', name: 'MEM', bits: 1, codes: [false, true], show: ['no', 'write'], what: 'memory at MAR stores the R bus' },
+    { key: 'mar', name: 'MAR', bits: 2, codes: [null, 'S', 'R'], show: ['no', 'from S', 'from R'], what: 'MAR loads from the S bus or the R bus' },
+    { key: 'flags', name: 'FLG', bits: 2, codes: [null, 'Z', 'ZC'], show: ['no', 'Z', 'Z C'], what: 'flags set from the result' },
+    { key: 'cond', name: 'IF', bits: 3, codes: ['ALWAYS', 'Z', 'NZ', 'C', 'NC'], show: ['always', 'Z', 'NZ', 'C', 'NC'], what: 'writes happen only if this holds' },
+    { key: 'next', name: 'NEXT', bits: 3, codes: ['NEXT', 'GOTO', 'FETCH', 'DISPATCH_SRC', 'DISPATCH_DST', 'DISPATCH_OP', 'HALT'], show: ['µPC+1', 'goto', 'fetch', 'disp src', 'disp dst', 'disp op', 'halt'], what: 'where the next µPC comes from' },
+    { key: 'addr', name: 'ADDR', bits: 6, what: 'the goto address' }
+  ];
+
+  function mcEncode(w, labels) {
+    let value = 0;
+    const cells = MC_FIELDS.map(f => {
+      let code, meaning;
+      if (f.key === 'addr') { code = w.next === 'GOTO' ? labels[w.target] & 63 : 0; meaning = w.next === 'GOTO' ? `${code} (${w.target})` : '–'; }
+      else { code = Math.max(0, f.codes.indexOf(w[f.key])); meaning = f.show[code]; }
+      value = value * 2 ** f.bits + code;
+      return { f, code, bits: code.toString(2).padStart(f.bits, '0'), meaning };
+    });
+    return { cells, hex: value.toString(16).toUpperCase().padStart(7, '0') };
+  }
+
+  function mcRomHtml(m, last) {
+    const prog = mc.prog;
+    if (!prog) return '<div class="text-slate-500 px-1">Fix the microcode text first: the ROM is made from it.</div>';
+    const upc = m.upc ?? prog.labels.fetch;
+    const lastAt = last && !mc.runError ? prog.words.indexOf(last.w) : -1;
+    const labelAt = {};
+    for (const [k, v] of Object.entries(prog.labels)) labelAt[v] = labelAt[v] ? `${labelAt[v]}, ${k}` : k;
+    const head = `<tr class="text-[10px] text-slate-500">
+      <th class="text-right pr-2 font-normal">µPC</th><th class="text-left pr-2 font-normal">label</th><th class="text-left pr-3 font-normal">hex</th>
+      ${MC_FIELDS.map(f => `<th class="px-1 font-normal" title="${esc(f.what)}">${f.name}</th>`).join('')}
+      <th class="text-left pl-3 font-normal">your line</th></tr>`;
+    const rows = prog.words.map((w, i) => {
+      const e = mcEncode(w, prog.labels);
+      const cls = i === upc ? 'bg-sky-950/60 text-slate-100' : i === lastAt ? 'bg-slate-800/50 text-slate-200' : 'text-slate-400';
+      return `<tr class="${cls}">
+        <td class="text-right pr-2 ${i === upc ? 'text-sky-300' : ''}">${i === upc ? '▸ ' : ''}${i}</td>
+        <td class="pr-2 text-emerald-300/90 whitespace-nowrap">${esc(labelAt[i] || '')}</td>
+        <td class="pr-3 text-amber-200/90">${e.hex}</td>
+        ${e.cells.map(c => `<td class="px-1 text-center" title="${esc(`${c.f.name}: ${c.meaning} (${c.f.what})`)}"><span class="${c.code ? 'text-slate-100' : 'text-slate-600'}">${c.bits}</span><div class="text-[9px] leading-tight ${c.code ? 'text-sky-300/80' : 'text-slate-700'}">${esc(c.meaning)}</div></td>`).join('')}
+        <td class="pl-3 whitespace-nowrap text-slate-300">${esc(w.text)}</td></tr>`;
+    }).join('');
+    return `<table class="border-separate border-spacing-y-0.5">${head}${rows}</table>`;
   }
 
   function mcMemoryHtml(m, last) {
