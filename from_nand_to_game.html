@@ -475,6 +475,7 @@
           <div><span class="text-slate-500">#5</span> the number 5 &nbsp; <span class="text-slate-500">R0</span> a register &nbsp; <span class="text-slate-500">(R0)</span> memory at R0</div>
           <div id="as-cheat-jumps"><span class="text-slate-500">CMP #5, R0</span> then <span class="text-slate-500">JZ #here</span> if equal, <span class="text-slate-500">JNZ #here</span> if not</div>
           <div><span class="text-slate-500">SCREEN</span> = 16384 &nbsp; <span class="text-slate-500">EMPTY SNAKE FOOD WALL</span> = 0 1 2 3</div>
+          <div id="as-cheat-regs"><span class="text-slate-500">R6</span> is SP and <span class="text-slate-500">R7</span> is PC, so they are not spare</div>
           <div id="as-cheat-extra"></div>
           <div class="text-slate-500">Sums work after #, like #100 + 2*3. A ; starts a comment.</div>
         </div>
@@ -3308,8 +3309,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const ran = m.halted && !bad;
       const out = [];
       if (fn) {
+        // The usual reason a function gets lost: R6 used as a spare register
+        const usesR6 = /\bR6\b/i.test(text.replace(/;.*/g, ''));
         const back = ran && m.R[7] === 2 + 2 * asmCalls(level, t).length && m.R[6] === MK2_STACK_TOP;
-        out.push({ left: `${[...new Set(asmCalls(level, t))].join(' and ')} returns`, right: bad || (!ran ? `still running after ${limit} instructions` : back ? `after ${steps} instructions` : 'stopped without RET, or the stack is off'), pass: back });
+        out.push({ left: `${[...new Set(asmCalls(level, t))].join(' and ')} returns`, right: bad || (!back && usesR6 ? 'no: R6 is SP, the stack pointer, so RET got lost' : !ran ? `still running after ${limit} instructions` : back ? `after ${steps} instructions` : 'stopped without RET, or the stack is off'), pass: back });
       } else out.push({ left: 'The program reaches HALT', right: bad || (ran ? `after ${steps} instructions` : `still running after ${limit}`), pass: ran });
       out.push(...level.asm.check(m, t));
       if (fn) {
@@ -7280,6 +7283,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('as-test').innerHTML = tests.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('');
     document.getElementById('as-speed').value = String(level.asm.speed || 2);
     document.getElementById('as-cheat-jumps').classList.toggle('hidden', !level.asm.fn);
+    document.getElementById('as-cheat-regs').classList.toggle('hidden', !level.asm.fn);
     document.getElementById('as-cheat-extra').innerHTML = level.asm.cheat || '';
     document.getElementById('as-body-box').classList.toggle('hidden', !level.asm.showBody);
     document.getElementById('as-play-row').classList.toggle('hidden', !level.asm.play);
@@ -7905,6 +7909,9 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
     check('Food: the start text assembles but fails', () => { const r = foo(FOO.asm.start); return (!r.error && !r.allPass) || r.error || 'passed'; });
     check('Food: landing on the snake or a wall fails', () => fooBad('JNZ  #next', 'JNZ  #ok\nok:', /and now holds 2/));
     check('Food: counting up by 1 is too easy to guess', () => fooBad(/ADD  R4, R4[^]*ADD  R5, R4\n/, '', /easy to guess/));
+    const TIMES9 = (r) => `place_food: MOV #SEED, R4\nagain: MOV (R4), R5\nADD R5, R5\nADD R5, R5\nADD R5, R5\nADD (R4), R5\nADD #193, R5\nAND #255, R5\nMOV R5, (R4)\n${r === 'R5' ? '' : `MOV R5, ${r}\n`}ADD #SCREEN, ${r}\nCMP #EMPTY, (${r})\nJNZ #again\nMOV #FOOD, (${r})\nRET`;
+    check('Food: scrambling with x9 + 193 passes too', () => { const r = foo(TIMES9('R5')); return r.allPass || failed(r); });
+    check('Food: using R6 as a spare register fails, and says why', () => { const r = foo(TIMES9('R6')); return (!r.allPass && /R6 is SP/.test(failed(r))) || failed(r); });
     check('Food: using R1 as a spare register fails', () => fooBad('MOV  #FOOD, (R5)', 'MOV  #FOOD, (R5)\nMOV R5, R1', /R1 changed/));
     check('Food: a bot plays 600 frames: one food on the board, and one cell longer per bite', () => {
       const { before } = asmPlayBefore(FOO, {}, FULL), p = asmAssemble(FOO.asm.ref, before);
