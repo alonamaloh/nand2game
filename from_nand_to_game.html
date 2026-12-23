@@ -423,8 +423,16 @@
       <div class="flex-1 min-w-0 flex flex-col p-3 gap-2">
         <div id="mc-caption" class="font-mono text-xs text-slate-300 min-h-[20px]"></div>
         <svg id="mc-diagram" viewBox="0 0 660 380" class="w-full max-w-[760px] shrink-0 select-none"></svg>
-        <div class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400">Memory</div>
-        <div id="mc-memory" class="font-mono text-xs max-w-[760px]"></div>
+        <div class="flex flex-col xl:flex-row gap-4 min-w-0">
+          <div class="min-w-0 xl:w-[440px] shrink-0">
+            <div class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400 mb-1">Memory</div>
+            <div id="mc-memory" class="font-mono text-xs"></div>
+          </div>
+          <div class="min-w-0 flex-1 max-w-[480px]">
+            <div class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400 mb-1">Control unit</div>
+            <div id="mc-control" class="font-mono text-[11px] space-y-2"></div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -2211,8 +2219,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const sm = (ir >> 8) & 3, dm = (ir >> 3) & 3;
     if (name === undefined) return { error: `IR holds ${ir}, which is not an instruction.` };
     const label = kind === 'DISPATCH_SRC' ? `src${sm}` : kind === 'DISPATCH_DST' ? (dm ? `dst${dm}` : `${name}.r`) : `${name}.m`;
-    if (prog.labels[label] === undefined) return { error: `Your microcode has no "${label}:" routine yet.` };
-    return { upc: prog.labels[label] };
+    if (prog.labels[label] === undefined) return { error: `Your microcode has no "${label}:" routine yet.`, label };
+    return { upc: prog.labels[label], label };
   }
 
   // One tick. Returns what happened (for the diagram) or { error }.
@@ -2261,6 +2269,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     else if (w.next === 'HALT') { m.upc = prog.labels.fetch; m.halted = true; m.ended++; info.ended = true; }
     else {
       const d = mk2Dispatch(m, prog, w.next);
+      info.dispatchLabel = d.label;
       if (d.error) return { ...info, error: d.error };
       m.upc = d.upc;
     }
@@ -2616,11 +2625,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>Your machine can fetch instructions, but it ignores them. Time to make one work: <code>MOV R1, R0</code>, "copy R1 into R0".</p>
       ${H('Inside an instruction')}
       <p>An instruction word has three parts: <b>what to do</b> (MOV), a <b>source</b> (where the value comes from, here R1) and a <b>destination</b> (where it goes, here R0).</p>
-      <p>In microcode, <code>Rs</code> means "the source register named in IR" and <code>Rd</code> means "the destination register named in IR". So one routine works for every register: for <code>MOV R1, R0</code>, Rs is R1 and Rd is R0.</p>
+      <p>Each part is a group of bits in IR. In microcode, <code>Rs</code> means "the register named in the src reg bits" and <code>Rd</code> means "the one named in the dst reg bits": those bits are wired straight to the switch that picks the register. So one routine works for every register: for <code>MOV R1, R0</code>, Rs is R1 and Rd is R0.</p>
+      ${H('How the control unit picks the next line')}
+      <p>The microcode sits in a ROM, and a counter called the <b>µPC</b> says which line runs next (like PC, but for microcode). Each tick, a MUX picks the next µPC from one of four places: µPC + 1 (the next line), a <code>goto</code> address, the address of <code>fetch</code>, or a <b>dispatch table</b>.</p>
       ${H('Dispatch')}
-      <p>Later, sources and destinations can also be in memory, so each kind gets its own short routine. <code>dispatch</code> picks the right one by looking at IR:</p>
-      <p>• <code>dispatch src</code>: a register source goes to <code>src0</code>. Its job is to put the source value into T.<br>
-      • <code>dispatch dst</code>: with a register destination, it goes straight to the instruction's own routine, <code>MOV.r</code>. That routine does the work and ends with <code>fetch</code>.</p>
+      <p>A dispatch table is a small ROM. Its address is a few bits of IR, and what comes out is a µPC. Later, sources and destinations can also be in memory, and each kind gets its own short routine; the table jumps to the right one.</p>
+      <p>• <code>dispatch src</code> looks up IR's 2 "src mode" bits: 00 (a register) goes to <code>src0</code>, whose job is to put the source value into T.<br>
+      • <code>dispatch dst</code> looks up the "dst mode" bits. For 00 (a register) the opcode picks the routine: MOV goes to <code>MOV.r</code>, which does the work and ends with <code>fetch</code>.</p>
+      <p>The <b>Control unit</b> panel under the diagram shows all of this: IR split into its fields, the µPC, where the next µPC came from, and the table row that was used. Watch it while you press Tick.</p>
       ${H('Your job')}
       <p>Change the end of your fetch to <code>dispatch src</code>, then write <code>src0</code> and <code>MOV.r</code>. One tick each is enough.</p>
       <p>Verify runs small programs on your machine and on a perfect model of Mk II side by side, and compares every register after each instruction.</p>
@@ -5834,6 +5846,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
     document.getElementById('mc-diagram').innerHTML = mcDiagramSvg(m, mc.last);
     document.getElementById('mc-memory').innerHTML = mcMemoryHtml(m, mc.last);
+    document.getElementById('mc-control').innerHTML = mcControlHtml(m, mc.last, getCurrentLevel());
     const checks = document.getElementById('mc-checks');
     const rows = mc.checks || getCurrentLevel().micro.tests.map(t => ({ left: t.name, st: 'todo' }));
     checks.innerHTML = '<div class="text-slate-500 px-1">Verify checks:</div>' + rows.map(r => {
@@ -5895,6 +5908,67 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     g += ln('495,275 495,300', memRead || wr.mem) + ln('440,320 172,320', memRead) + ln('636,320 620,320', wr.mem);
     g += box(440, 300, 180, 40, `MEM[${m.MAR}]`, m.mem[m.MAR], wr.mem ? 'w' : memRead ? 'r' : '');
     return g;
+  }
+
+  // The control unit, opened up: IR's fields, the µPC, the switch that picks the
+  // next line, and the dispatch tables (small ROMs indexed by IR's bits).
+  const MK2_MODENAME = ['R', '(R)', '(R)+', '-(R)'];
+  function mcControlHtml(m, last, level) {
+    const ir = m.IR, w = last ? last.w : null;
+    const bits = ir.toString(2).padStart(16, '0');
+    const usesRs = !!(w && (w.s === 'Rs' || w.reg === 'Rs'));
+    const usesRd = !!(w && (w.s === 'Rd' || w.reg === 'Rd'));
+    const opName = MK2_OPNAME[ir >> 10] || '???';
+    const sm = (ir >> 8) & 3, dm = (ir >> 3) & 3;
+    const field = (from, to, label, meaning, color, lit) => `
+      <div class="flex flex-col items-center">
+        <div class="px-1 py-0.5 rounded border ${lit ? 'border-amber-400 bg-amber-950/50 text-amber-200' : `${color}`} tracking-[0.15em]">${bits.slice(from, to)}</div>
+        <div class="text-[9px] text-slate-500 mt-0.5">${label}</div>
+        <div class="text-[10px] ${lit ? 'text-amber-200' : 'text-slate-300'}">${meaning}</div>
+      </div>`;
+    let h = `<div class="p-2 rounded-lg bg-slate-950/60 border border-slate-800">
+      <div class="text-[10px] text-slate-500 mb-1">IR, split into its fields${usesRs || usesRd ? ' <span class="text-amber-300">(yellow: wired to the register picker)</span>' : ''}</div>
+      <div class="flex gap-1 justify-between">
+        ${field(0, 6, 'opcode', opName, 'border-violet-700/70 text-violet-200')}
+        ${field(6, 8, 'src mode', MK2_MODENAME[sm], 'border-sky-700/70 text-sky-200')}
+        ${field(8, 11, 'src reg = Rs', MK2_REGNAME[(ir >> 5) & 7], 'border-sky-700/70 text-sky-200', usesRs)}
+        ${field(11, 13, 'dst mode', MK2_MODENAME[dm], 'border-emerald-700/70 text-emerald-200')}
+        ${field(13, 16, 'dst reg = Rd', MK2_REGNAME[ir & 7], 'border-emerald-700/70 text-emerald-200', usesRd)}
+      </div></div>`;
+    // µPC and the next-line switch
+    const prog = mc.prog;
+    const upc = prog ? (m.upc ?? prog.labels.fetch) : null;
+    const nameAt = (a) => prog ? Object.keys(prog.labels).find(k => prog.labels[k] === a) : null;
+    const kind = !w ? -1 : w.next === 'NEXT' ? 0 : w.next === 'GOTO' ? 1 : (w.next === 'FETCH' || w.next === 'HALT') ? 2 : 3;
+    const opts = ['µPC + 1', 'goto', 'fetch', 'dispatch table'];
+    if (level.micro.noDispatch) opts.pop();
+    h += `<div class="p-2 rounded-lg bg-slate-950/60 border border-slate-800">
+      <div class="flex items-baseline justify-between"><span class="text-[10px] text-slate-500">µPC: the microcode line that runs next</span>
+        <span class="text-sky-200 font-bold">${upc === null ? '–' : upc}${upc !== null && nameAt(upc) ? ` <span class="text-slate-400 font-normal">(${esc(nameAt(upc))})</span>` : ''}</span></div>
+      <div class="text-[10px] text-slate-500 mt-1.5 mb-1">Last tick, the next µPC came from:</div>
+      <div class="flex flex-wrap gap-1">${opts.map((o, i) => `<span class="px-1.5 py-0.5 rounded border ${i === kind ? 'border-emerald-400 text-emerald-200 bg-emerald-950/50' : 'border-slate-800 text-slate-500'}">${o}</span>`).join('')}</div>
+    </div>`;
+    if (level.micro.noDispatch) return h;
+    // Dispatch tables
+    const chosen = last && last.dispatchLabel;
+    const row = (key, target, isLit) => {
+      const have = prog && prog.labels[target] !== undefined;
+      return `<div class="flex justify-between gap-2 px-1.5 py-0.5 rounded ${isLit ? 'bg-emerald-950/60 text-emerald-200 ring-1 ring-emerald-500' : 'text-slate-400'}">
+        <span>${key}</span><span>→ ${esc(target)}${have ? '' : ' <span class="text-slate-600">(not written)</span>'}</span></div>`;
+    };
+    const srcT = [0, 1, 2, 3].map(k => row(`${k.toString(2).padStart(2, '0')} ${MK2_MODENAME[k]}`, `src${k}`, chosen === `src${k}` && w.next === 'DISPATCH_SRC' && k === sm)).join('');
+    const dstT = [0, 1, 2, 3].map(k => {
+      const target = k === 0 ? `${opName}.r` : `dst${k}`;
+      return row(`${k.toString(2).padStart(2, '0')} ${MK2_MODENAME[k]}`, target, chosen === target && w.next === 'DISPATCH_DST' && k === dm);
+    }).join('');
+    h += `<div class="p-2 rounded-lg bg-slate-950/60 border border-slate-800">
+      <div class="text-[10px] text-slate-500 mb-1">Dispatch tables: small ROMs. IR's bits are the address; out comes a µPC.</div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><div class="text-sky-300 mb-0.5">dispatch src <span class="text-slate-500">(src mode)</span></div>${srcT}</div>
+        <div><div class="text-emerald-300 mb-0.5">dispatch dst <span class="text-slate-500">(dst mode)</span></div>${dstT}
+          <div class="text-[10px] text-slate-500 mt-0.5 px-1.5">For mode R, the opcode picks the row's routine: ${esc(opName)}.r</div></div>
+      </div></div>`;
+    return h;
   }
 
   function mcMemoryHtml(m, last) {
