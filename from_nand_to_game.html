@@ -228,6 +228,8 @@
         <span class="hidden sm:inline">See Solution</span>
         <span class="sm:hidden">Sol</span>
       </button>
+      <button id="btn-undo" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm leading-none font-medium disabled:opacity-30 disabled:cursor-default" title="Undo (Ctrl+Z / ⌘Z)" disabled>&#8630;</button>
+      <button id="btn-redo" class="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm leading-none font-medium disabled:opacity-30 disabled:cursor-default" title="Redo (Ctrl+Shift+Z / ⌘⇧Z, or Ctrl+Y)" disabled>&#8631;</button>
       <button id="btn-load-prev" class="hidden px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition">
         <span class="hidden sm:inline" id="btn-load-prev-label">Load Level N</span>
         <span class="sm:hidden" id="btn-load-prev-short">LN</span>
@@ -3165,6 +3167,7 @@
 
   function rebuildSim() {
     state.sim = compileNetlist(state.board);
+    checkpoint();
     document.getElementById('metric-nands').textContent = state.sim.metrics.nandCount;
     document.getElementById('metric-delay').textContent = state.sim.metrics.hasLoop ? 'loop' : state.sim.metrics.criticalPath;
     document.getElementById('metric-delay-unit').classList.toggle('hidden', state.sim.metrics.hasLoop);
@@ -3328,6 +3331,85 @@
     }
 
     attachNodeEvents();
+    checkpoint();
+  }
+
+  // ---- Undo / redo, command style: each step stores only what changed, both ways ----
+  // The steps are worked out by comparing the board with the last copy (so no edit can be
+  // forgotten): a node's before/after, wires removed, wires added.
+  const undoHist = { past: [], future: [], last: null, levelId: null };   // last: the board as JSON
+  function boardDelta(a, b) {
+    const d = { nodes: [], wiresOut: [], wiresIn: [] };
+    const am = new Map(a.nodes.map(n => [n.id, JSON.stringify(n)]));
+    const bm = new Map(b.nodes.map(n => [n.id, JSON.stringify(n)]));
+    for (const [id, was] of am) if (bm.get(id) !== was) d.nodes.push([id, was, bm.get(id) ?? null]);
+    for (const [id, now] of bm) if (!am.has(id)) d.nodes.push([id, null, now]);
+    const count = new Map();
+    for (const w of a.wires) { const k = JSON.stringify(w); count.set(k, (count.get(k) || 0) + 1); }
+    for (const w of b.wires) {
+      const k = JSON.stringify(w);
+      if (count.get(k)) count.set(k, count.get(k) - 1); else d.wiresIn.push(k);
+    }
+    for (const [k, c] of count) for (let i = 0; i < c; i++) d.wiresOut.push(k);
+    return d;
+  }
+  function applyDelta(board, d, forward) {
+    for (const [id, before, after] of d.nodes) {
+      const want = forward ? after : before;
+      const i = board.nodes.findIndex(n => n.id === id);
+      if (want === null) { if (i >= 0) board.nodes.splice(i, 1); }
+      else if (i >= 0) board.nodes[i] = JSON.parse(want);
+      else board.nodes.push(JSON.parse(want));
+    }
+    for (const k of (forward ? d.wiresOut : d.wiresIn)) {
+      const i = board.wires.findIndex(w => JSON.stringify(w) === k);
+      if (i >= 0) board.wires.splice(i, 1);
+    }
+    for (const k of (forward ? d.wiresIn : d.wiresOut)) board.wires.push(JSON.parse(k));
+  }
+  function checkpoint() {
+    const lvl = getCurrentLevel();
+    if (!lvl || lvl.mode === 'software') return;
+    const snap = JSON.stringify(state.board);
+    if (undoHist.levelId !== lvl.id) {
+      Object.assign(undoHist, { past: [], future: [], last: snap, levelId: lvl.id });
+    } else if (snap !== undoHist.last) {
+      undoHist.past.push(boardDelta(JSON.parse(undoHist.last), state.board));
+      if (undoHist.past.length > 500) undoHist.past.shift();
+      undoHist.future = [];
+      undoHist.last = snap;
+    }
+    refreshUndoButtons();
+  }
+  function refreshUndoButtons() {
+    const sw = getCurrentLevel().mode === 'software';
+    const u = document.getElementById('btn-undo'), r = document.getElementById('btn-redo');
+    u.classList.toggle('hidden', sw);
+    r.classList.toggle('hidden', sw);
+    u.disabled = undoHist.past.length === 0;
+    r.disabled = undoHist.future.length === 0;
+  }
+  function undoRedo(back) {
+    const from = back ? undoHist.past : undoHist.future;
+    const to = back ? undoHist.future : undoHist.past;
+    if (!from.length || getCurrentLevel().mode === 'software') return;
+    stopRunLoop();
+    const d = from.pop();
+    const board = JSON.parse(undoHist.last);
+    applyDelta(board, d, !back);
+    to.push(d);
+    undoHist.last = JSON.stringify(board);
+    state.board = board;
+    for (const n of state.board.nodes) ensureChipType(n.type);
+    clearSelectedPin();
+    state.dragOp = null;
+    state.selectedEntity = null;
+    document.getElementById('selection-pill').classList.add('hidden');
+    rebuildSim();
+    renderBoard();
+    evaluateAndRedraw();
+    refreshRefButton();
+    persist();
   }
 
   function selectEntity(entity) {
@@ -4700,6 +4782,25 @@
       const r = runHardwareTests(levelById(23), addOsc(levelById(23).refSolution()));
       return (!r.allPass && r.rows.some(x => x.right.includes('never settles'))) || 'not caught';
     });
+    check('Undo steps go both ways (move, delete, add, rename, rewire)', () => {
+      const canon = (b) => JSON.stringify([
+        [...b.nodes].sort((x, y) => (x.id < y.id ? -1 : 1)).map(n => JSON.stringify(n)),
+        b.wires.map(w => JSON.stringify(w)).sort()]);
+      const a = levelById(CPU_LEVEL_ID).refSolution();
+      const b = JSON.parse(JSON.stringify(a));
+      b.nodes[0].x += 50;                                            // move
+      const gone = b.nodes[3].id;                                    // delete a part and its wires
+      b.nodes = b.nodes.filter(n => n.id !== gone);
+      b.wires = b.wires.filter(w => w.from !== gone && w.to !== gone);
+      b.nodes.push({ id: 'new1', type: 'NAND', x: 5, y: 5 });       // add
+      b.nodes.find(n => n.id === 'acc').label = 'TOTAL';             // rename
+      b.wires.push({ from: 'new1', fromPin: 'OUT', to: 'new1', toPin: 'A' });
+      const d = boardDelta(a, b);
+      const fwd = JSON.parse(JSON.stringify(a)); applyDelta(fwd, d, true);
+      const back = JSON.parse(JSON.stringify(b)); applyDelta(back, d, false);
+      const small = JSON.stringify(d).length < JSON.stringify(a).length / 2;
+      return (canon(fwd) === canon(b) && canon(back) === canon(a) && small) || `fwd ${canon(fwd) === canon(b)} back ${canon(back) === canon(a)} small ${small}`;
+    });
     check('SR latch reads X until it is first set', () => {
       const sim = compileNetlist(levelById(10).refSolution());
       return sim.evaluate({ SET: 0, RESET: 0 }).Q === null || 'not X';
@@ -4922,6 +5023,8 @@
 
     // Top bar actions
     document.getElementById('btn-verify').addEventListener('click', () => runVerification());
+    document.getElementById('btn-undo').addEventListener('click', () => undoRedo(true));
+    document.getElementById('btn-redo').addEventListener('click', () => undoRedo(false));
     document.getElementById('verify-shield').addEventListener('pointerdown', () => { verifyAnim.skip = true; });
     document.addEventListener('keydown', (e) => {
       if (verifyAnim.running) { verifyAnim.skip = true; e.preventDefault(); }
@@ -5184,6 +5287,7 @@
 
       if (state.dragOp.kind === 'node' && e.pointerId === state.dragOp.pointerId) {
         state.dragOp.el.classList.remove('dragging');
+        if (state.dragOp.moved) checkpoint();
         if (!state.dragOp.moved) {
           clearSelectedPin();
           selectEntity({ kind: 'node', id: state.dragOp.node.id });
@@ -5214,6 +5318,15 @@
     document.addEventListener('keydown', (e) => {
       if (verifyAnim.running) return;
       if (e.target.closest && e.target.closest('input, textarea, select')) return;   // those handle keys themselves
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y')) {
+        const modalUp = !document.getElementById('result-modal').classList.contains('hidden')
+          || !document.getElementById('rom-modal').classList.contains('hidden');
+        if (modalUp) return;
+        e.preventDefault();
+        undoRedo(!(e.shiftKey || e.key === 'y' || e.key === 'Y'));
+        return;
+      }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         const del = document.getElementById('btn-pill-delete');
         const pillUp = !document.getElementById('selection-pill').classList.contains('hidden');
