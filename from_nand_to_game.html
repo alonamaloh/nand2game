@@ -3496,7 +3496,7 @@
   };
   function gateNodeHtml(node, def) {
     const g = GATE_SHAPES[node.type];
-    const stroke = PRIMITIVES[node.type] ? '#cbd5e1' : '#34d399';   // the given NAND vs your own gates
+    const stroke = '#cbd5e1';   // every gate symbol in the same colour
     const fill = 'rgba(15,23,42,0.95)';
     const pin = (dir, name, x, y) => `
       <div class="pin-hit" style="position:absolute;left:${x - 15}px;top:${y - 15}px" data-node="${node.id}" data-dir="${dir}" data-pin="${name}" data-bits="1">
