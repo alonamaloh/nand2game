@@ -5189,6 +5189,19 @@
     window.addEventListener('pointerup', endPointer);
     window.addEventListener('pointercancel', endPointer);
 
+    // Esc: close the result window, else stop making a wire, else drop the selection.
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || verifyAnim.running) return;
+      if (e.target.closest && e.target.closest('input, textarea, select')) return;   // those handle Esc themselves
+      if (!document.getElementById('result-modal').classList.contains('hidden')) { closeModal(); return; }
+      if (state.selectedPin || state.dragOp?.kind === 'wire') {
+        clearSelectedPin();
+        if (state.dragOp?.kind === 'wire') state.dragOp = null;
+        return;
+      }
+      if (state.selectedEntity) clearSelection();
+    });
+
     // Mouse wheel zoom
     board.addEventListener('wheel', (e) => {
       e.preventDefault();
