@@ -348,6 +348,9 @@
       <!-- Bottom-Center Floating Action Pill (for Selected Chip / Wire) -->
       <div id="selection-pill" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-full bg-slate-900/95 border border-amber-500/70 shadow-2xl flex items-center gap-2 text-xs font-mono">
         <span id="selection-label" class="text-amber-300 font-semibold px-1">Selected</span>
+        <input id="selection-name" type="text" maxlength="12" placeholder="name it…" autocomplete="off" spellcheck="false"
+          class="hidden w-24 px-2 py-0.5 rounded-full bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400"
+          title="Give this part a name, like ACC or CNT (Enter to set)" />
         <button id="btn-pill-edit-rom" class="hidden px-2.5 py-1 rounded-full bg-sky-600 hover:bg-sky-500 text-white font-semibold transition">
           Edit ROM
         </button>
@@ -1512,7 +1515,7 @@
           { id: 'ldEn', type: 'NAND', x: 850, y: 60 },
           { id: 'addAcc', type: 'ADD4', x: 250, y: 365 },
           { id: 'muxAcc', type: 'MUX4', x: 490, y: 315 },
-          { id: 'acc', type: 'REG4', x: 720, y: 325 },
+          { id: 'acc', type: 'REG4', label: 'ACC', x: 720, y: 325 },
           { id: 'out_OUT', type: 'OUTPUT', pinName: 'OUT', bits: 4, x: 1000, y: 340 },
           { id: 'out_HALT', type: 'OUTPUT', pinName: 'HALT', bits: 1, x: 1040, y: 185 }
         ],
@@ -1576,11 +1579,11 @@
           { id: 'c0', type: 'CONST4', config: { val: 0 }, x: 250, y: 260 },
           { id: 'addAcc', type: 'ADD4', x: 250, y: 365 },
           { id: 'muxAcc', type: 'MUX4', x: 490, y: 315 },
-          { id: 'acc', type: 'REG4', x: 720, y: 325 },
+          { id: 'acc', type: 'REG4', label: 'ACC', x: 720, y: 325 },
           { id: 'c15', type: 'CONST4', config: { val: 15 }, x: 250, y: 530 },
           { id: 'addCnt', type: 'ADD4', x: 250, y: 635 },
           { id: 'muxCnt', type: 'MUX4', x: 490, y: 585 },
-          { id: 'cnt', type: 'REG4', x: 720, y: 595 },
+          { id: 'cnt', type: 'REG4', label: 'CNT', x: 720, y: 595 },
           { id: 'eq0', type: 'EQ0', x: 920, y: 595 },
           { id: 'nz', type: 'NOT', x: 1080, y: 595 },
           { id: 'jnzAnd', type: 'AND', x: 1240, y: 500 },
@@ -3298,7 +3301,9 @@
 
         el.innerHTML = `
           <div class="px-2.5 py-1.5 border-b rounded-t-[8px] flex items-center justify-between gap-2 cursor-grab ${headerCls}" data-drag="${node.id}">
-            <span class="text-[11px] font-mono font-bold tracking-tight">${def.name}</span>
+            ${node.label
+              ? `<span class="text-[11px] font-mono font-bold tracking-tight text-white">${esc(node.label)}</span><span class="text-[9px] font-mono opacity-70">${def.name}</span>`
+              : `<span class="text-[11px] font-mono font-bold tracking-tight">${def.name}</span>`}
           </div>
           <div class="px-1 py-1 flex items-center justify-between gap-1">
             <div class="flex flex-col">${inHtml}</div>
@@ -3336,12 +3341,17 @@
       if (!node) { pill.classList.add('hidden'); return; }
       const isPort = node.type === 'INPUT' || node.type === 'OUTPUT';
       document.getElementById('selection-label').textContent = isPort ? `${node.type}: ${node.pinName}` : node.type;
+      const nameBox = document.getElementById('selection-name');
+      nameBox.classList.toggle('hidden', readOnly || isPort);
+      nameBox.value = node.label || '';
+      nameBox.dataset.nodeId = node.id;
       editRomBtn.classList.toggle('hidden', node.type !== 'ROM16');
       delBtn.classList.toggle('hidden', readOnly || isPort);
       pill.classList.toggle('hidden', readOnly && node.type !== 'ROM16');
     } else if (entity.kind === 'wire') {
       if (readOnly) { pill.classList.add('hidden'); return; }
       document.getElementById('selection-label').textContent = 'Wire';
+      document.getElementById('selection-name').classList.add('hidden');
       editRomBtn.classList.add('hidden');
       delBtn.classList.remove('hidden');
       pill.classList.remove('hidden');
@@ -3678,7 +3688,7 @@
     const node = state.board.nodes.find(n => n.id === nodeId);
     if (!node) return pin;
     if (node.type === 'INPUT' || node.type === 'OUTPUT') return node.pinName;
-    return `${node.type}.${pin}`;
+    return `${node.label || node.type}.${pin}`;
   }
   function formatValue(val, bits) {
     if (val === null || val === undefined) return '<b>X</b> <span class="dim">unknown (something not connected?)</span>';
@@ -4971,6 +4981,24 @@
 
     // Selection Pill actions
     document.getElementById('btn-pill-deselect').addEventListener('click', clearSelection);
+    // Name a part (handy for registers: ACC, CNT, ...)
+    const nameBox = document.getElementById('selection-name');
+    const applyName = () => {
+      const node = state.board.nodes.find(n => n.id === nameBox.dataset.nodeId);
+      if (!node) return;
+      const v = nameBox.value.trim().slice(0, 12);
+      if ((node.label || '') === v) return;
+      if (v) node.label = v; else delete node.label;
+      renderBoard();
+      evaluateAndRedraw();
+    };
+    nameBox.addEventListener('pointerdown', (e) => e.stopPropagation());
+    nameBox.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') nameBox.blur();
+      if (e.key === 'Escape') { nameBox.value = (state.board.nodes.find(n => n.id === nameBox.dataset.nodeId) || {}).label || ''; nameBox.blur(); }
+    });
+    nameBox.addEventListener('change', applyName);
     document.getElementById('btn-pill-edit-rom').addEventListener('click', () => {
       if (state.selectedEntity?.kind === 'node') openRomEditor(state.selectedEntity.id);
     });
