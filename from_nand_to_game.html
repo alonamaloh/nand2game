@@ -2948,7 +2948,9 @@
     const list = document.getElementById('toolbox-list');
     list.innerHTML = '';
 
-    const items = [...level.primitives];
+    // DFF is the game's part (its clock is the Tick button), but the player built it
+    // in the Flip-Flop level: list it with their chips, right after D_LATCH, in green.
+    const items = level.primitives.filter(t => t !== 'DFF');
     const widenFor = {};   // base chip -> its level (for the Widen buttons)
     for (let i = 0; i < state.currentLevelIdx; i++) {
       const prev = LEVELS[i];
@@ -2961,10 +2963,15 @@
       }
     }
 
+    if (level.primitives.includes('DFF')) {
+      const at = items.indexOf('D_LATCH');
+      items.splice(at >= 0 ? at + 1 : items.length, 0, 'DFF');
+    }
+
     items.forEach(type => {
       const def = getChipDef(type);
       if (!def) return;
-      const isCustom = !PRIMITIVES[type];
+      const isCustom = !PRIMITIVES[type] || type === 'DFF';
       const btn = document.createElement('button');
       btn.className = `w-full text-left px-2.5 py-2 rounded-lg border transition flex items-center justify-between gap-2 ${
         isCustom
@@ -2974,7 +2981,7 @@
       btn.innerHTML = `
         <div class="min-w-0">
           <div class="font-mono text-xs font-bold truncate">${def.name}</div>
-          <div class="text-[10px] text-slate-400 truncate">${def.widenOf ? `Widened ${def.widenOf}` : (isCustom ? 'Unlocked Black-Box' : def.desc)}</div>
+          <div class="text-[10px] text-slate-400 truncate">${type === 'DFF' ? `${state.solved[12] ? 'Your' : 'Lent'} flip-flop · clocked by Tick` : def.widenOf ? `Widened ${def.widenOf}` : (isCustom ? 'Unlocked Black-Box' : def.desc)}</div>
         </div>
         <span class="text-xs font-mono text-sky-400 shrink-0">+</span>
       `;
@@ -3241,10 +3248,10 @@
       } else {
         const def = getChipDef(node.type);
         if (!def) continue;
-        const isCustom = !PRIMITIVES[node.type];
+        const isCustom = !PRIMITIVES[node.type] || node.type === 'DFF';
         const headerCls = isCustom
           ? 'bg-emerald-950/60 border-emerald-800/70 text-emerald-300'
-          : node.type === 'DFF' || node.type === 'PC4'
+          : node.type === 'PC4'
             ? 'bg-violet-950/60 border-violet-800/70 text-violet-300'
             : node.type === 'ROM16'
               ? 'bg-sky-950/70 border-sky-700/70 text-sky-300'
