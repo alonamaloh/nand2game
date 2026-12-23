@@ -1899,7 +1899,7 @@
       unlocks: false,
       fixedBoard: true,
       title: 'Be the Control Unit',
-      desc: 'Now you are the control unit. Set the switches, press Tick, repeat, until R0 = 3 × IN. Every Tick is recorded on the tape; Verify replays your tape for every IN from 0 to 15.',
+      desc: 'Now you are the control unit. Set the switches, press Tick, repeat, until R0 = 4 × IN + 3. Every Tick is recorded on the tape, and the tape only has room for 5. Verify replays it for every IN from 0 to 15.',
       inputs: [
         { name: 'IN', bits: 4 }, { name: 'S1', bits: 1 }, { name: 'S0', bits: 1 },
         { name: 'OP2', bits: 1 }, { name: 'OP1', bits: 1 }, { name: 'OP0', bits: 1 },
@@ -1909,17 +1909,20 @@
       primitives: [],
       tests: [],
       manual: {
-        goal: (IN) => ({ R0: (3 * IN) & 15 }),
-        goalText: 'R0 = 3 × IN',
-        startIn: 5,
+        goal: (IN) => ({ R0: (4 * IN + 3) & 15 }),
+        goalText: 'R0 = 4 × IN + 3',
+        maxTicks: 5,   // the plain way (IN, double, double, + 1, + 1, + 1) takes 6
+        best: 4,       // found by trying every tape
+        startIn: 3,
         ins: Array.from({ length: 16 }, (_, i) => i)
       },
-      passNote: 'You were the control unit: three ticks of switch flipping make a small program. Doing that by hand for every program would be slow and boring. Next: let a ROM flip the switches for you.',
-      // T = IN; R0 = IN + T (= 2 × IN); R0 = R0 + T (= 3 × IN)
+      passNote: 'You were the control unit: a few ticks of switch flipping make a small program. Doing that by hand for every program would be slow and boring. Next: let a ROM flip the switches for you.',
+      // R0 = T = IN + 1; double it twice (= 4 × IN + 4); take 1 off
       refTape: [
-        { S1: 1, S0: 0, OP2: 1, OP1: 0, OP0: 0, LD0: 0, LD1: 0, LDT: 1 },
-        { S1: 1, S0: 0, OP2: 0, OP1: 0, OP0: 0, LD0: 1, LD1: 0, LDT: 0 },
-        { S1: 0, S0: 0, OP2: 0, OP1: 0, OP0: 0, LD0: 1, LD1: 0, LDT: 0 }
+        { S1: 1, S0: 0, OP2: 0, OP1: 1, OP0: 0, LD0: 1, LD1: 0, LDT: 1 },
+        { S1: 0, S0: 0, OP2: 0, OP1: 0, OP0: 0, LD0: 1, LD1: 0, LDT: 1 },
+        { S1: 0, S0: 0, OP2: 0, OP1: 0, OP0: 0, LD0: 1, LD1: 0, LDT: 1 },
+        { S1: 0, S0: 0, OP2: 0, OP1: 1, OP0: 1, LD0: 1, LD1: 0, LDT: 0 }
       ],
       refSolution: () => {
         const n = (id, type, x, y, extra = {}) => ({ id, type, x, y, ...extra });
@@ -1958,7 +1961,7 @@
         const own = Array.isArray(state.savedTape) && state.savedTape.length > 0 && state.savedTape.length <= 16;
         const tape = own ? state.savedTape : levelById(25).refTape;
         const rom = tape.map(stepToWord);
-        const name = own ? 'Your tape from Be the Control Unit' : 'A tape for R0 = 3 × IN';
+        const name = own ? 'Your tape from Be the Control Unit' : 'A tape for R0 = 4 × IN + 3';
         const every = [
           { S1: 1, OP2: 1, LDT: 1 },            // T = IN
           { S1: 1, LD1: 1 },                    // R1 = IN + T
@@ -3853,13 +3856,18 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     25: `
       <p>Here is your datapath again, as one block. This time there is nothing to build: <b>you are the control unit</b>. Each tick, you decide what the datapath does by setting its switches, then press <b>Tick</b>.</p>
       ${H('Your job')}
-      <p>Make <b>R0 = 3 × IN</b>. IN starts at 5, so you want R0 = 15.</p>
-      <p>Every Tick is written on the <b>tape</b> on the left, as a readable step like "T = IN". <b>Reset</b> clears the registers and the tape, so you can start over.</p>
-      ${H('The catch')}
-      <p>Verify replays your tape with <b>every</b> IN from 0 to 15. So the tape must work for any number, not just 5: no shortcuts like "R0 = 15". (Above 15 the answer wraps around, as usual.)</p>
-      <p>A list of steps that works for any input is a small <b>program</b>. It can be done in 3 ticks.</p>
-      ${hint(`<p>A reminder of the switches: S1 S0 picks A (00 R0, 01 R1, 10 IN), B is always T. OP 100 copies A, OP 000 adds A + T. LD0, LD1, LDT pick which registers store the answer.</p>
-        <p>First copy IN into T. Then 3 × IN = IN + IN + IN.</p>`)}
+      <p>Make <b>R0 = 4 × IN + 3</b>. IN starts at 3, so you want R0 = 15.</p>
+      <p>Every Tick is written on the <b>tape</b> on the left, as a readable step like "T = IN". <b>Undo last tick</b> takes one step back. <b>Reset</b> clears the registers and the tape.</p>
+      ${H('Two catches')}
+      <p>• The tape only has room for <b>5 ticks</b>. The first way you think of may not fit!<br>
+      • Verify replays your tape with <b>every</b> IN from 0 to 15. So it must work for any number, not just 3. (Above 15 the answer wraps around, as usual.)</p>
+      <p>A list of steps that works for any input is a small <b>program</b>. If 5 ticks is too easy, try 4.</p>
+      ${H('The switches')}
+      <p>• <b>S1 S0</b> pick A: 00 is R0, 01 is R1, 10 is IN. B is always T.<br>
+      • <b>OP2 OP1 OP0</b> pick the job: 000 A + B, 001 A − B, 010 A + 1, 011 A − 1, 100 A, 101 B, 110 A AND B, 111 A OR B.<br>
+      • <b>LD0 LD1 LDT</b> pick who stores the answer: R0, R1, T. More than one may store it.</p>
+      ${hint(`<p>Adding IN four times takes too long. If R0 and T hold the same number, then R0 + T is double that number. And one Tick can store into both R0 and T, so you can double again right away.</p>`)}
+      ${hint(`<p>Doubling doubles everything, also a 1 you added earlier. So add 1 <i>before</i> you double, not after. What do you get if you start with IN + 1 and double it twice?</p>`, 'A bigger hint')}
     `,
     // ---- Player Piano ----
     26: `
@@ -6698,9 +6706,24 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const cur = state.sim.evaluate(state.manualInputs);
       if (cur.HALT === 1) { stopRunLoop(); return; }
     }
+    if (lvl.manual && state.tape.length >= lvl.manual.maxTicks) {
+      showToast(`The tape is full: it only has room for ${lvl.manual.maxTicks} ticks. Undo a tick, or press Reset.`, 'error');
+      return;
+    }
     if (lvl.manual) { state.tape.push(tapeStep(state.manualInputs)); renderTape(); }
     state.sim.tick(state.manualInputs);
     state.tickCount++;
+    evaluateAndRedraw();
+  }
+
+  // Take the last step off the tape: play the others again from power-on.
+  function undoTapeTick() {
+    if (verifyAnim.running || !state.sim || !state.tape.length) return;
+    state.tape.pop();
+    state.sim.reset();
+    for (const st of state.tape) state.sim.tick({ ...st, IN: state.manualInputs.IN });
+    state.tickCount = state.tape.length;
+    renderTape();
     evaluateAndRedraw();
   }
 
@@ -6747,7 +6770,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const tape = state.tape || [];
     document.getElementById('toolbox-list').innerHTML = `
       <div class="font-mono text-[11px] space-y-1">
-        <div class="text-sky-300 font-bold uppercase tracking-wider text-[10px]">Tape · ${tape.length} tick${tape.length === 1 ? '' : 's'}</div>
+        <div class="text-sky-300 font-bold uppercase tracking-wider text-[10px]">Tape · ${tape.length} of ${level.manual.maxTicks} ticks</div>
         <div class="text-slate-400 text-[10px] leading-snug">Goal: ${esc(level.manual.goalText)}. Each Tick records the switches. Reset clears the tape.</div>
         ${tape.length ? tape.map((st, i) => `
           <div class="px-2 py-1 rounded border border-slate-700 bg-slate-900">
@@ -6755,7 +6778,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
             <div class="text-[9px] text-slate-500">S ${st.S1}${st.S0} · OP ${st.OP2}${st.OP1}${st.OP0} · LD ${st.LD0}${st.LD1}${st.LDT}</div>
           </div>`).join('')
         : '<div class="text-slate-500 italic px-1 py-2">Empty: set the switches, then press Tick.</div>'}
+        ${Array.from({ length: Math.max(0, level.manual.maxTicks - Math.max(1, tape.length)) }, () => '<div class="h-7 rounded border border-dashed border-slate-800"></div>').join('')}
+        ${tape.length ? '<button id="tape-undo" class="w-full px-2 py-1 rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200">Undo last tick</button>' : ''}
       </div>`;
+    document.getElementById('tape-undo')?.addEventListener('click', undoTapeTick);
   }
 
   function stopRunLoop() {
@@ -6836,6 +6862,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const probe = compileNetlist(board);
     if (!tape || !tape.length) {
       return { allPass: false, sim: probe, rows: [{ pass: false, left: 'Your tape', right: 'is empty: set the switches, press Tick, and repeat. Every Tick is recorded.' }] };
+    }
+    const max = level.manual.maxTicks;
+    if (tape.length > max) {
+      return { allPass: false, sim: probe, rows: [{ pass: false, left: 'Your tape', right: `has ${tape.length} ticks, but only ${max} fit` }] };
     }
     let allPass = true;
     const rows = level.manual.ins.map(IN => {
@@ -6972,7 +7002,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   const canPeek = (level) => !level.fixedBoard && (!!state.solved[level.id] || (state.fails[level.id] || 0) >= PEEK_AFTER);
   function tryFailed(level) {
     sfx('fail');
-    const now = JSON.stringify([level.id, state.board.nodes.length ? state.board : 0, state.asmSource, state.microSaved?.[level.id], state.asmSaved?.[level.id]]);
+    const now = JSON.stringify([level.id, state.board.nodes.length ? state.board : 0, state.tape, state.asmSource, state.microSaved?.[level.id], state.asmSaved?.[level.id]]);
     if (now !== lastTry) state.fails[level.id] = (state.fails[level.id] || 0) + 1;   // pressing Verify twice is one try
     lastTry = now;
     refreshRefButton();
@@ -7037,6 +7067,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
   // How small each chip can be, in NANDs. The self-test builds the ones the game's answers don't reach.
   const NAND_GOAL = { 1: 1, 2: 2, 13: 3, 3: 4, 14: 4, 15: 4, 16: 5, 4: 9, 5: 36, 17: 10, 18: 41, 10: 4, 11: 4, 12: 9 };
+  function tapeNoteHtml(level, n) {
+    const best = level.manual.best;
+    return `<div class="p-2.5 mb-2 rounded-lg bg-slate-950 border border-emerald-700/70 text-slate-200">Your tape takes <b class="text-sky-300">${n} ticks</b>. ${n <= best ? "Nothing shorter works!" : `It can be done in <b class="text-sky-300">${best}</b>, if you like a puzzle.`}</div>`;
+  }
   function sizeNoteHtml(level, m) {
     const goal = NAND_GOAL[level.id], n = m.nandCount;
     const note = !goal ? '' : n <= goal ? " That's as small as the game knows how to make it!" : ` It can be done with <b class="text-sky-300">${goal}</b>, if you like a puzzle.`;
@@ -7447,7 +7481,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       markSolved(level);
       showModal(`Level ${state.currentLevelIdx + 1} Passed!`, `
         <div class="text-emerald-300 mb-2">It works.</div>
-        ${sizeNoteHtml(level, res.sim.metrics)}
+        ${level.manual ? tapeNoteHtml(level, state.tape.length) : sizeNoteHtml(level, res.sim.metrics)}
         ${level.passNote ? `<div class="text-slate-300 mb-2">${esc(level.passNote)}</div>` : ''}
         <div class="space-y-1.5">${rows}</div>
       `, state.currentLevelIdx < LEVELS.length - 1);
@@ -8926,15 +8960,16 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       b.wires.find(w => w.to === 'r1' && w.toPin === 'LOAD').from = 'in_LD0';
       return !runHardwareTests(lvl, b).allPass || 'passed';
     });
-    check('Be the Control Unit: a 2 × IN tape fails, an empty tape fails', () => {
-      const lvl = levelById(25), b = lvl.refSolution();
-      const two = runHardwareTests(lvl, b, lvl.refTape.slice(0, 2));
-      const none = runHardwareTests(lvl, b, []);
-      return (!two.allPass && !none.allPass && two.rows[0].pass && !two.rows[1].pass) || 'passed';
-    });
+    const INC_IN = { S1: 1, OP1: 1, LD0: 1, LDT: 1 }, COPY_IN = { S1: 1, OP2: 1, LD0: 1, LDT: 1 };
+    const DOUBLE = { LD0: 1, LDT: 1 }, INC_R0 = { OP1: 1, LD0: 1, LDT: 1 }, ADD_IN = { S1: 1, LD0: 1, LDT: 1 };
+    const tapePasses = (tape) => runHardwareTests(levelById(25), levelById(25).refSolution(), tape).allPass;
+    check('Be the Control Unit: empty, repeated and unfinished tapes fail', () =>
+      (![[], Array(5).fill(ADD_IN), Array(4).fill(ADD_IN), [COPY_IN, DOUBLE, DOUBLE], [INC_IN, DOUBLE, DOUBLE]].some(tapePasses)) || 'passed');
+    check('Be the Control Unit: another 5-tick way passes, the plain 6-tick way does not fit', () =>
+      (tapePasses([COPY_IN, DOUBLE, INC_R0, DOUBLE, INC_R0]) && !tapePasses([COPY_IN, DOUBLE, DOUBLE, INC_R0, INC_R0, INC_R0])) || 'wrong verdict');
     check('Tape steps read as plain words', () => {
-      const [a, b2, c] = levelById(25).refTape.map(tapeStepText);
-      return (a === 'T = IN' && b2 === 'R0 = IN + T' && c === 'R0 = R0 + T') || [a, b2, c].join(' | ');
+      const t = levelById(25).refTape.map(tapeStepText).join(' | ');
+      return t === 'R0 = T = IN + 1 | R0 = T = R0 + T | R0 = T = R0 + T | R0 = R0 − 1' || t;
     });
     check('Player piano: swapping two switch wires fails', () => {
       const lvl = levelById(26), b = lvl.refSolution();
