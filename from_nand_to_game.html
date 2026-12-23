@@ -1850,6 +1850,8 @@
   const hint = (html, label = 'Hint') =>
     `<details class="mt-2 rounded-lg border border-slate-700 bg-slate-950/60 px-3 py-2"><summary class="cursor-pointer text-sky-300 font-semibold">${label}</summary><div class="mt-2 space-y-2">${html}</div></details>`;
   const H = (t) => `<h3 class="text-slate-100 font-semibold mt-3">${t}</h3>`;
+  // A small gate symbol in the text (drawn in showBrief, from the same shapes as the board)
+  const gi = (type) => `<span data-gate-icon="${type}" class="inline-block align-middle mx-0.5"></span>`;
 
   const BRIEFS = {
     // ---- NOT ----
@@ -1858,9 +1860,12 @@
       <p>You start with just one gate: <b>NAND</b>. It has two inputs and one output. It outputs 0 only when <i>both</i> inputs are 1. Otherwise it outputs 1.</p>
       ${tt(['A', 'B', 'NAND'], ['001', '011', '101', '110'])}
       <p>A table like this is called a <b>truth table</b>. It lists every possible input and the answer for each one.</p>
+      ${H('What gates look like')}
+      <p>Circuit diagrams draw each kind of gate with its own shape, and so does this board. NAND looks like this: ${gi('NAND')} The inputs come in on the flat side at the left, the answer leaves from the round side at the right. The little circle at the tip means "then flip the answer".</p>
       ${H('Your job')}
       <p>Build <b>NOT</b>. It flips a bit: 0 becomes 1, and 1 becomes 0.</p>
       ${tt(['A', 'OUT'], ['01', '10'])}
+      <p>NOT is drawn as a triangle with the same little circle: ${gi('NOT')} The triangle alone would just pass the bit along; the circle is what flips it.</p>
       ${H('How to play')}
       <p>• Drag a part from the toolbox onto the board.<br>
       • To make a wire, tap one pin and then another (or drag between them).<br>
@@ -1874,6 +1879,7 @@
       <p><b>AND</b> outputs 1 only when A <i>and</i> B are both 1.</p>
       ${tt(['A', 'B', 'OUT'], ['000', '010', '100', '111'])}
       <p>Compare it with the NAND table. Every answer is flipped! That's where the name comes from: NAND means "Not AND".</p>
+      <p>You can see it in the shapes, too. AND is the same shape as NAND, without the little circle: ${gi('AND')} and ${gi('NAND')} On a diagram, that little circle always means "flip". So NAND is AND with a NOT stuck on its output.</p>
       <p>AND is useful as a gate in the everyday sense, too: think of B as a door. If B=1, A passes through. If B=0, the output is stuck at 0.</p>
       ${hint(`<p>If NAND is "AND, then flip", how can you undo the flip? You just built the right chip for that.</p>`)}
     `,
@@ -1881,6 +1887,7 @@
     13: `
       <p><b>OR</b> outputs 1 when A is 1, or B is 1, or both.</p>
       ${tt(['A', 'B', 'OUT'], ['000', '011', '101', '111'])}
+      <p>OR's shape has a curved back where the inputs come in, and a pointed front: ${gi('OR')} Compare it with AND's flat back and round front: ${gi('AND')}</p>
       <p>Notice: OR gives 0 in just one row, when both inputs are 0. NAND also has just one odd row: it gives 0 only when both inputs are 1.</p>
       ${hint(`<p>What if you flip both inputs before they reach a NAND? Then "both inputs are 0" turns into "both inputs are 1".</p>`)}
     `,
@@ -1889,6 +1896,7 @@
       <p><b>XOR</b> means "exclusive OR". It outputs 1 when A and B are <i>different</i>, and 0 when they are the same.</p>
       ${tt(['A', 'B', 'OUT'], ['000', '011', '101', '110'])}
       <p>It's the same as OR, except the last row: "one or the other, but not both".</p>
+      <p>Its shape says the same thing. XOR ${gi('XOR')} is the OR shape ${gi('OR')} with an extra curve behind it.</p>
       <p>XOR will be very useful soon. It's the heart of adding numbers, and it's an easy way to check whether two bits are equal.</p>
       ${hint(`<p>Read the table in words: OUT is 1 when "A OR B" is true, AND "A AND B" is not true. You have chips for all those words.</p>
         <p>Extra challenge: it can be done with just 4 NANDs. The NAND counter at the top keeps score.</p>`)}
@@ -3502,6 +3510,19 @@
       ${def.inputs.map((p, i) => pin('IN', p.name, 0, g.ins[i])).join('')}
       ${pin('OUT', def.outputs[0].name, 100, 36)}`;
   }
+  // The same symbol, small, for the level explanations.
+  function gateIconSvg(type) {
+    const g = GATE_SHAPES[type];
+    if (!g) return type;
+    const c = '#cbd5e1';
+    return `<svg width="50" height="36" viewBox="0 0 100 72" aria-label="${type} symbol">
+      ${g.ins.map(y => `<line x1="0" y1="${y}" x2="${g.stubIn}" y2="${y}" stroke="#64748b" stroke-width="4"/>`).join('')}
+      <line x1="${g.outFrom}" y1="36" x2="100" y2="36" stroke="#64748b" stroke-width="4"/>
+      ${g.back ? `<path d="${g.back}" fill="none" stroke="${c}" stroke-width="4"/>` : ''}
+      <path d="${g.body}" fill="none" stroke="${c}" stroke-width="4" stroke-linejoin="round"/>
+      ${g.bubble ? `<circle cx="${g.bubble}" cy="36" r="5" fill="none" stroke="${c}" stroke-width="4"/>` : ''}
+    </svg>`;
+  }
   const drawsAsGate = (def, type) => GATE_SHAPES[type] && def.inputs.length === GATE_SHAPES[type].ins.length
     && def.outputs.length === 1 && def.inputs.every(p => p.bits === 1) && def.outputs[0].bits === 1;
 
@@ -4922,6 +4943,7 @@
     const body = BRIEFS[level.id] || `<p>${esc(oneLine)}</p>`;
     showModal(levelLabel(state.currentLevelIdx),
       `<div class="font-sans text-sm leading-relaxed text-slate-300 space-y-2">${body}</div>`, false);
+    document.querySelectorAll('#modal-body [data-gate-icon]').forEach(el => { el.innerHTML = gateIconSvg(el.dataset.gateIcon); });
   }
 
   function showModal(title, bodyHtml, showNext) {
