@@ -455,8 +455,12 @@
           <button id="as-run" class="px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold w-14">Run</button>
           <button id="as-reset" class="px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-mono" title="Put the machine back to the start">Reset</button>
           <select id="as-speed" class="ml-auto bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-[11px] font-mono text-slate-300" title="Instructions per second">
-            <option value="2" selected>2 steps/s</option><option value="10">10 steps/s</option><option value="50">50 steps/s</option>
+            <option value="2" selected>2 steps/s</option><option value="10">10 steps/s</option><option value="50">50 steps/s</option><option value="500">500 steps/s</option>
           </select>
+        </div>
+        <div id="as-test-row" class="hidden px-3 pt-2 flex items-center gap-2">
+          <span class="text-[11px] font-mono text-slate-400">Test</span>
+          <select id="as-test" class="flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-[11px] font-mono text-slate-300" title="Which test Step and Run use"></select>
         </div>
         <div class="px-3 pt-2 flex items-baseline justify-between">
           <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400">Assembly</span>
@@ -469,6 +473,7 @@
         <div id="as-status" class="px-3 text-[11px] font-mono text-slate-400 min-h-[34px]"></div>
         <div class="mx-2 mt-1.5 mb-2 p-2 rounded-lg bg-slate-950/60 border border-slate-800 text-[11px] font-mono text-slate-300 leading-relaxed">
           <div><span class="text-slate-500">#5</span> the number 5 &nbsp; <span class="text-slate-500">R0</span> a register &nbsp; <span class="text-slate-500">(R0)</span> memory at R0</div>
+          <div id="as-cheat-jumps"><span class="text-slate-500">CMP #5, R0</span> then <span class="text-slate-500">JZ #here</span> if equal, <span class="text-slate-500">JNZ #here</span> if not</div>
           <div><span class="text-slate-500">SCREEN</span> = 16384 &nbsp; <span class="text-slate-500">EMPTY SNAKE FOOD WALL</span> = 0 1 2 3</div>
           <div class="text-slate-500">Sums work after #, like #100 + 2*3. A ; starts a comment.</div>
         </div>
@@ -2309,6 +2314,71 @@ CALL.r:
           ];
         }
       }
+    },
+    {
+      id: 35,
+      mode: 'asm',
+      unlocks: false,
+      title: 'Draw the Board',
+      desc: 'Write draw_board, the first function of Snake: walls all around the edge of the screen, and nothing inside.',
+      inputs: [], outputs: [], primitives: [],
+      asm: {
+        fn: 'draw_board',
+        speed: 50,
+        maxSteps: 20000,
+        start: `; WALL all around the edge,
+; EMPTY everywhere inside.
+
+draw_board:
+        ; your code here
+
+        RET
+`,
+        ref: `draw_board:
+        MOV  #SCREEN, R0
+top:    MOV  #WALL, (R0)+       ; top row
+        CMP  #SCREEN + 16, R0
+        JNZ  #top
+
+row:    MOV  #WALL, (R0)+       ; left wall
+        MOV  #14, R1
+gap:    MOV  #EMPTY, (R0)+      ; 14 empty cells
+        SUB  #1, R1
+        JNZ  #gap
+        MOV  #WALL, (R0)+       ; right wall
+        CMP  #SCREEN + 15*16, R0
+        JNZ  #row
+
+bottom: MOV  #WALL, (R0)+       ; bottom row
+        CMP  #SCREEN + 16*16, R0
+        JNZ  #bottom
+        RET
+`,
+        target: Array.from({ length: 256 }, (_, c) => c).filter(c => c < 16 || c >= 240 || c % 16 === 0 || c % 16 === 15),
+        winText: 'The board is ready, and draw_board is the first real piece of your Snake game.',
+        tests: [
+          { name: 'A blank screen' },
+          { name: 'After an old game', setup: (m) => {
+            m.mem.fill(1, MK2_SCREEN, MK2_SCREEN + 256);
+            for (let r = 0; r < 6; r++) m.R[r] = 1000 + r;
+          } }
+        ],
+        check: (m) => {
+          const edge = (c) => c < 16 || c >= 240 || c % 16 === 0 || c % 16 === 15;
+          const wrong = (isEdge, want) => {
+            for (let c = 0; c < 256; c++) {
+              const v = m.mem[MK2_SCREEN + c];
+              if (edge(c) === isEdge && v !== want) return `x ${c & 15}, y ${c >> 4} holds ${v}`;
+            }
+            return null;
+          };
+          const w = wrong(true, 3), e = wrong(false, 0);
+          return [
+            { left: 'Walls all around the edge', right: w || 'all 60', pass: !w },
+            { left: 'Nothing inside', right: e || 'all 196 empty', pass: !e }
+          ];
+        }
+      }
     }
   ];
 
@@ -2721,12 +2791,15 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // Source operand first. Shorthand: JMP x, RET, PUSH x, POP x are all MOVs.
   // Returns { words, lineOf, isNumber } (by address), or { error, line }.
   const MK2_SCREEN = 0x4000;
-  const ASM_NAMES = { SCREEN: MK2_SCREEN, EMPTY: 0, SNAKE: 1, FOOD: 2, WALL: 3 };
+  const MK2_STACK_TOP = 0x8000;
+  const ASM_NAMES = { SCREEN: MK2_SCREEN, STACK_TOP: MK2_STACK_TOP, EMPTY: 0, SNAKE: 1, FOOD: 2, WALL: 3 };
   const ASM_ALIAS = {
     JMP: [1, (a) => ['MOV', a[0], 'PC']], RET: [0, () => ['MOV', '(SP)+', 'PC']],
     PUSH: [1, (a) => ['MOV', a[0], '-(SP)']], POP: [1, (a) => ['MOV', '(SP)+', a[0]]]
   };
-  function asmAssemble(text) {
+  // "before" is the game's own code, placed first. Its words have line -1.
+  function asmAssemble(text, before = '') {
+    const skip = before ? before.split('\n').length : 0;
     const names = new Map(Object.entries(ASM_NAMES));
     const items = [];   // one per word: { line, word } or { line, expr }
     let line = 0;
@@ -2770,7 +2843,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       return fail(`I can't read "${t}". Use a register like R0, memory like (R0), or a number like #5.`);
     };
     try {
-      const lines = text.split('\n');
+      const lines = (before ? before + '\n' + text : text).split('\n');
       for (line = 0; line < lines.length; line++) {
         let src = lines[line].split(';')[0].trim();
         const lab = src.match(/^(\w+)\s*:\s*(.*)$/);
@@ -2807,16 +2880,26 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       }
       if (!items.length) { line = 0; fail('Write your first instruction.'); }
       const words = items.map(it => { line = it.line; return it.expr === undefined ? it.word : value(it.expr); });
-      return { words, lineOf: items.map(it => it.line), isNumber: items.map(it => it.expr !== undefined) };
+      return { words, lineOf: items.map(it => Math.max(-1, it.line - skip)), isNumber: items.map(it => it.expr !== undefined) };
     } catch (e) {
-      if (e && e.asm) return { error: e.asm, line };
+      if (e && e.asm && line < skip) {   // the game's code calls a function that isn't there
+        const fn = (e.asm.match(/"(\w+)"/) || [])[1];
+        return { error: `The game calls "${fn}", so your program needs the label ${fn}:`, line: 0 };
+      }
+      if (e && e.asm) return { error: e.asm, line: line - skip };
       throw e;
     }
   }
 
-  function asmMachine(prog) {
+  // A function level: the game sets up the stack, calls the function, and halts at address 4.
+  const asmBefore = (level) => level.asm.fn ? `MOV #STACK_TOP, SP\nCALL #${level.asm.fn}\nHALT` : '';
+  const ASM_HALT_AT = 4;
+  const asmTests = (level) => level.asm.tests || [{ name: '' }];
+
+  function asmMachine(prog, test) {
     const m = mk2New();
     prog.words.forEach((w, i) => { m.mem[i] = w; });
+    if (test && test.setup) test.setup(m);
     return m;
   }
 
@@ -2830,16 +2913,36 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     return 'The microcode never finished this instruction.';
   }
 
-  // Runs a level's program to HALT and checks the result.
+  // Runs a level's program to HALT once per test, stopping at the first test that fails.
   function runAsmTests(level, text, micro) {
-    const prog = asmAssemble(text);
+    const prog = asmAssemble(text, asmBefore(level));
     if (prog.error) return { error: `Line ${prog.line + 1}: ${prog.error}`, rows: [], allPass: false };
-    const m = asmMachine(prog), limit = level.asm.maxSteps || 1000;
-    let steps = 0, bad = null;
-    while (!m.halted && !bad && steps < limit) { bad = asmStepInstr(m, micro); steps++; }
-    const rows = [{ left: 'The program reaches HALT', right: bad || (m.halted ? `after ${steps} instructions` : `still running after ${limit}`), pass: m.halted && !bad },
-      ...level.asm.check(m)];
-    return { rows, allPass: rows.every(r => r.pass), prog, steps };
+    const limit = level.asm.maxSteps || 1000, fn = level.asm.fn;
+    const rows = [], runs = [];
+    for (const t of asmTests(level)) {
+      const m = asmMachine(prog, t), mem0 = fn ? new Uint16Array(m.mem) : null;
+      let steps = 0, bad = null;
+      while (!m.halted && !bad && steps < limit) { bad = asmStepInstr(m, micro); steps++; }
+      const ran = m.halted && !bad;
+      const out = [];
+      if (fn) {
+        const back = ran && m.R[7] === ASM_HALT_AT && m.R[6] === MK2_STACK_TOP;
+        out.push({ left: `${fn} returns`, right: bad || (!ran ? `still running after ${limit} instructions` : back ? `after ${steps} instructions` : 'stopped without RET, or the stack is off'), pass: back });
+      } else out.push({ left: 'The program reaches HALT', right: bad || (ran ? `after ${steps} instructions` : `still running after ${limit}`), pass: ran });
+      out.push(...level.asm.check(m, t));
+      if (fn) {
+        // A function may use the screen, its own words and the stack. The rest must stay as it was.
+        let at = prog.words.length;
+        const free = (a) => (a >= MK2_SCREEN && a < MK2_SCREEN + 256) || (a >= MK2_STACK_TOP - 256 && a < MK2_STACK_TOP);
+        while (at < 65536 && (m.mem[at] === mem0[at] || free(at))) at++;
+        out.push({ left: 'No other memory changed', right: at < 65536 ? `address ${at} changed` : 'all the same', pass: at === 65536 });
+      }
+      const pass = out.every(r => r.pass);
+      rows.push(...out.map(r => ({ ...r, left: t.name ? `${t.name}: ${r.left}` : r.left })));
+      runs.push({ steps, pass });
+      if (!pass) break;
+    }
+    return { rows, allPass: rows.every(r => r.pass), prog, runs };
   }
 
   // =========================================================================
@@ -3177,6 +3280,26 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ${hint(`<p>First make R0 point at the cell. Then store SNAKE where R0 points.</p>
         <p>To get down to row y, you skip y rows of 16 cells. Then you go x cells to the right.</p>`)}
       ${hint(`<p><code>MOV #SCREEN + 8*16 + 8, R0</code><br><code>MOV #SNAKE, (R0)</code><br><code>HALT</code></p>`, 'Show me the answer')}
+    `,
+    // ---- Draw the Board ----
+    35: `
+      <p>Snake is made of small functions. This is the first one. It draws the empty board: a wall around the edge, and nothing inside.</p>
+      ${H('Loops')}
+      <p>One dot took two instructions. The board has 256 cells, so let the machine repeat itself. This loop draws 5 dots:</p>
+      <p><code class="whitespace-pre">        MOV  #SCREEN, R0<br>again:  MOV  #SNAKE, (R0)+<br>        CMP  #SCREEN + 5, R0<br>        JNZ  #again</code></p>
+      <p>• <code>again:</code> is a <b>label</b>, a name for that place in the program.<br>
+      • <code>(R0)+</code> writes the cell and then moves R0 to the next one.<br>
+      • <code>CMP</code> compares R0 with the place to stop.<br>
+      • <code>JNZ #again</code> jumps back if they were not equal.</p>
+      <p>You can also count down: put a number in R1, <code>SUB #1, R1</code> each time around, and <code>JNZ</code> until it reaches 0.</p>
+      ${H('Functions')}
+      <p>The game runs <code>CALL #draw_board</code>. Your code starts at the label <code>draw_board:</code> and ends with <code>RET</code>, which goes back to the caller.</p>
+      ${H('Your job')}
+      <p>Fill the dashed cells with <code>WALL</code>, and all the cells inside with <code>EMPTY</code>. The screen may still show an old game, so write the empty cells too. You may use R0 to R5 as you like. They can start with any number in them.</p>
+      <p>Try the faster speeds next to Reset, and the <b>Test</b> menu to see the old game being wiped.</p>
+      ${hint(`<p>Walk R0 over the whole screen with <code>(R0)+</code>, from the top left to the bottom right.</p>
+        <p>The top row is 16 walls. Then come 14 rows that are all alike: a wall, 14 empty cells, a wall. Then 16 walls again.</p>`)}
+      ${hint(`<p>One middle row, with a loop inside:</p><p><code class="whitespace-pre">row:    MOV  #WALL, (R0)+<br>        MOV  #14, R1<br>gap:    MOV  #EMPTY, (R0)+<br>        SUB  #1, R1<br>        JNZ  #gap<br>        MOV  #WALL, (R0)+</code></p><p>After it, compare R0 with the start of the bottom row, <code>#SCREEN + 15*16</code>, and jump back to <code>row</code> if you're not there yet.</p>`, 'A bigger hint')}
     `,
     // ---- Ring Oscillator ----
     9: `
@@ -6687,7 +6810,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // =========================================================================
   // 12a2. ASSEMBLY VIEW (Act V): editor, screen, registers, verify
   // =========================================================================
-  const as = { m: null, prog: null, error: null, runError: null, timer: null, micro: null, own: false, steps: 0 };
+  const as = { m: null, prog: null, error: null, runError: null, timer: null, micro: null, own: false, steps: 0, testIdx: 0 };
   const asEditor = () => document.getElementById('as-editor');
   const AS_COLORS = ['#0f172a', '#34d399', '#f43f5e', '#64748b'];
 
@@ -6703,6 +6826,12 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     Object.assign(as, asmMicrocode((state.microSaved || {})[33]));
     asEditor().value = (state.asmSaved || {})[level.id] ?? level.asm.start;
     asEditor().scrollTop = 0;
+    const tests = asmTests(level);
+    as.testIdx = 0;
+    document.getElementById('as-test-row').classList.toggle('hidden', tests.length < 2);
+    document.getElementById('as-test').innerHTML = tests.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('');
+    document.getElementById('as-speed').value = String(level.asm.speed || 2);
+    document.getElementById('as-cheat-jumps').classList.toggle('hidden', !level.asm.fn);
     document.getElementById('as-machine').textContent = as.own
       ? 'Running on the microcode you wrote.'
       : "Running on the game's Mk II microcode. Finish Jumps to run on your own.";
@@ -6723,19 +6852,22 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
   function asReset() {
     asStop();
-    const p = asmAssemble(asEditor().value);
+    const level = getCurrentLevel();
+    const p = asmAssemble(asEditor().value, asmBefore(level));
     as.prog = p.error ? null : p;
     as.error = p.error ? p : null;
-    as.m = p.error ? mk2New() : asmMachine(p);
+    as.m = asmMachine(p.error ? { words: [] } : p, asmTests(level)[as.testIdx]);
     as.runError = null;
     as.steps = 0;
     asDraw();
   }
 
-  function asStep() {
+  function asStep(count = 1) {
     if (verifyAnim.running || !as.prog || as.runError || as.m.halted) return false;
-    as.runError = asmStepInstr(as.m, as.micro);
-    as.steps++;
+    for (let k = 0; k < count && !as.runError && !as.m.halted; k++) {
+      as.runError = asmStepInstr(as.m, as.micro);
+      as.steps++;
+    }
     asDraw();
     return !as.runError && !as.m.halted;
   }
@@ -6749,13 +6881,15 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     if (as.timer) { asStop(); return; }
     if (verifyAnim.running || !as.prog) return;
     if (as.m.halted || as.runError) asReset();   // Run again from the start
-    as.timer = setInterval(() => { if (!asStep()) asStop(); }, 1000 / +document.getElementById('as-speed').value);
+    const speed = +document.getElementById('as-speed').value, batch = Math.ceil(speed / 50);
+    as.timer = setInterval(() => { if (!asStep(batch)) asStop(); }, 1000 * batch / speed);
     document.getElementById('as-run').textContent = 'Stop';
   }
 
   function asDraw() {
     const m = as.m, ed = asEditor(), pc = m.R[7];
-    const line = as.error ? as.error.line : as.prog ? as.prog.lineOf[pc] : undefined;
+    let line = as.error ? as.error.line : as.prog ? as.prog.lineOf[pc] : undefined;
+    if (line < 0) line = undefined;   // the game's own code
     const bad = !!(as.error || as.runError);
     const hl = document.getElementById('as-hl');
     hl.classList.toggle('hidden', line === undefined);
@@ -6799,11 +6933,20 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     verifyAnim.running = true;
     verifyAnim.skip = !!opts.instant;
     try {
-      const batch = Math.ceil(res.steps / 40), delay = Math.min(300, 1500 / res.steps * batch);
-      for (let k = 0; k < res.steps && !as.runError; k++) {
-        as.runError = asmStepInstr(as.m, as.micro);
-        as.steps++;
-        if (!verifyAnim.skip && (k + 1) % batch === 0) { asDraw(); await vSleep(delay); }
+      for (let ti = 0; ti < res.runs.length; ti++) {
+        const steps = res.runs[ti].steps;
+        as.testIdx = ti;
+        document.getElementById('as-test').value = String(ti);
+        as.m = asmMachine(res.prog, asmTests(level)[ti]);
+        as.runError = null;
+        as.steps = 0;
+        asDraw();
+        const batch = Math.ceil(steps / 40), delay = Math.min(300, 1500 / steps * batch);
+        for (let k = 0; k < steps && !as.runError; k++) {
+          as.runError = asmStepInstr(as.m, as.micro);
+          as.steps++;
+          if (!verifyAnim.skip && (k + 1) % batch === 0) { asDraw(); await vSleep(delay); }
+        }
       }
       asDraw();
       await vSleep(350);
@@ -6825,6 +6968,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('as-step').addEventListener('click', () => { asStop(); asStep(); });
     document.getElementById('as-run').addEventListener('click', asRun);
     document.getElementById('as-reset').addEventListener('click', asReset);
+    document.getElementById('as-test').addEventListener('change', (e) => { as.testIdx = +e.target.value; asReset(); });
     document.getElementById('as-speed').addEventListener('change', () => { if (as.timer) { asStop(); asRun(); } });
     const svg = document.getElementById('as-screen'), hover = document.getElementById('as-hover');
     svg.addEventListener('pointerover', (e) => {
@@ -7135,6 +7279,27 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     check('Assembler: unknown names and instructions are named', () => {
       const a = asmErr('MOV #FOO, R0', /"FOO"/), b = asmErr('constructor R0', /not an instruction/);
       return a === true ? b : a;
+    });
+    const BRD = levelById(35), brd = (t) => runAsmTests(BRD, t, FULL);
+    const brdBad = (from, to) => { const t = BRD.asm.ref.replace(from, to), r = brd(t); return (t !== BRD.asm.ref && !r.error && !r.allPass) || r.error || 'passed'; };
+    check('Draw the Board: reference passes both tests', () => { const r = brd(BRD.asm.ref); return (r.allPass && r.runs.length === 2) || failed(r); });
+    check('Draw the Board: the one-loop version from the Snake sketch passes', () => {
+      const r = brd(`draw_board: MOV #SCREEN, R4
+db_loop: MOV R4, R5\nAND #255, R5\nCMP #16, R5\nJC #db_wall\nCMP #240, R5\nJNC #db_wall\nAND #15, R5\nJZ #db_wall\nCMP #15, R5\nJZ #db_wall
+MOV #EMPTY, (R4)+\nJMP #db_next\ndb_wall: MOV #WALL, (R4)+\ndb_next: CMP #SCREEN+256, R4\nJNZ #db_loop\nRET`);
+      return r.allPass || failed(r);
+    });
+    check('Draw the Board: the start text assembles but fails', () => { const r = brd(BRD.asm.start); return (!r.error && !r.allPass) || r.error || 'passed'; });
+    check('Draw the Board: skipping the inside passes a blank screen but not an old game', () => {
+      const r = brd(BRD.asm.ref.replace('MOV  #EMPTY, (R0)+', 'ADD  #1, R0'));
+      return (r.runs.length === 2 && r.runs[0].pass && !r.runs[1].pass) || failed(r);
+    });
+    check('Draw the Board: one cell too many fails', () => brdBad('16*16, R0', '16*16 + 1, R0'));
+    check('Draw the Board: a missing RET fails', () => brdBad(/RET\n$/, ''));
+    check('Draw the Board: an endless loop fails', () => brdBad('SUB  #1, R1', 'SUB  #0, R1'));
+    check('Draw the Board: a missing label is explained, and errors keep their line number', () => {
+      const a = brd('RET').error || '', b = brd('draw_board:\nRET\nFOO').error || '';
+      return (/needs the label draw_board:/.test(a) && /^Line 3: "FOO"/.test(b)) || `${a} / ${b}`;
     });
     check("Programs run on the player's microcode only if it passes every CPU level", () =>
       (asmMicrocode(MK2_FULL_MICROCODE).own && !asmMicrocode(undefined).own && !asmMicrocode(levelById(32).micro.ref).own
