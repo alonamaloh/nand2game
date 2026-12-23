@@ -475,6 +475,7 @@
           <div><span class="text-slate-500">#5</span> the number 5 &nbsp; <span class="text-slate-500">R0</span> a register &nbsp; <span class="text-slate-500">(R0)</span> memory at R0</div>
           <div id="as-cheat-jumps"><span class="text-slate-500">CMP #5, R0</span> then <span class="text-slate-500">JZ #here</span> if equal, <span class="text-slate-500">JNZ #here</span> if not</div>
           <div><span class="text-slate-500">SCREEN</span> = 16384 &nbsp; <span class="text-slate-500">EMPTY SNAKE FOOD WALL</span> = 0 1 2 3</div>
+          <div id="as-cheat-extra"></div>
           <div class="text-slate-500">Sums work after #, like #100 + 2*3. A ; starts a comment.</div>
         </div>
       </div>
@@ -486,6 +487,16 @@
               <span id="as-hover" class="text-[11px] font-mono text-slate-400"></span>
             </div>
             <svg id="as-screen" viewBox="0 0 262 262" class="w-full select-none"></svg>
+            <div id="as-play-row" class="hidden mt-2 flex items-center gap-2 font-mono">
+              <button id="as-play" class="px-3 py-1.5 rounded-md bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold w-20">Play</button>
+              <div id="as-pad" class="flex gap-1 touch-none">
+                <button data-key="4" aria-label="Left" class="w-9 h-8 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">&larr;</button>
+                <button data-key="1" aria-label="Up" class="w-9 h-8 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">&uarr;</button>
+                <button data-key="3" aria-label="Down" class="w-9 h-8 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">&darr;</button>
+                <button data-key="2" aria-label="Right" class="w-9 h-8 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">&rarr;</button>
+              </div>
+              <span id="as-keys" class="text-[11px] text-slate-400"></span>
+            </div>
           </div>
           <div class="min-w-0 flex-1 max-w-[420px] font-mono text-xs">
             <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Registers</div>
@@ -784,6 +795,10 @@
   // =========================================================================
   // 3. CAMPAIGN LEVELS (8-LEVEL VERTICAL SLICE, ZERO FLOATING INPUTS IN REFS)
   // =========================================================================
+  // The arrow keys as the machine sees them, and the step each one means on the 16-wide screen.
+  const MK2_KEYNAME = ['none', 'up', 'right', 'down', 'left'];
+  const MK2_STEP = [0, -16, 1, 16, -1];
+
   const LEVELS = [
     {
       id: 1,
@@ -2379,6 +2394,85 @@ bottom: MOV  #WALL, (R0)+       ; bottom row
           ];
         }
       }
+    },
+    {
+      id: 36,
+      mode: 'asm',
+      unlocks: false,
+      title: 'Steer',
+      desc: 'Write read_keys: turn the arrow key being held into the step the snake takes. Then press Play and drive.',
+      inputs: [], outputs: [], primitives: [],
+      asm: {
+        fn: 'read_keys',
+        speed: 2,
+        compact: true,
+        cheat: '<span class="text-slate-500">KEYS</span>: 0 none, 1 up, 2 right, 3 down, 4 left',
+        start: `; KEYS holds the key held down now:
+; 0 none, 1 up, 2 right, 3 down, 4 left
+; Set R1 to its step: -16, 1, 16 or -1.
+; No key, or straight back: leave R1.
+; Leave R0, R2 and R3 alone.
+
+read_keys:
+        ; your code here
+
+        RET
+`,
+        ref: `read_keys:
+        MOV  #KEYS, R4
+        MOV  (R4), R4       ; which key?
+        JZ   #done          ; none: keep going
+        ADD  #steps, R4
+        MOV  (R4), R4       ; its step
+        MOV  R4, R5
+        ADD  R1, R5         ; opposites add to 0
+        JZ   #done          ; straight back: no
+        MOV  R4, R1
+done:   RET
+
+steps:  .word 0, -16, 1, 16, -1
+`,
+        winText: 'The machine listens to your keys. Press Play and drive the dot around!',
+        // Every key while going every way
+        tests: [0, 2, 1, 3, 4].flatMap(going => [0, 1, 2, 3, 4].map(key => ({
+          name: `${going ? 'Going ' + MK2_KEYNAME[going] : 'Standing still'}, ${key ? 'press ' + MK2_KEYNAME[key] : 'no key'}`,
+          going, key,
+          setup: (m) => {
+            m.R = [1000, MK2_STEP[going] & 0xFFFF, 1002, 1003, 1004, 1005, 0, 0];
+            m.mem[MK2_KEYS] = key;
+          }
+        }))),
+        check: (m, t) => {
+          const back = t.going && MK2_STEP[t.key] === -MK2_STEP[t.going];
+          const want = MK2_STEP[!t.key || back ? t.going : t.key], got = m.R[1] << 16 >> 16;
+          const kept = [0, 2, 3].find(r => m.R[r] !== 1000 + r);
+          return [
+            { left: 'the step', right: got === want ? `R1 = ${got}` : `R1 = ${got}, want ${want}`, pass: got === want },
+            { left: 'R0, R2 and R3', right: kept === undefined ? 'unchanged' : `R${kept} changed`, pass: kept === undefined }
+          ];
+        },
+        // Play: the game's own loop moves a dot by R1 once per frame, and walls stop it.
+        play: `MOV #STACK_TOP, SP
+MOV #SCREEN + 8*16 + 8, R0
+MOV #0, R1
+MOV #SNAKE, (R0)
+_frame: MOV #FRAME, R4
+MOV (R4), R5
+_wait: CMP (R4), R5
+JZ #_wait
+CALL #read_keys
+MOV R0, R4
+ADD R1, R4
+CMP #WALL, (R4)
+JZ #_frame
+MOV #EMPTY, (R0)
+MOV R4, R0
+MOV #SNAKE, (R0)
+JMP #_frame`,
+        playSetup: (m) => {
+          for (let c = 0; c < 256; c++) if (c < 16 || c >= 240 || c % 16 === 0 || c % 16 === 15) m.mem[MK2_SCREEN + c] = 3;
+        }
+      }
     }
   ];
 
@@ -2791,8 +2885,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // Source operand first. Shorthand: JMP x, RET, PUSH x, POP x are all MOVs.
   // Returns { words, lineOf, isNumber } (by address), or { error, line }.
   const MK2_SCREEN = 0x4000;
-  const MK2_STACK_TOP = 0x8000;
-  const ASM_NAMES = { SCREEN: MK2_SCREEN, STACK_TOP: MK2_STACK_TOP, EMPTY: 0, SNAKE: 1, FOOD: 2, WALL: 3 };
+  const MK2_STACK_TOP = 0x8000, MK2_KEYS = 0x6000, MK2_FRAME = 0x6001;
+  const ASM_NAMES = { SCREEN: MK2_SCREEN, STACK_TOP: MK2_STACK_TOP, KEYS: MK2_KEYS, FRAME: MK2_FRAME, EMPTY: 0, SNAKE: 1, FOOD: 2, WALL: 3 };
   const ASM_ALIAS = {
     JMP: [1, (a) => ['MOV', a[0], 'PC']], RET: [0, () => ['MOV', '(SP)+', 'PC']],
     PUSH: [1, (a) => ['MOV', a[0], '-(SP)']], POP: [1, (a) => ['MOV', '(SP)+', a[0]]]
@@ -2938,7 +3032,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         out.push({ left: 'No other memory changed', right: at < 65536 ? `address ${at} changed` : 'all the same', pass: at === 65536 });
       }
       const pass = out.every(r => r.pass);
-      rows.push(...out.map(r => ({ ...r, left: t.name ? `${t.name}: ${r.left}` : r.left })));
+      if (level.asm.compact) {   // many small tests: one row each, saying what went wrong
+        const bad1 = out.find(r => !r.pass);
+        rows.push({ left: t.name, right: bad1 ? `${bad1.left}: ${bad1.right}` : out[1].right, pass });
+      } else rows.push(...out.map(r => ({ ...r, left: t.name ? `${t.name}: ${r.left}` : r.left })));
       runs.push({ steps, pass });
       if (!pass) break;
     }
@@ -3300,6 +3397,27 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ${hint(`<p>Walk R0 over the whole screen with <code>(R0)+</code>, from the top left to the bottom right.</p>
         <p>The top row is 16 walls. Then come 14 rows that are all alike: a wall, 14 empty cells, a wall. Then 16 walls again.</p>`)}
       ${hint(`<p>One middle row, with a loop inside:</p><p><code class="whitespace-pre">row:    MOV  #WALL, (R0)+<br>        MOV  #14, R1<br>gap:    MOV  #EMPTY, (R0)+<br>        SUB  #1, R1<br>        JNZ  #gap<br>        MOV  #WALL, (R0)+</code></p><p>After it, compare R0 with the start of the bottom row, <code>#SCREEN + 15*16</code>, and jump back to <code>row</code> if you're not there yet.</p>`, 'A bigger hint')}
+    `,
+    // ---- Steer ----
+    36: `
+      <p>The snake needs to hear you. The arrow keys are wired into memory, just like the screen: the word at address <code>KEYS</code> always says which key is held down now.</p>
+      ${tt(['KEYS', 'Key', 'Step'], [['0', 'none', 'keep going'], ['1', 'up', '-16'], ['2', 'right', '1'], ['3', 'down', '16'], ['4', 'left', '-1']], 2)}
+      ${H('A direction is a number')}
+      <p>The snake's head is a screen address. The next cell to the right is 1 more. The cell below is 16 more, because each row has 16 cells. So a direction is just the <b>step</b> to add each time.</p>
+      <p>A register can't really hold -16. It holds 65520, and adding that wraps around, so it works just like taking 16 away. You can write <code>#-16</code>.</p>
+      ${H('Your job')}
+      <p>Write <code>read_keys</code>. <b>R1</b> holds the step the snake is taking now (0 when it stands still). Look at KEYS and change R1:</p>
+      <p>• A key is held: R1 becomes that key's step.<br>
+      • No key: leave R1 as it is. The snake keeps going.<br>
+      • The key points straight back: leave R1 as it is. Otherwise the snake would bite its own neck.</p>
+      <p>The rest of the game keeps things in R0, R2 and R3, so leave those alone. R4 and R5 are free to use.</p>
+      ${H('Try it')}
+      <p>Press <b>Play</b> under the screen at any time. The game calls your function once per frame and moves a dot by R1. Use the arrow keys or the buttons.</p>
+      ${hint(`<p>To read KEYS, first put its address in a register: <code>MOV #KEYS, R4</code>, then <code>MOV (R4), R4</code>. MOV sets Z, so <code>JZ</code> right after it jumps if no key is held.</p>
+        <p>Now you could compare with 1, 2, 3 and 4, one by one. Or put the steps in a table:</p>
+        <p><code>steps:  .word 0, -16, 1, 16, -1</code></p>
+        <p><code>.word</code> puts numbers straight into memory. Put it after RET, so the machine doesn't try to run it. The step for key 3 is at address <code>steps + 3</code>.</p>`)}
+      ${hint(`<p>How do you spot "straight back"? Opposite steps add up to 0: -16 + 16, or 1 + -1. Add the new step and R1 in a spare register, then <code>JZ</code>.</p>`, 'Hint: straight back')}
     `,
     // ---- Ring Oscillator ----
     9: `
@@ -6810,7 +6928,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // =========================================================================
   // 12a2. ASSEMBLY VIEW (Act V): editor, screen, registers, verify
   // =========================================================================
-  const as = { m: null, prog: null, error: null, runError: null, timer: null, micro: null, own: false, steps: 0, testIdx: 0 };
+  const as = { m: null, prog: null, error: null, runError: null, timer: null, micro: null, own: false, steps: 0, testIdx: 0, playing: false, held: [], tapped: 0 };
   const asEditor = () => document.getElementById('as-editor');
   const AS_COLORS = ['#0f172a', '#34d399', '#f43f5e', '#64748b'];
 
@@ -6832,6 +6950,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('as-test').innerHTML = tests.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('');
     document.getElementById('as-speed').value = String(level.asm.speed || 2);
     document.getElementById('as-cheat-jumps').classList.toggle('hidden', !level.asm.fn);
+    document.getElementById('as-cheat-extra').innerHTML = level.asm.cheat || '';
+    document.getElementById('as-play-row').classList.toggle('hidden', !level.asm.play);
     document.getElementById('as-machine').textContent = as.own
       ? 'Running on the microcode you wrote.'
       : "Running on the game's Mk II microcode. Finish Jumps to run on your own.";
@@ -6872,12 +6992,51 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     return !as.runError && !as.m.halted;
   }
 
+  // Play: the game's loop calls the player's function, with real keys and a frame clock.
+  const AS_FRAME_MS = 140;
+  function asPlay() {
+    const level = getCurrentLevel();
+    if (verifyAnim.running) return;
+    if (as.playing) { asReset(); return; }
+    asReset();
+    if (!as.prog) { showToast('Fix the red line first.', 'info'); return; }
+    const p = asmAssemble(asEditor().value, level.asm.play);
+    if (p.error) { showToast(p.error, 'info'); return; }
+    as.prog = p;
+    as.m = asmMachine(p, { setup: level.asm.playSetup });
+    as.playing = true;
+    as.held = [];
+    as.tapped = 0;
+    asEditor().blur();   // so the arrow keys steer instead of moving the cursor
+    document.getElementById('as-play').textContent = 'Stop';
+    let next = performance.now() + AS_FRAME_MS;
+    as.timer = setInterval(() => {
+      if (performance.now() >= next) {
+        next = performance.now() + AS_FRAME_MS;
+        // A quick tap counts for one whole frame, even if the key is already up.
+        as.m.mem[MK2_KEYS] = as.tapped || as.held[as.held.length - 1] || 0;
+        as.tapped = 0;
+        as.m.mem[MK2_FRAME]++;
+      }
+      if (!asStep(200)) { asStop(); asDraw(); }
+    }, 20);
+    asDraw();
+  }
+
+  function asKey(key, down) {
+    as.held = as.held.filter(k => k !== key);
+    if (down) { as.held.push(key); as.tapped = key; }
+  }
+
   function asStop() {
     if (as.timer) { clearInterval(as.timer); as.timer = null; }
+    as.playing = false;
+    document.getElementById('as-play').textContent = 'Play';
     document.getElementById('as-run').textContent = 'Run';
   }
 
   function asRun() {
+    if (as.playing) asReset();
     if (as.timer) { asStop(); return; }
     if (verifyAnim.running || !as.prog) return;
     if (as.m.halted || as.runError) asReset();   // Run again from the start
@@ -6899,6 +7058,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const st = document.getElementById('as-status');
     st.textContent = as.error ? `Line ${as.error.line + 1}: ${as.error.error}`
       : as.runError ? as.runError
+      : as.playing ? 'Playing. Steer with the arrow keys.'
       : m.halted ? `Halted after ${as.steps} instructions.`
       : as.steps ? `${as.steps} instructions done.` : 'Ready. Press Step or Run.';
     st.classList.toggle('text-rose-300', bad);
@@ -6906,8 +7066,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
     as.cells.forEach((el, c) => el.setAttribute('fill', AS_COLORS[m.mem[MK2_SCREEN + c]] || '#a78bfa'));
     document.getElementById('as-regs').innerHTML = MK2_REGNAME.map((n, r) =>
-      `<div class="px-2 py-1 rounded bg-slate-900 border border-slate-800 flex justify-between"><span class="text-slate-500">${n}</span><span class="text-slate-100">${m.R[r]}</span></div>`).join('')
+      `<div class="px-2 py-1 rounded bg-slate-900 border border-slate-800 flex justify-between"><span class="text-slate-500">${n}</span><span class="text-slate-100" title="${m.R[r]}">${m.R[r] >= 0xFF00 ? m.R[r] - 65536 : m.R[r]}</span></div>`).join('')
       + `<div class="col-span-4 text-slate-400">Z ${+m.z} &nbsp; C ${+m.c}</div>`;
+
+    document.getElementById('as-keys').textContent = `KEYS = ${m.mem[MK2_KEYS]} (${MK2_KEYNAME[m.mem[MK2_KEYS]] || '?'})`;
 
     let html = '';
     if (as.prog) {
@@ -6933,6 +7095,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     verifyAnim.running = true;
     verifyAnim.skip = !!opts.instant;
     try {
+      const budget = Math.min(1500, 5000 / asmTests(level).length);
       for (let ti = 0; ti < res.runs.length; ti++) {
         const steps = res.runs[ti].steps;
         as.testIdx = ti;
@@ -6941,7 +7104,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         as.runError = null;
         as.steps = 0;
         asDraw();
-        const batch = Math.ceil(steps / 40), delay = Math.min(300, 1500 / steps * batch);
+        const batch = Math.ceil(steps / Math.min(40, budget / 30)), delay = Math.min(300, budget / steps * batch);
         for (let k = 0; k < steps && !as.runError; k++) {
           as.runError = asmStepInstr(as.m, as.micro);
           as.steps++;
@@ -6965,11 +7128,28 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
 
   function bindAsmUi() {
-    document.getElementById('as-step').addEventListener('click', () => { asStop(); asStep(); });
+    document.getElementById('as-step').addEventListener('click', () => { if (as.playing) asReset(); asStop(); asStep(); });
     document.getElementById('as-run').addEventListener('click', asRun);
     document.getElementById('as-reset').addEventListener('click', asReset);
     document.getElementById('as-test').addEventListener('change', (e) => { as.testIdx = +e.target.value; asReset(); });
     document.getElementById('as-speed').addEventListener('change', () => { if (as.timer) { asStop(); asRun(); } });
+    document.getElementById('as-play').addEventListener('click', asPlay);
+    const ARROWS = { ArrowUp: 1, ArrowRight: 2, ArrowDown: 3, ArrowLeft: 4 };
+    for (const type of ['keydown', 'keyup']) {
+      document.addEventListener(type, (e) => {
+        const key = ARROWS[e.key];
+        if (!as.playing || !key || e.target === asEditor()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) asKey(key, type === 'keydown');
+      }, true);
+    }
+    window.addEventListener('blur', () => { as.held = []; });
+    document.querySelectorAll('#as-pad button').forEach(b => {
+      const key = +b.dataset.key;
+      b.addEventListener('pointerdown', (e) => { b.setPointerCapture(e.pointerId); asKey(key, true); });
+      for (const type of ['pointerup', 'pointercancel']) b.addEventListener(type, () => asKey(key, false));
+    });
     const svg = document.getElementById('as-screen'), hover = document.getElementById('as-hover');
     svg.addEventListener('pointerover', (e) => {
       const c = e.target.dataset.cell;
@@ -7300,6 +7480,28 @@ MOV #EMPTY, (R4)+\nJMP #db_next\ndb_wall: MOV #WALL, (R4)+\ndb_next: CMP #SCREEN
     check('Draw the Board: a missing label is explained, and errors keep their line number', () => {
       const a = brd('RET').error || '', b = brd('draw_board:\nRET\nFOO').error || '';
       return (/needs the label draw_board:/.test(a) && /^Line 3: "FOO"/.test(b)) || `${a} / ${b}`;
+    });
+    const STR = levelById(36), str = (t) => runAsmTests(STR, t, FULL);
+    const strBad = (from, to, re) => { const t = STR.asm.ref.replace(from, to), r = str(t); return (t !== STR.asm.ref && !r.error && !r.allPass && re.test(failed(r))) || failed(r); };
+    check('Steer: reference passes all 25 tests', () => { const r = str(STR.asm.ref); return (r.allPass && r.runs.length === 25) || failed(r); });
+    check('Steer: comparing the keys one by one passes too', () => {
+      const one = (k, step, back) => `k${k}: CMP #${k}, R4\nJNZ #k${k + 1}\nCMP #${back}, R1\nJZ #k5\nMOV #${step}, R1\nRET\n`;
+      const r = str(`read_keys: MOV #KEYS, R5\nMOV (R5), R4\n${one(1, -16, 16)}${one(2, 1, -1)}${one(3, 16, -16)}${one(4, -1, 1)}k5: RET`);
+      return r.allPass || failed(r);
+    });
+    check('Steer: the start text assembles but fails', () => { const r = str(STR.asm.start); return (!r.error && !r.allPass) || r.error || 'passed'; });
+    check('Steer: stopping when no key is held fails', () => strBad('JZ   #done          ; none: keep going', '', /no key/));
+    check('Steer: turning straight back fails', () => strBad('JZ   #done          ; straight back: no', '', /press left/));
+    check('Steer: using R0 as a spare register fails', () => strBad('MOV  R4, R1', 'MOV  R4, R1\nMOV #0, R0', /R0 changed/));
+    check('Steer: Play moves the dot, turns it, and stops at the wall', () => {
+      const p = asmAssemble(STR.asm.ref, STR.asm.play);
+      if (p.error) return p.error;
+      const m = asmMachine(p, { setup: STR.asm.playSetup });
+      const at = () => { const c = []; for (let i = 0; i < 256; i++) if (m.mem[MK2_SCREEN + i] === 1) c.push(i); return c.join(); };
+      const frames = (n, key) => { for (let f = 0; f < n; f++) { m.mem[MK2_KEYS] = key; m.mem[MK2_FRAME]++; for (let k = 0; k < 100; k++) asmStepInstr(m, FULL); } return at(); };
+      for (let k = 0; k < 20; k++) asmStepInstr(m, FULL);
+      const seen = [at(), frames(1, 2), frames(1, 0), frames(1, 4), frames(1, 1), frames(30, 0)];
+      return JSON.stringify(seen) === JSON.stringify(['136', '137', '138', '139', '123', '27']) || seen.join(' ');
     });
     check("Programs run on the player's microcode only if it passes every CPU level", () =>
       (asmMicrocode(MK2_FULL_MICROCODE).own && !asmMicrocode(undefined).own && !asmMicrocode(levelById(32).micro.ref).own
