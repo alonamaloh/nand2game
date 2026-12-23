@@ -68,6 +68,19 @@
       box-shadow: 0 12px 28px rgba(14, 165, 233, 0.28);
     }
 
+    /* Basic gates drawn with their usual symbols (no box) */
+    .chip-node.gate-node {
+      min-width: 0;
+      width: 100px;
+      height: 72px;
+      background: transparent;
+      border: none;
+      box-shadow: none;
+    }
+    .gate-node .gate-body { transition: stroke 0.12s; }
+    .gate-node.selected-node .gate-body { stroke: #f472b6; filter: drop-shadow(0 0 4px rgba(244, 114, 182, 0.9)); }
+    .gate-node.dragging .gate-body { stroke: #38bdf8; }
+
     /* Pin Rows: strictly >= 34px tall so 30x30px hit targets NEVER overlap */
     .pin-row {
       min-height: 34px;
@@ -3441,6 +3454,40 @@
     evaluateAndRedraw();
   }
 
+  // ---- Gate symbols: NAND, NOT, AND, OR, XOR drawn the way diagrams draw them ----
+  // 100 x 72 box; inputs on the left edge, OUT on the right edge (y = 36).
+  const GATE_SHAPES = {
+    AND:  { ins: [18, 54], body: 'M18 6 H50 A30 30 0 0 1 50 66 H18 Z', stubIn: 18, outFrom: 80 },
+    NAND: { ins: [18, 54], body: 'M18 6 H44 A30 30 0 0 1 44 66 H18 Z', bubble: 79, stubIn: 18, outFrom: 84 },
+    OR:   { ins: [18, 54], body: 'M16 6 Q34 36 16 66 Q56 66 80 36 Q56 6 16 6 Z', stubIn: 22, outFrom: 80 },
+    XOR:  { ins: [18, 54], body: 'M18 6 Q36 36 18 66 Q58 66 82 36 Q58 6 18 6 Z', back: 'M8 6 Q26 36 8 66', stubIn: 14, outFrom: 82 },
+    NOT:  { ins: [36], body: 'M20 10 L72 36 L20 62 Z', bubble: 77, stubIn: 20, outFrom: 82 }
+  };
+  function gateNodeHtml(node, def) {
+    const g = GATE_SHAPES[node.type];
+    const stroke = PRIMITIVES[node.type] ? '#cbd5e1' : '#34d399';   // the given NAND vs your own gates
+    const fill = 'rgba(15,23,42,0.95)';
+    const pin = (dir, name, x, y) => `
+      <div class="pin-hit" style="position:absolute;left:${x - 15}px;top:${y - 15}px" data-node="${node.id}" data-dir="${dir}" data-pin="${name}" data-bits="1">
+        <div class="pin-dot"></div>
+      </div>`;
+    return `
+      ${node.label ? `<div class="absolute -top-4 left-0 right-0 text-center text-[11px] font-mono font-bold text-white pointer-events-none">${esc(node.label)}</div>` : ''}
+      <div data-drag="${node.id}" class="absolute inset-0 cursor-grab" title="${def.name}${PRIMITIVES[node.type] ? '' : ' (your chip)'}">
+        <svg width="100" height="72" viewBox="0 0 100 72" class="overflow-visible">
+          ${g.ins.map(y => `<line x1="0" y1="${y}" x2="${g.stubIn}" y2="${y}" stroke="#64748b" stroke-width="2"/>`).join('')}
+          <line x1="${g.outFrom}" y1="36" x2="100" y2="36" stroke="#64748b" stroke-width="2"/>
+          ${g.back ? `<path d="${g.back}" fill="none" stroke="${stroke}" stroke-width="2.5" class="gate-body"/>` : ''}
+          <path d="${g.body}" fill="${fill}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round" class="gate-body"/>
+          ${g.bubble ? `<circle cx="${g.bubble}" cy="36" r="5" fill="${fill}" stroke="${stroke}" stroke-width="2.5" class="gate-body"/>` : ''}
+        </svg>
+      </div>
+      ${def.inputs.map((p, i) => pin('IN', p.name, 0, g.ins[i])).join('')}
+      ${pin('OUT', def.outputs[0].name, 100, 36)}`;
+  }
+  const drawsAsGate = (def, type) => GATE_SHAPES[type] && def.inputs.length === GATE_SHAPES[type].ins.length
+    && def.outputs.length === 1 && def.inputs.every(p => p.bits === 1) && def.outputs[0].bits === 1;
+
   function renderBoard() {
     const layer = document.getElementById('node-layer');
     layer.innerHTML = '';
@@ -3493,6 +3540,9 @@
             <div data-out-val="${node.pinName}" class="px-3 py-1.5 rounded font-mono text-xs font-bold bg-slate-950 border border-slate-700 text-slate-400">X</div>
           </div>
         `;
+      } else if (getChipDef(node.type) && drawsAsGate(getChipDef(node.type), node.type)) {
+        el.classList.add('gate-node');
+        el.innerHTML = gateNodeHtml(node, getChipDef(node.type));
       } else {
         const def = getChipDef(node.type);
         if (!def) continue;
