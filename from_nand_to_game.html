@@ -803,6 +803,7 @@
   const MK2_KEYNAME = ['none', 'up', 'right', 'down', 'left'];
   const MK2_STEP = [0, -16, 1, 16, -1];
   const MK2_BODY = 0x2000;   // the snake's body list: 256 slots, used round and round
+  const MK2_SEED = 0x2100;   // the number that place_food scrambles
 
   const LEVELS = [
     {
@@ -2486,6 +2487,7 @@ JMP #_frame`,
       inputs: [], outputs: [], primitives: [],
       asm: {
         fn: 'add_head',
+        gives: ['add_head', 'cut_tail'],
         speed: 2,
         compact: true,
         showBody: true,
@@ -2571,6 +2573,95 @@ CALL #cut_tail
 JMP #_frame
 _moves: .word 0`,
         playSetup: (m) => drawWalls(m)
+      }
+    },
+    {
+      id: 38,
+      mode: 'asm',
+      unlocks: false,
+      title: 'Food',
+      desc: 'Write place_food: put one piece of food on an empty cell, somewhere the player can\'t guess. Then press Play and eat!',
+      inputs: [], outputs: [], primitives: [],
+      asm: {
+        fn: 'place_food',
+        speed: 10,
+        maxSteps: 30000,
+        compact: true,
+        uses: [36, 37],
+        mayWrite: [[MK2_SEED, 1]],
+        cheat: '<span class="text-slate-500">SEED</span> = 8448, a word for your scrambled number',
+        start: `; Put FOOD on one EMPTY cell that is
+; hard to guess.
+; SEED holds a number. Scramble it, pick
+; a cell with it, and store it back.
+; Leave R0, R1, R2 and R3 alone.
+
+place_food:
+        ; your code here
+
+        RET
+`,
+        ref: `place_food:
+        MOV  #SEED, R4
+        MOV  (R4), R4
+next:   MOV  R4, R5         ; scramble:
+        ADD  R4, R4         ; R4 = R4*5 + 1
+        ADD  R4, R4
+        ADD  R5, R4
+        ADD  #1, R4
+        MOV  R4, R5
+        AND  #255, R5       ; a cell, 0 to 255
+        ADD  #SCREEN, R5
+        CMP  #EMPTY, (R5)
+        JNZ  #next          ; taken: try again
+        MOV  #FOOD, (R5)
+        MOV  #SEED, R5
+        MOV  R4, (R5)       ; for next time
+        RET
+`,
+        winText: 'Food lands where nobody expects it. Press Play and eat! Only one thing is missing now: a way to lose.',
+        // free: the only empty cells (without it, the whole inside is empty)
+        tests: [
+          { name: 'An empty board', seed: 1234 },
+          { name: 'Another seed', seed: 65535 },
+          { name: 'A very long snake', seed: 77, free: Array.from({ length: 14 }, (_, i) => 225 + i) },
+          { name: 'One free cell, top left', seed: 17, free: [17] },
+          { name: 'One free cell, middle', seed: 4000, free: [167] },
+          { name: 'One free cell, bottom right', seed: 0, free: [238] },
+          { name: 'Twenty pieces', seed: 500, calls: Array(20).fill('place_food') }
+        ].map(t => ({ ...t, setup: (m) => foodSetup(m, t) })),
+        check: (m, t) => foodCheck(m, t),
+        // Play: drive, eat and grow. Walls and the body only stop the snake for now.
+        play: `MOV #STACK_TOP, SP
+MOV #BODY, R2
+MOV R2, R3
+MOV #SCREEN + 8*16 + 8, R0
+MOV #SNAKE, (R0)
+MOV R0, (R2)+
+MOV #0, R1
+CALL #place_food
+_frame: MOV #FRAME, R4
+PUSH (R4)
+MOV #SEED, R5
+_wait: ADD #1, (R5)
+CMP (SP), (R4)
+JZ #_wait
+POP R5
+CALL #read_keys
+MOV R0, R4
+ADD R1, R4
+CMP #FOOD, (R4)
+JZ #_eat
+CMP #EMPTY, (R4)
+JNZ #_frame
+CALL #add_head
+CALL #cut_tail
+JMP #_frame
+_eat: CALL #add_head
+CALL #place_food
+JMP #_frame`,
+        // Real memory wakes up with random values, so every game starts differently.
+        playSetup: (m) => { drawWalls(m); m.mem[MK2_SEED] = Math.floor(Math.random() * 65536); }
       }
     }
   ];
@@ -2985,7 +3076,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // Returns { words, lineOf, isNumber } (by address), or { error, line }.
   const MK2_SCREEN = 0x4000;
   const MK2_STACK_TOP = 0x8000, MK2_KEYS = 0x6000, MK2_FRAME = 0x6001;
-  const ASM_NAMES = { SCREEN: MK2_SCREEN, STACK_TOP: MK2_STACK_TOP, KEYS: MK2_KEYS, FRAME: MK2_FRAME, BODY: MK2_BODY, EMPTY: 0, SNAKE: 1, FOOD: 2, WALL: 3 };
+  const ASM_NAMES = { SCREEN: MK2_SCREEN, STACK_TOP: MK2_STACK_TOP, KEYS: MK2_KEYS, FRAME: MK2_FRAME, BODY: MK2_BODY, SEED: MK2_SEED, EMPTY: 0, SNAKE: 1, FOOD: 2, WALL: 3 };
   const ASM_ALIAS = {
     JMP: [1, (a) => ['MOV', a[0], 'PC']], RET: [0, () => ['MOV', '(SP)+', 'PC']],
     PUSH: [1, (a) => ['MOV', a[0], '-(SP)']], POP: [1, (a) => ['MOV', '(SP)+', a[0]]]
@@ -3097,7 +3188,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     return m;
   }
 
-  // Gives every name a program defines (except "keep") a prefix, so that two of the
+  // Gives every name a program defines (except those in "keep") a prefix, so that two of the
   // player's programs can sit in memory together without their labels clashing.
   function asmRename(text, prefix, keep) {
     const lines = text.split('\n').map(l => l.split(';')[0]);
@@ -3107,7 +3198,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (d) mine.add(d[1]);
       if (e) mine.add(e[1]);
     }
-    mine.delete(keep);
+    keep.forEach(k => mine.delete(k));
     const fix = (t) => t.replace(/\w+/g, w => mine.has(w) ? prefix + w : w);
     return lines.map(l => {
       const [, lab, op, rest] = l.match(/^\s*(\w+\s*:)?\s*(\S*)(.*)$/);
@@ -3123,7 +3214,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const l = levelById(id), mine = (saved || {})[id];
       const good = mine !== undefined && runAsmTests(l, mine, micro).allPass;
       own = own && good;
-      return asmRename(good ? mine : l.asm.ref, `_${id}_`, l.asm.fn);
+      return asmRename(good ? mine : l.asm.ref, `_${id}_`, l.asm.gives || [l.asm.fn]);
     });
     return { before: [level.asm.play, ...libs].join('\n'), own };
   }
@@ -3158,6 +3249,37 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       { left: 'the screen', right: cell < 256 ? `${where(cell)} holds ${m.mem[MK2_SCREEN + cell]}, want ${want.mem[MK2_SCREEN + cell]}` : `head at ${where(snake[snake.length - 1])}, length ${snake.length}`, pass: cell === 256 },
       { left: 'registers', right: reg === undefined ? 'right' : `R${reg} = ${m.R[reg]}, want ${want.R[reg]}`, pass: reg === undefined },
       { left: 'the list', right: slot < 0 ? 'right' : `slot ${bodySlot(off + slot)} holds ${m.mem[bodySlot(off + slot)]}, want ${MK2_SCREEN + snake[slot]}`, pass: slot < 0 }
+    ];
+  }
+
+  // Food's tests: a board where only the cells in t.free are empty.
+  function foodSetup(m, t) {
+    drawWalls(m);
+    if (t.free) for (let c = 0; c < 256; c++) if (m.mem[MK2_SCREEN + c] === 0 && !t.free.includes(c)) m.mem[MK2_SCREEN + c] = 1;
+    m.mem[MK2_SEED] = t.seed;
+    m.R = [1000, 1001, 1002, 1003, 1004, 1005, 0, 0];
+  }
+  function foodCheck(m, t) {
+    const was = mk2New();
+    foodSetup(was, t);
+    const where = (c) => `x ${c & 15}, y ${c >> 4}`;
+    const need = (t.calls || [0]).length, food = [];
+    let harm = -1;
+    for (let c = 0; c < 256; c++) {
+      const a = was.mem[MK2_SCREEN + c], b = m.mem[MK2_SCREEN + c];
+      if (a === b) continue;
+      if (a === 0 && b === 2) food.push(c); else if (harm < 0) harm = c;
+    }
+    const rows = new Set(food.map(c => c >> 4)).size, cols = new Set(food.map(c => c & 15)).size;
+    const spread = need === 1 || (rows >= 6 && cols >= 6);
+    const kept = [0, 1, 2, 3].find(r => m.R[r] !== was.R[r]);
+    const right = harm >= 0 ? `${where(harm)} held ${was.mem[MK2_SCREEN + harm]} and now holds ${m.mem[MK2_SCREEN + harm]}`
+      : food.length !== need ? `${food.length} new, want ${need}`
+      : !spread ? `easy to guess: all in ${rows} rows and ${cols} columns`
+      : need === 1 ? `at ${where(food[0])}` : `${need}, in ${rows} rows and ${cols} columns`;
+    return [
+      { left: 'food', right, pass: harm < 0 && food.length === need && spread },
+      { left: 'R0 to R3', right: kept === undefined ? 'unchanged' : `R${kept} changed`, pass: kept === undefined }
     ];
   }
 
@@ -3605,6 +3727,27 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ${hint(`<p>Compare with the first address that is too far, and skip the fix if you're not there:</p>
         <p><code class="whitespace-pre">        CMP  #BODY + 256, R2<br>        JNZ  #ok<br>        MOV  #BODY, R2<br>ok:     RET</code></p>
         <p>There's also a one-line trick: <code>AND #BODY + 255, R2</code>. Can you see why it works?</p>`, 'Hint: starting over')}
+    `,
+    // ---- Food ----
+    38: `
+      <p>The snake is hungry. Each piece of food should land on an empty cell that you can't guess. But a computer has no dice! It does exactly what the program says, every time.</p>
+      ${H('Numbers that look random')}
+      <p>The trick is to <b>scramble</b> a number. Multiply it by 5 and add 1, and keep only the part from 0 to 255. Then do it again with the answer:</p>
+      <p><code>1 → 6 → 31 → 156 → 13 → 66 → 75 → …</code></p>
+      <p>It looks messy, but it's better than messy. This rule visits <i>every</i> number from 0 to 255 once before it repeats. So if there is an empty cell anywhere, it will find it.</p>
+      ${H('The seed')}
+      <p>The number lives in memory at <code>SEED</code>. If it always started the same, every game would be the same. So while the game waits for the next frame, it keeps adding 1 to SEED. Where the food lands depends on exactly when <i>you</i> eat. You are the dice!</p>
+      ${H('Your job')}
+      <p>Write <code>place_food</code>:</p>
+      <p>• Take the number from SEED and scramble it.<br>
+      • Use it to pick one of the 256 screen cells. If that cell isn't EMPTY, scramble again.<br>
+      • Put FOOD there, and store the number back in SEED for next time.</p>
+      <p>There is always at least one empty cell. Leave R0 to R3 alone; R4 and R5 are yours. You may scramble in your own way, as long as the food ends up all over the board.</p>
+      ${H('Try it')}
+      <p>Press <b>Play</b>: drive to the food and eat it. This is almost Snake!</p>
+      ${hint(`<p>There is no multiply instruction. But <code>ADD R4, R4</code> doubles R4. Double it twice to get 4 times the number, then add the old number once more.</p>
+        <p><code>AND #255, R5</code> keeps only the part from 0 to 255. Add <code>#SCREEN</code> to turn that into a screen address.</p>`)}
+      ${hint(`<p>The scramble, with the number in R4:</p><p><code class="whitespace-pre">        MOV  R4, R5<br>        ADD  R4, R4<br>        ADD  R4, R4<br>        ADD  R5, R4<br>        ADD  #1, R4</code></p><p>Then copy R4 to R5 and make the screen address there. That way R4 still holds the number when you need to scramble again.</p>`, 'A bigger hint')}
     `,
     // ---- Ring Oscillator ----
     9: `
@@ -7194,7 +7337,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     as.prog = p;
     as.m = asmMachine(p, { setup: level.asm.playSetup });
     as.playing = true;
-    as.playNote = !level.asm.uses ? '' : own ? ' With your own read_keys!' : " With the game's read_keys.";
+    as.playNote = !level.asm.uses ? '' : own ? ' With your own earlier functions!' : ' The game fills in earlier functions that don\'t pass yet.';
     as.held = [];
     as.tapped = 0;
     asEditor().blur();   // so the arrow keys steer instead of moving the cursor
@@ -7208,7 +7351,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         as.tapped = 0;
         as.m.mem[MK2_FRAME]++;
       }
-      if (!asStep(200)) { asStop(); asDraw(); }
+      if (!asStep(1000)) { asStop(); asDraw(); }
     }, 20);
     asDraw();
   }
@@ -7745,6 +7888,43 @@ MOV #EMPTY, (R4)+\nJMP #db_next\ndb_wall: MOV #WALL, (R4)+\ndb_next: CMP #SCREEN
       for (let k = 0; k < 100; k++) for (const key of [1, 4, 3, 2]) frames(1, key);
       const n = (m.R[2] - m.R[3]) & 255;
       return (one === 1 && five === 5 && head === 140 && wall === 142 && n === lit() && n > 5) || [one, five, head, wall, n, lit()].join(' ');
+    });
+    const FOO = levelById(38), foo = (t) => runAsmTests(FOO, t, FULL);
+    const fooBad = (from, to, re) => { const t = FOO.asm.ref.replace(from, to), r = foo(t); return (t !== FOO.asm.ref && !r.error && !r.allPass && re.test(failed(r))) || failed(r); };
+    check('Food: reference passes all 7 tests', () => { const r = foo(FOO.asm.ref); return (r.allPass && r.runs.length === 7) || failed(r); });
+    check('Food: the scramble in the brief is right, and visits all 256 cells', () => {
+      const seen = [];
+      for (let k = 0, v = 1; k < 256; k++) { seen.push(v); v = (v * 5 + 1) & 255; }
+      return (new Set(seen).size === 256 && seen.slice(0, 7).join() === '1,6,31,156,13,66,75') || seen.slice(0, 7).join();
+    });
+    check('Food: scrambling once and then walking to a free cell passes too', () => {
+      const r = foo(`place_food: MOV #SEED, R5\nMOV (R5), R4\nADD R4, R4\nADD R4, R4\nADD (R5), R4\nADD #1, R4\nMOV R4, (R5)
+walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJNZ #walk\nMOV #FOOD, (R5)\nRET`);
+      return r.allPass || failed(r);
+    });
+    check('Food: the start text assembles but fails', () => { const r = foo(FOO.asm.start); return (!r.error && !r.allPass) || r.error || 'passed'; });
+    check('Food: landing on the snake or a wall fails', () => fooBad('JNZ  #next', 'JNZ  #ok\nok:', /and now holds 2/));
+    check('Food: counting up by 1 is too easy to guess', () => fooBad(/ADD  R4, R4[^]*ADD  R5, R4\n/, '', /easy to guess/));
+    check('Food: using R1 as a spare register fails', () => fooBad('MOV  #FOOD, (R5)', 'MOV  #FOOD, (R5)\nMOV R5, R1', /R1 changed/));
+    check('Food: a bot plays 600 frames: one food on the board, and one cell longer per bite', () => {
+      const { before } = asmPlayBefore(FOO, {}, FULL), p = asmAssemble(FOO.asm.ref, before);
+      if (p.error) return p.error;
+      const m = asmMachine(p, { setup: (x) => { FOO.asm.playSetup(x); x.mem[MK2_SEED] = 99; } });
+      const cells = (v) => { const c = []; for (let i = 0; i < 256; i++) if (m.mem[MK2_SCREEN + i] === v) c.push(i); return c; };
+      const run = (n) => { for (let k = 0; k < n; k++) { const e = asmStepInstr(m, FULL); if (e) throw new Error(e); } };
+      run(300);
+      let bites = 0;
+      for (let f = 0; f < 600; f++) {
+        const food = cells(2)[0], h = m.R[0] - MK2_SCREEN;
+        const far = (c) => Math.abs((c & 15) - (food & 15)) + Math.abs((c >> 4) - (food >> 4));
+        const ok = [1, 2, 3, 4].filter(k => [0, 2].includes(m.mem[MK2_SCREEN + h + MK2_STEP[k]])).sort((a, b) => far(h + MK2_STEP[a]) - far(h + MK2_STEP[b]));
+        m.mem[MK2_KEYS] = ok[0] || 0;
+        m.mem[MK2_FRAME]++;
+        run(400);
+        if (m.R[0] - MK2_SCREEN === food) bites++;
+      }
+      const len = (m.R[2] - m.R[3]) & 255;
+      return (bites > 10 && cells(2).length === 1 && cells(1).length === bites + 1 && len === bites + 1) || `${bites} bites, ${cells(1).length} cells, list ${len}, food ${cells(2).length}`;
     });
     check("Programs run on the player's microcode only if it passes every CPU level", () =>
       (asmMicrocode(MK2_FULL_MICROCODE).own && !asmMicrocode(undefined).own && !asmMicrocode(levelById(32).micro.ref).own
