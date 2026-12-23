@@ -2281,7 +2281,8 @@ HALT.r: PC - 1 -> PC ; halt
 ;; and the new value is the address.
 src3:   ;; source -(R): value into T
 
-dst3:   ;; destination -(R): address into MAR
+dst3:   ;; destination -(R): address into MAR,
+        ;; then "dispatch op"
 `,
         ref: `fetch:  PC -> MAR ; PC + 1 -> PC
         MEM -> IR ; dispatch src
@@ -3264,9 +3265,11 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         const name = mc.check ? mc.program[k] : mk2Disasm(ref.mem[ref.R[7]], ref.mem[(ref.R[7] + 1) & 0xFFFF]);
         const op = ref ? ref.mem[ref.R[7]] >> 10 : 0;
         const t0 = m.ticks;
-        let err = null;
+        let err = null, viaDst = null, viaOp = false;
         while (!err) {
           const info = mk2Tick(m, prog);
+          if (info.w.next === 'DISPATCH_DST' && /^dst/.test(info.dispatchLabel)) viaDst = info.dispatchLabel;
+          if (info.w.next === 'DISPATCH_OP') viaOp = true;
           if (info.error) err = info.error;
           else if (info.ended) break;
           else if (m.ticks - t0 > 60) err = 'The instruction never finished: end each routine with "fetch".';
@@ -3274,6 +3277,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         let bad = err;
         if (!bad && mc.check) bad = mc.check(m, k, t, start);
         if (!bad && ref) { mk2RefStep(ref); bad = mk2Diff(m, ref, mc.flags); }
+        // A dst routine that does MOV's job itself works while MOV is the only instruction, then breaks ADD.
+        if (!err && viaDst && !viaOp) bad = `End ${viaDst} with "dispatch op", not "fetch". ${viaDst} only puts the address in MAR; ${name.split(' ')[0]}.m does the rest.`;
         ticks += m.ticks - t0; instrs++;
         const right = bad || (mc.said ? mc.said(m, k) : mc.check ? `PC = ${m.R[7]}` : mk2Changed(start.R, m.R, mc.flags ? m : null, op >= 8 && op <= 12));
         if (ref) start.R = [...m.R];
@@ -9033,6 +9038,13 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       });
     });
     const MEM = levelById(30), STK = levelById(31), ARI = levelById(32), JMP = levelById(33);
+    // Each dst routine in turn writes to memory itself and never reaches the .m routine.
+    [[MEM, 1], [MEM, 2], [STK, 2], [STK, 3], [ARI, 1]].forEach(([L, n]) =>
+      check(`${L.title}: dst${n} without "dispatch op" fails and says so`, () => {
+        const text = L.micro.ref.replace(new RegExp(`(dst${n}:.*) ; dispatch op`), '$1\n T -> MEM ; fetch');
+        const r = runMicroTests(L, text);
+        return (!r.allPass && r.rows[r.rows.length - 1].right.startsWith(`End dst${n} with "dispatch op"`)) || r.error || failed(r) || 'passed';
+      }));
     check('Memory: (R)+ that forgets to add 1 fails', () =>
       !runMicroTests(MEM, MEM.micro.ref.replace('Rs -> MAR ; Rs + 1 -> Rs', 'Rs -> MAR')).allPass || 'passed');
     check('Memory: reading MEM in the same tick as setting MAR fails', () =>
