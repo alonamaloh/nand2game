@@ -1705,6 +1705,55 @@
           ]
         };
       }
+    },
+    {
+      id: 25,
+      mode: 'hardware',
+      chipName: 'CONTROL_BY_HAND',
+      unlocks: false,
+      fixedBoard: true,
+      title: 'Be the Control Unit',
+      desc: 'Now you are the control unit. Set the switches, press Tick, repeat, until R0 = 3 × IN. Every Tick is recorded on the tape; Verify replays your tape for every IN from 0 to 15.',
+      inputs: [
+        { name: 'IN', bits: 4 }, { name: 'S1', bits: 1 }, { name: 'S0', bits: 1 },
+        { name: 'OP2', bits: 1 }, { name: 'OP1', bits: 1 }, { name: 'OP0', bits: 1 },
+        { name: 'LD0', bits: 1 }, { name: 'LD1', bits: 1 }, { name: 'LDT', bits: 1 }
+      ],
+      outputs: [{ name: 'R0', bits: 4 }, { name: 'R1', bits: 4 }, { name: 'T', bits: 4 }],
+      primitives: [],
+      tests: [],
+      manual: {
+        goal: (IN) => ({ R0: (3 * IN) & 15 }),
+        goalText: 'R0 = 3 × IN',
+        startIn: 5,
+        ins: Array.from({ length: 16 }, (_, i) => i)
+      },
+      passNote: 'You were the control unit: three ticks of switch flipping make a small program. Doing that by hand for every program would be slow and boring. Next: let a ROM flip the switches for you.',
+      // T = IN; R0 = IN + T (= 2 × IN); R0 = R0 + T (= 3 × IN)
+      refTape: [
+        { S1: 1, S0: 0, OP2: 1, OP1: 0, OP0: 0, LD0: 0, LD1: 0, LDT: 1 },
+        { S1: 1, S0: 0, OP2: 0, OP1: 0, OP0: 0, LD0: 1, LD1: 0, LDT: 0 },
+        { S1: 0, S0: 0, OP2: 0, OP1: 0, OP0: 0, LD0: 1, LD1: 0, LDT: 0 }
+      ],
+      refSolution: () => {
+        const n = (id, type, x, y, extra = {}) => ({ id, type, x, y, ...extra });
+        const w = (from, fromPin, to, toPin) => ({ from, fromPin, to, toPin });
+        const names = ['IN', 'S1', 'S0', 'OP2', 'OP1', 'OP0', 'LD0', 'LD1', 'LDT'];
+        const ys = [40, 170, 270, 400, 500, 600, 730, 830, 930];
+        return {
+          nodes: [
+            ...names.map((nm, i) => n(`in_${nm}`, 'INPUT', 40, ys[i], { pinName: nm, bits: nm === 'IN' ? 4 : 1 })),
+            n('dp', 'DATAPATH4', 420, 330),
+            n('out_R0', 'OUTPUT', 760, 300, { pinName: 'R0', bits: 4 }),
+            n('out_R1', 'OUTPUT', 760, 450, { pinName: 'R1', bits: 4 }),
+            n('out_T', 'OUTPUT', 760, 600, { pinName: 'T', bits: 4 })
+          ],
+          wires: [
+            ...names.map(nm => w(`in_${nm}`, 'OUT', 'dp', nm)),
+            w('dp', 'R0', 'out_R0', 'IN'), w('dp', 'R1', 'out_R1', 'IN'), w('dp', 'T', 'out_T', 'IN')
+          ]
+        };
+      }
     }
   ];
 
@@ -1877,6 +1926,18 @@
       ${hint(`<p>You need two MUX4s for the A choice: the first picks R0 or R1 with S0, the second picks that or IN with S1.</p>
         <p>Then it's just wiring: ALU OUT goes to the D of all three registers, and each LD switch goes to its register's LOAD.</p>`)}
     `,
+    // ---- Be the Control Unit ----
+    25: `
+      <p>Here is your datapath again, as one block. This time there is nothing to build: <b>you are the control unit</b>. Each tick, you decide what the datapath does by setting its switches, then press <b>Tick</b>.</p>
+      ${H('Your job')}
+      <p>Make <b>R0 = 3 × IN</b>. IN starts at 5, so you want R0 = 15.</p>
+      <p>Every Tick is written on the <b>tape</b> on the left, as a readable step like "T = IN". <b>Reset</b> clears the registers and the tape, so you can start over.</p>
+      ${H('The catch')}
+      <p>Verify replays your tape with <b>every</b> IN from 0 to 15. So the tape must work for any number, not just 5: no shortcuts like "R0 = 15". (Above 15 the answer wraps around, as usual.)</p>
+      <p>A list of steps that works for any input is a small <b>program</b>. It can be done in 3 ticks.</p>
+      ${hint(`<p>A reminder of the switches: S1 S0 picks A (00 R0, 01 R1, 10 IN), B is always T. OP 100 copies A, OP 000 adds A + T. LD0, LD1, LDT pick which registers store the answer.</p>
+        <p>First copy IN into T. Then 3 × IN = IN + IN + IN.</p>`)}
+    `,
     // ---- Ring Oscillator ----
     9: `
       <p>So far, every circuit settled down: change an input, wait a moment, and the output stops changing. Each gate takes a tiny bit of time to react, called its <b>delay</b>.</p>
@@ -2011,6 +2072,7 @@
     slowMo: false,
     slowMoTimer: null,
     queuedInputs: {},
+    tape: [],              // Be the Control Unit: the switch settings of every Tick
     // Progress (saved to localStorage)
     solved: {},                               // levelId -> true
     cpuEncoding: { INIT: '', STEP: '', JNZ: '', HALT: '' }, // Level 7 draft opcodes
@@ -2920,6 +2982,7 @@
     return board.wires.length === 0 && board.nodes.every(n => n.type === 'INPUT' || n.type === 'OUTPUT');
   }
   function boardForLevel(level) {
+    if (level.fixedBoard) return level.refSolution();
     const saved = state.savedBoards[level.id];
     return saved && !(isUntouched(saved) && level.startFrom)
       ? JSON.parse(JSON.stringify(saved))
@@ -2952,7 +3015,7 @@
     const isSw = level.mode === 'software';
     const runsPrograms = isSw || !!level.isCpuDesignLevel || !!level.romTests;
     // The clock only matters once the level has memory (DFFs and up).
-    const usesClock = runsPrograms || (level.tests || []).some(t => t.tick);
+    const usesClock = runsPrograms || !!level.manual || (level.tests || []).some(t => t.tick);
     document.getElementById('btn-clock-step').classList.toggle('hidden', !usesClock);
     document.getElementById('btn-clock-reset').classList.toggle('hidden', !usesClock && !level.powerCycle);
     document.getElementById('btn-watch').classList.toggle('hidden', isSw);
@@ -2963,7 +3026,7 @@
     document.getElementById('software-panel').classList.toggle('hidden', !isSw);
     document.getElementById('sw-mobile-tabs').classList.toggle('hidden', !isSw);
     document.getElementById('encoding-panel').classList.toggle('hidden', !level.isCpuDesignLevel);
-    document.getElementById('btn-clear').classList.toggle('hidden', isSw);
+    document.getElementById('btn-clear').classList.toggle('hidden', isSw || !!level.fixedBoard);
     document.getElementById('btn-clock-run').classList.toggle('hidden', !runsPrograms);
     document.getElementById('speed-control').classList.toggle('hidden', !runsPrograms);
     document.getElementById('speed-control').classList.toggle('flex', runsPrograms);
@@ -2979,6 +3042,8 @@
     level.inputs.forEach(inp => {
       state.manualInputs[inp.name] = (isSw || level.isCpuDesignLevel) ? (inp.name === 'IN_A' ? 3 : 4) : 0;
     });
+    state.tape = [];
+    if (level.manual) state.manualInputs.IN = level.manual.startIn;
     if (level.romTests) {
       // Start with the first test's data in the ROM, ready to Tick through.
       state.romData = pad16(level.romTests[0].rom);
@@ -3028,6 +3093,7 @@
     const level = getCurrentLevel();
     const list = document.getElementById('toolbox-list');
     list.innerHTML = '';
+    if (level.manual) { renderTape(); renderUnlockedSummary(); return; }
 
     // DFF is the game's part (its clock is the Tick button), but the player built it
     // in the Flip-Flop level: list it with their chips, right after D_LATCH, in green.
@@ -3095,6 +3161,10 @@
       }
     });
 
+    renderUnlockedSummary();
+  }
+
+  function renderUnlockedSummary() {
     const unlockedNames = Object.keys(state.unlockedChips)
       .map(n => state.unlockedChips[n].fromRef ? `${n} (ref)` : n);
     // The Flip-Flop level hands out the game's DFF part (not a chip of yours): list it too.
@@ -3210,7 +3280,7 @@
   // The reference solution is a reward: it shows only once the level is solved.
   function refreshRefButton() {
     const level = getCurrentLevel();
-    document.getElementById('btn-load-ref').classList.toggle('hidden', !(level && state.solved[level.id]));
+    document.getElementById('btn-load-ref').classList.toggle('hidden', !(level && state.solved[level.id] && !level.fixedBoard));
     // "Load Level N": start again from your own circuit for the level this one builds on.
     const prev = level && level.startFrom && level.mode !== 'software' && state.savedBoards[level.startFrom];
     const btn = document.getElementById('btn-load-prev');
@@ -3242,6 +3312,13 @@
     rebuildSim();
     renderBoard();
     evaluateAndRedraw();
+  }
+
+  // Boards the player can't edit: Multiply runs on the CPU as built; Be the Control Unit
+  // is about flipping switches, not wiring.
+  function boardLocked() {
+    const l = getCurrentLevel();
+    return !!l && (l.mode === 'software' || !!l.fixedBoard);
   }
 
   function rebuildSim() {
@@ -3278,7 +3355,7 @@
   function renderBoard() {
     const layer = document.getElementById('node-layer');
     layer.innerHTML = '';
-    const readOnly = getCurrentLevel().mode === 'software';
+    const readOnly = boardLocked();
 
     for (const node of state.board.nodes) {
       const el = document.createElement('div');
@@ -3456,7 +3533,7 @@
   }
   function checkpoint() {
     const lvl = getCurrentLevel();
-    if (!lvl || lvl.mode === 'software') return;
+    if (!lvl || boardLocked()) return;
     const snap = JSON.stringify(state.board);
     if (undoHist.levelId !== lvl.id) {
       Object.assign(undoHist, { past: [], future: [], last: snap, levelId: lvl.id });
@@ -3469,7 +3546,7 @@
     refreshUndoButtons();
   }
   function refreshUndoButtons() {
-    const sw = getCurrentLevel().mode === 'software';
+    const sw = boardLocked();
     const u = document.getElementById('btn-undo'), r = document.getElementById('btn-redo');
     u.classList.toggle('hidden', sw);
     r.classList.toggle('hidden', sw);
@@ -3479,7 +3556,7 @@
   function undoRedo(back) {
     const from = back ? undoHist.past : undoHist.future;
     const to = back ? undoHist.future : undoHist.past;
-    if (!from.length || getCurrentLevel().mode === 'software') return;
+    if (!from.length || boardLocked()) return;
     stopRunLoop();
     const d = from.pop();
     const board = JSON.parse(undoHist.last);
@@ -3504,7 +3581,7 @@
     const pill = document.getElementById('selection-pill');
     const editRomBtn = document.getElementById('btn-pill-edit-rom');
     const delBtn = document.getElementById('btn-pill-delete');
-    const readOnly = getCurrentLevel().mode === 'software';
+    const readOnly = boardLocked();
 
     document.querySelectorAll('.chip-node').forEach(el => {
       el.classList.toggle('selected-node', entity?.kind === 'node' && entity.id === el.dataset.nodeId);
@@ -3598,7 +3675,7 @@
 
   function attachNodeEvents() {
     const layer = document.getElementById('node-layer');
-    const readOnly = getCurrentLevel().mode === 'software';
+    const readOnly = boardLocked();
 
     // Input toggle / increment
     layer.querySelectorAll('[data-toggle-input]').forEach(btn => {
@@ -3831,7 +3908,7 @@
     const layer = document.getElementById('node-layer');
     const wireGroup = document.getElementById('wire-group');
     wireGroup.innerHTML = '';
-    const readOnly = getCurrentLevel().mode === 'software';
+    const readOnly = boardLocked();
 
     state.board.wires.forEach((w, idx) => {
       const p1 = getPinWorldCenter(w.from, 'OUT', w.fromPin);
@@ -3938,6 +4015,7 @@
       const cur = state.sim.evaluate(state.manualInputs);
       if (cur.HALT === 1) { stopRunLoop(); return; }
     }
+    if (lvl.manual) { state.tape.push(tapeStep(state.manualInputs)); renderTape(); }
     state.sim.tick(state.manualInputs);
     state.tickCount++;
     evaluateAndRedraw();
@@ -3948,7 +4026,34 @@
     if (!state.sim) return;
     state.sim.reset();
     state.tickCount = 0;
+    if (getCurrentLevel().manual) { state.tape = []; renderTape(); }
     evaluateAndRedraw();
+  }
+
+  // ---- The tape (Be the Control Unit): every Tick's switch settings, in order ----
+  const TAPE_KEYS = ['S1', 'S0', 'OP2', 'OP1', 'OP0', 'LD0', 'LD1', 'LDT'];
+  const tapeStep = (inputs) => Object.fromEntries(TAPE_KEYS.map(k => [k, inputs[k] ? 1 : 0]));
+  function tapeStepText(st) {
+    const a = st.S1 ? 'IN' : st.S0 ? 'R1' : 'R0';
+    const expr = [`${a} + T`, `${a} − T`, `${a} + 1`, `${a} − 1`, a, 'T', `${a} AND T`, `${a} OR T`][st.OP2 * 4 + st.OP1 * 2 + st.OP0];
+    const dests = ['R0', 'R1', 'T'].filter((r, i) => st[['LD0', 'LD1', 'LDT'][i]]);
+    return dests.length ? `${dests.join(' = ')} = ${expr}` : `(${expr}: not stored)`;
+  }
+  function renderTape() {
+    const level = getCurrentLevel();
+    if (!level.manual) return;
+    const tape = state.tape || [];
+    document.getElementById('toolbox-list').innerHTML = `
+      <div class="font-mono text-[11px] space-y-1">
+        <div class="text-sky-300 font-bold uppercase tracking-wider text-[10px]">Tape · ${tape.length} tick${tape.length === 1 ? '' : 's'}</div>
+        <div class="text-slate-400 text-[10px] leading-snug">Goal: ${esc(level.manual.goalText)}. Each Tick records the switches. Reset clears the tape.</div>
+        ${tape.length ? tape.map((st, i) => `
+          <div class="px-2 py-1 rounded border border-slate-700 bg-slate-900">
+            <div class="text-slate-100">${i + 1}. ${esc(tapeStepText(st))}</div>
+            <div class="text-[9px] text-slate-500">S ${st.S1}${st.S0} · OP ${st.OP2}${st.OP1}${st.OP0} · LD ${st.LD0}${st.LD1}${st.LDT}</div>
+          </div>`).join('')
+        : '<div class="text-slate-500 italic px-1 py-2">Empty: set the switches, then press Tick.</div>'}
+      </div>`;
   }
 
   function stopRunLoop() {
@@ -4023,7 +4128,34 @@
     return { allPass, rows, sim: probe };
   }
 
-  function runHardwareTests(level, board) {
+  // Be the Control Unit: replay the player's tape for every IN, from power-on.
+  function runManualTests(level, board, tape) {
+    const probe = compileNetlist(board);
+    if (!tape || !tape.length) {
+      return { allPass: false, sim: probe, rows: [{ pass: false, left: 'Your tape', right: 'is empty: set the switches, press Tick, and repeat. Every Tick is recorded.' }] };
+    }
+    let allPass = true;
+    const rows = level.manual.ins.map(IN => {
+      const sim = compileNetlist(board);
+      sim.reset();
+      let out = sim.evaluate({ ...tape[0], IN });
+      let unsettled = false;
+      for (const st of tape) {
+        out = sim.tick({ ...st, IN });
+        if (!sim.status.settled) { unsettled = true; break; }
+      }
+      const exp = level.manual.goal(IN);
+      const pass = !unsettled && Object.entries(exp).every(([k, v]) => out[k] === v);
+      if (!pass) allPass = false;
+      const expStr = Object.entries(exp).map(([k, v]) => `${k}=${v}`).join(' ');
+      const gotStr = unsettled ? NEVER_SETTLES : Object.keys(exp).map(k => `${k}=${fmtVal(out[k])}`).join(' ');
+      return { pass, manualIn: IN, ticks: tape.length, left: `IN = ${IN}`, right: `Exp: ${expStr} | Got: ${gotStr}` };
+    });
+    return { allPass, rows, sim: probe };
+  }
+
+  function runHardwareTests(level, board, tape = state.tape) {
+    if (level.manual) return runManualTests(level, board, tape);
     if (level.romTests) return runRomTests(level, board);
     const sim = compileNetlist(board);
     sim.reset();
@@ -4415,7 +4547,21 @@
       const r = rows[i];
       if (opts.freezeAt !== undefined && i >= opts.freezeAt) { verifyAnim.skip = false; draw(i, i); show(true); verifyAnim.running = false; return; }
       if (!verifyAnim.skip) draw(i, i);
-      if (level.mode === 'software') {
+      if (level.manual && r.manualIn !== undefined) {
+        // Replay the tape with this IN: the switches move on the board, tick by tick.
+        state.sim.reset();
+        state.tickCount = 0;
+        state.manualInputs = { ...state.tape[0], IN: r.manualIn };
+        show(true);
+        await vSleep(delay);
+        for (const st of state.tape) {
+          state.manualInputs = { ...st, IN: r.manualIn };
+          state.sim.tick(state.manualInputs);
+          state.tickCount++;
+          show(true);
+          await vSleep(delay);
+        }
+      } else if (level.mode === 'software') {
         state.romData = res.rom;
         await tickTo(r, r.inputs);
       } else if (r.rom) {
@@ -4772,7 +4918,7 @@
 
     for (const lvl of LEVELS.filter(l => l.mode === 'hardware' && !l.isCpuDesignLevel)) {
       check(`${lvl.title}: reference passes, no floating inputs`, () => {
-        const r = runHardwareTests(lvl, lvl.refSolution());
+        const r = runHardwareTests(lvl, lvl.refSolution(), lvl.refTape);
         return (r.allPass && r.sim.floatingInputs.length === 0) || `${failed(r)} floating: ${r.sim.floatingInputs}`;
       });
     }
@@ -4914,6 +5060,16 @@
       const lvl = levelById(24), b = lvl.refSolution();
       b.wires.find(w => w.to === 'r1' && w.toPin === 'LOAD').from = 'in_LD0';
       return !runHardwareTests(lvl, b).allPass || 'passed';
+    });
+    check('Be the Control Unit: a 2 × IN tape fails, an empty tape fails', () => {
+      const lvl = levelById(25), b = lvl.refSolution();
+      const two = runHardwareTests(lvl, b, lvl.refTape.slice(0, 2));
+      const none = runHardwareTests(lvl, b, []);
+      return (!two.allPass && !none.allPass && two.rows[0].pass && !two.rows[1].pass) || 'passed';
+    });
+    check('Tape steps read as plain words', () => {
+      const [a, b2, c] = levelById(25).refTape.map(tapeStepText);
+      return (a === 'T = IN' && b2 === 'R0 = IN + T' && c === 'R0 = R0 + T') || [a, b2, c].join(' | ');
     });
     check('SR latch reads X until it is first set', () => {
       const sim = compileNetlist(levelById(10).refSolution());
@@ -5145,7 +5301,7 @@
     }, true);
     document.getElementById('btn-clear').addEventListener('click', () => {
       const level = getCurrentLevel();
-      if (level.mode === 'software') return;
+      if (boardLocked()) return;
       state.board = createEmptyBoardForLevel(level);
       clearSelectedPin();
       clearSelection();
