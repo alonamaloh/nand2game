@@ -200,6 +200,13 @@
     }
 
     textarea, input { user-select: text; }
+    /* Microcode view: the Mk II diagram */
+    #mc-diagram .mc-off { stroke: #334155; stroke-width: 2; fill: none; }
+    #mc-diagram .mc-on { stroke: #34d399; stroke-width: 3.5; fill: none; }
+    #mc-diagram .mc-box { fill: #0f172a; stroke: #475569; stroke-width: 1.5; }
+    #mc-diagram .mc-box.r { stroke: #34d399; stroke-width: 2.5; }
+    #mc-diagram .mc-box.w { stroke: #fbbf24; stroke-width: 3; fill: #1c1917; }
+    #mc-diagram text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   </style>
 </head>
 <body class="h-screen w-screen overflow-hidden flex flex-col">
@@ -227,7 +234,7 @@
     </div>
 
     <!-- Live Metrics -->
-    <div class="hidden xl:flex items-center gap-3 text-xs font-mono bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-1.5">
+    <div id="board-metrics" class="hidden xl:flex items-center gap-3 text-xs font-mono bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-1.5">
       <div class="flex items-center gap-1.5" title="Total recursive NAND gate count">
         <span class="text-slate-400">SILICON:</span>
         <span id="metric-nands" class="text-emerald-400 font-bold">0</span>
@@ -387,6 +394,37 @@
         <button id="btn-pill-deselect" class="px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300">
           &times;
         </button>
+      </div>
+    </section>
+
+    <!-- MICROCODE VIEW (CPU Mk II levels): text on the left, the machine on the right -->
+    <section id="micro-section" class="hidden flex-1 flex flex-col md:flex-row min-w-0 min-h-0 overflow-auto">
+      <div class="md:w-[400px] lg:w-[430px] shrink-0 flex flex-col bg-slate-900 border-r border-slate-800 min-h-0">
+        <div class="h-11 shrink-0 px-2.5 border-b border-slate-800 flex items-center gap-1.5">
+          <button id="mc-step" class="px-2.5 py-1.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-xs font-mono font-semibold" title="Run one line of microcode (one clock tick)">&#9654;| Tick</button>
+          <button id="mc-run" class="px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-semibold w-14">Run</button>
+          <button id="mc-reset" class="px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-mono" title="Put the machine back to the start">Reset</button>
+          <select id="mc-speed" class="ml-auto bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-[11px] font-mono text-slate-300" title="Run speed">
+            <option value="2">2 ticks/s</option><option value="6" selected>6 ticks/s</option><option value="20">20 ticks/s</option><option value="100">100 ticks/s</option>
+          </select>
+        </div>
+        <div class="px-3 pt-2 flex items-baseline justify-between">
+          <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400">Microcode</span>
+          <span class="text-[10px] font-mono text-slate-500">one line = one tick</span>
+        </div>
+        <div class="relative flex-1 min-h-[200px] m-2 mb-1 rounded-lg bg-slate-950 border border-slate-800 overflow-hidden">
+          <div id="mc-hl" class="hidden absolute left-0 right-0 h-5 bg-sky-500/15 border-l-2 border-sky-400 pointer-events-none"></div>
+          <textarea id="mc-editor" spellcheck="false" autocomplete="off" class="absolute inset-0 w-full h-full bg-transparent p-2 font-mono text-[13px] leading-5 text-slate-100 resize-none focus:outline-none whitespace-pre overflow-auto"></textarea>
+        </div>
+        <div id="mc-status" class="px-3 text-[11px] font-mono text-slate-400 min-h-[18px]"></div>
+        <div id="mc-cheat" class="mx-2 my-1.5 p-2 rounded-lg bg-slate-950/60 border border-slate-800 text-[11px] font-mono text-slate-400 leading-relaxed"></div>
+        <div id="mc-checks" class="mx-2 mb-2 space-y-1 font-mono text-[11px] max-h-40 overflow-y-auto"></div>
+      </div>
+      <div class="flex-1 min-w-0 flex flex-col p-3 gap-2">
+        <div id="mc-caption" class="font-mono text-xs text-slate-300 min-h-[20px]"></div>
+        <svg id="mc-diagram" viewBox="0 0 660 380" class="w-full max-w-[760px] shrink-0 select-none"></svg>
+        <div class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400">Memory</div>
+        <div id="mc-memory" class="font-mono text-xs max-w-[760px]"></div>
       </div>
     </section>
 
@@ -1886,8 +1924,334 @@
           ]
         };
       }
+    },
+    {
+      id: 28,
+      mode: 'micro',
+      unlocks: false,
+      title: 'Fetch',
+      desc: 'Meet CPU Mk II. Write "fetch", the first ticks of every instruction: copy the word at PC into IR, and move PC on by one.',
+      inputs: [], outputs: [], primitives: [],
+      micro: {
+        noDispatch: true,
+        start: ';; Every instruction starts here. One line = one tick.\n;; Copy the word at address PC into IR, add 1 to PC,\n;; then end with "fetch" to start over.\nfetch:\n',
+        ref: 'fetch:  PC -> MAR ; PC + 1 -> PC\n        MEM -> IR ; fetch\n',
+        best: 2,
+        program: ['MOV R1, R0', 'ADD R2, R0', 'SUB R3, R1', 'CMP R0, R1', 'AND (R4), R2', 'MOV R0, (R5)+'],
+        // Each test puts the program at "at" and fetches it all; nothing but PC, MAR, IR, T may change.
+        tests: [
+          { name: 'Program at address 0', at: 0, R: [3, 1, 4, 1, 5, 9, 0] },
+          { name: 'Program at address 40', at: 40, R: [2, 7, 1, 8, 2, 8, 100] }
+        ],
+        setup(t) {
+          const m = mk2New();
+          t.R.forEach((v, i) => { m.R[i] = v; });
+          m.R[7] = t.at;
+          this.program.forEach((s, i) => { m.mem[t.at + i] = mk2Word(s); });
+          return m;
+        },
+        // After instruction k (0-based) has finished: null if fine, else what is wrong.
+        check(m, k, t, start) {
+          const want = mk2Word(this.program[k]);
+          if (m.IR !== want) return `IR = ${mk2Disasm(m.IR)} (want ${this.program[k]})`;
+          if (m.R[7] !== t.at + k + 1) return `PC = ${m.R[7]} (want ${t.at + k + 1})`;
+          for (let r = 0; r < 7; r++) if (m.R[r] !== start.R[r]) return `${MK2_REGNAME[r]} changed to ${m.R[r]}`;
+          if (m.memWrites) return 'memory was written';
+          return null;
+        },
+        count(t) { return this.program.length; },
+        // Free play stops once the program is used up (the next word is 0 = HALT).
+        playDone(m) { return m.IR === 0 && m.ended > 0; }
+      }
     }
   ];
+
+  // =========================================================================
+  // 3a. CPU Mk II — the 16-bit microcoded machine of Act IV.
+  // A port of sketches/mk2/mk2sim.py. Instruction word:
+  //   opcode(6) | src mode(2) src reg(3) | dst mode(2) dst reg(3)
+  // Modes: 0 R, 1 (R), 2 (R)+, 3 -(R). R6 = SP, R7 = PC. "#n" is (PC)+ with n in the next word.
+  // =========================================================================
+  const MK2_OPS = { HALT: 0, MOV: 1, ADD: 2, SUB: 3, CMP: 4, AND: 5, JZ: 8, JNZ: 9, JC: 10, JNC: 11, CALL: 12 };
+  const MK2_OPNAME = Object.fromEntries(Object.entries(MK2_OPS).map(([k, v]) => [v, k]));
+  const MK2_TWO = new Set(['MOV', 'ADD', 'SUB', 'CMP', 'AND']);
+  const MK2_REGNAME = ['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'SP', 'PC'];
+  // The whole instruction set in microcode (sketches/mk2/microcode.txt): what Act IV builds up to.
+  const MK2_FULL_MICROCODE = `;; CPU Mk II microcode: the whole instruction set in one page.
+;; One line = one clock tick. Parts of a line, separated by ";":
+;;   X -> A, B      move a value: X is Rs Rd PC SP MEM or T, maybe with + 1, - 1, + T, - T, & T
+;;   flags Z / ZC   set the flags from the result
+;;   if Z / NZ / C / NC   the writes on this line only happen if the flag says so
+;;   fetch | goto L | dispatch src | dispatch dst | dispatch op | halt   where to go next
+;; Rs / Rd = the source / destination register named in the instruction. MEM = memory at MAR.
+;; "dispatch" jumps by looking at the instruction: src<mode>, dst<mode> (mode R goes
+;; straight to OP.r), then OP.m. The line that loads IR may already dispatch on it.
+
+;; ---- fetch: every instruction starts here
+fetch:  PC -> MAR ; PC + 1 -> PC
+        MEM -> IR ; dispatch src
+
+;; ---- source operand -> T: one short routine per addressing mode
+src0:   Rs -> T ; dispatch dst                          ;; R
+src1:   Rs -> MAR                                       ;; (R)
+        MEM -> T ; dispatch dst
+src2:   Rs -> MAR ; Rs + 1 -> Rs                        ;; (R)+   and #n, which is (PC)+
+        MEM -> T ; dispatch dst
+src3:   Rs - 1 -> Rs, MAR                               ;; -(R)
+        MEM -> T ; dispatch dst
+
+;; ---- destination address -> MAR (mode R has nothing to do: dispatch dst skips it)
+dst1:   Rd -> MAR ; dispatch op                         ;; (R)
+dst2:   Rd -> MAR ; Rd + 1 -> Rd ; dispatch op          ;; (R)+
+dst3:   Rd - 1 -> Rd, MAR ; dispatch op                 ;; -(R)
+
+;; ---- operations: OP.r when the destination is a register, OP.m when it is memory at MAR
+MOV.r:  T -> Rd ; flags Z ; fetch
+MOV.m:  T -> MEM ; flags Z ; fetch
+ADD.r:  Rd + T -> Rd ; flags ZC ; fetch
+ADD.m:  MEM + T -> MEM ; flags ZC ; fetch
+SUB.r:  Rd - T -> Rd ; flags ZC ; fetch
+SUB.m:  MEM - T -> MEM ; flags ZC ; fetch
+CMP.r:  Rd - T ; flags ZC ; fetch
+CMP.m:  MEM - T ; flags ZC ; fetch
+AND.r:  Rd & T -> Rd ; flags ZC ; fetch
+AND.m:  MEM & T -> MEM ; flags ZC ; fetch
+
+;; jumps: the target is the source operand, already in T
+JZ.r:   T -> PC ; if Z ; fetch
+JNZ.r:  T -> PC ; if NZ ; fetch
+JC.r:   T -> PC ; if C ; fetch
+JNC.r:  T -> PC ; if NC ; fetch
+CALL.r: SP - 1 -> SP, MAR                               ;; push the return address...
+        PC -> MEM
+        T -> PC ; fetch                                 ;; ...and jump
+
+HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
+`;
+
+  // One instruction (no #constants: those take a second word) -> its 16-bit word.
+  function mk2Word(text) {
+    const m = text.trim().match(/^(\w+)\s*(.*)$/);
+    const op = m[1].toUpperCase();
+    const args = m[2] ? m[2].split(',').map(s => s.trim()) : [];
+    const reg = (r) => {
+      const i = MK2_REGNAME.indexOf(r.toUpperCase());
+      if (i < 0) throw new Error(`bad register ${r}`);
+      return i;
+    };
+    const operand = (t) => {
+      let k;
+      if ((k = t.match(/^-\((\w+)\)$/))) return [3, reg(k[1])];
+      if ((k = t.match(/^\((\w+)\)\+$/))) return [2, reg(k[1])];
+      if ((k = t.match(/^\((\w+)\)$/))) return [1, reg(k[1])];
+      return [0, reg(t)];
+    };
+    let sm = 0, sr = 0, dm = 0, dr = 0;
+    if (MK2_TWO.has(op)) { [sm, sr] = operand(args[0]); [dm, dr] = operand(args[1]); }
+    else if (op !== 'HALT') [sm, sr] = operand(args[0]);
+    return (MK2_OPS[op] << 10) | (sm << 8) | (sr << 5) | (dm << 3) | dr;
+  }
+
+  function mk2Disasm(w, next) {
+    const name = MK2_OPNAME[w >> 10];
+    const sm = (w >> 8) & 3, sr = (w >> 5) & 7, dm = (w >> 3) & 3, dr = w & 7;
+    const opd = (mode, r) => {
+      if (mode === 2 && r === 7) return next === undefined ? '#…' : `#${next}`;
+      const n = MK2_REGNAME[r];
+      return [n, `(${n})`, `(${n})+`, `-(${n})`][mode];
+    };
+    if (name === undefined) return '???';
+    if (name === 'HALT') return 'HALT';
+    if (MK2_TWO.has(name)) return `${name} ${opd(sm, sr)}, ${opd(dm, dr)}`;
+    return `${name} ${opd(sm, sr)}`;
+  }
+
+  // ---- Microcode assembler: one line = one tick ----
+  // Parts of a line, split by ";":  X -> A, B   (X: Rs Rd PC SP MEM T, maybe + 1, - 1, + T, - T, & T)
+  //   flags Z / ZC,   if Z / NZ / C / NC,   fetch | goto L | dispatch src/dst/op | halt
+  const MC_REGSEL = new Set(['Rs', 'Rd', 'PC', 'SP']);
+  function mcParseExpr(e) {
+    const s = e.replace(/\s+/g, '').toUpperCase().replace(/^RS/, 'Rs').replace(/^RD/, 'Rd');
+    if (s === 'T') return { alu: 'PASS_T' };
+    const m = s.match(/^(Rs|Rd|PC|SP|MEM)(?:([+\-&])(1|T))?$/);
+    if (!m) {
+      if (/^(MAR|IR)/.test(s)) return { error: `${s.slice(0, s.startsWith('IR') ? 2 : 3)} can't be read onto the S bus. You can read PC, SP, Rs, Rd, MEM or T.` };
+      return { error: `I can't read "${e.trim()}". Try something like "PC -> MAR" or "PC + 1 -> PC".` };
+    }
+    const [, drv, op, arg] = m;
+    if (!op) return { drv };
+    const alu = { '+1': 'INC', '-1': 'DEC', '+T': 'ADD', '-T': 'SUB', '&T': 'AND' }[op + arg];
+    if (!alu) return { error: `The ALU can't do "${e.trim()}".` };
+    return { drv, alu };
+  }
+
+  function microAssemble(text, opts = {}) {
+    const words = [], labels = {};
+    const lines = text.split('\n');
+    const fail = (line, error) => ({ error, line });
+    for (let i = 0; i < lines.length; i++) {
+      let line = lines[i].split(';;')[0].replace(/→/g, '->').trim();
+      if (!line) continue;
+      const lm = line.match(/^([\w.]+):\s*(.*)$/);
+      if (lm) {
+        if (labels[lm[1]] !== undefined) return fail(i, `The label "${lm[1]}" is used twice.`);
+        labels[lm[1]] = words.length;
+        line = lm[2].trim();
+        if (!line) continue;
+      }
+      const w = { s: null, alu: null, reg: null, t: false, ir: false, mem: false, mar: null,
+        flags: null, cond: 'ALWAYS', next: 'NEXT', target: null, text: line, line: i };
+      for (const part of line.split(';').map(p => p.trim()).filter(Boolean)) {
+        const low = part.toLowerCase();
+        if (low === 'fetch' || low === 'halt') { w.next = low.toUpperCase(); continue; }
+        if (low.startsWith('goto ')) { w.next = 'GOTO'; w.target = part.slice(5).trim(); continue; }
+        if (low.startsWith('dispatch')) {
+          if (opts.noDispatch) return fail(i, 'The machine can\'t "dispatch" yet: that comes in a later level. End with "fetch".');
+          const k = low.slice(8).trim();
+          if (!['src', 'dst', 'op'].includes(k)) return fail(i, 'Write "dispatch src", "dispatch dst" or "dispatch op".');
+          w.next = 'DISPATCH_' + k.toUpperCase();
+          continue;
+        }
+        if (low.startsWith('if ')) {
+          const c = part.slice(3).trim().toUpperCase();
+          if (!['Z', 'NZ', 'C', 'NC'].includes(c)) return fail(i, `"if" takes Z, NZ, C or NC, not "${c}".`);
+          w.cond = c;
+          continue;
+        }
+        if (low.startsWith('flags')) {
+          const f = part.slice(5).trim().toUpperCase();
+          if (!['Z', 'ZC'].includes(f)) return fail(i, 'Write "flags Z" or "flags ZC".');
+          w.flags = f;
+          continue;
+        }
+        const arrow = part.indexOf('->');
+        const ex = mcParseExpr(arrow < 0 ? part : part.slice(0, arrow));
+        if (ex.error) return fail(i, ex.error);
+        const dests = arrow < 0 ? [] : part.slice(arrow + 2).split(',').map(d => d.trim()).filter(Boolean);
+        if (ex.drv) {
+          if (w.s && w.s !== ex.drv) return fail(i, `Only one value fits on the S bus per tick (here ${w.s} and ${ex.drv}). Split this over two lines.`);
+          w.s = ex.drv;
+        }
+        if (!ex.alu && dests.length === 1 && dests[0].toUpperCase() === 'MAR') { w.mar = 'S'; continue; }   // straight off the S bus
+        const alu = ex.alu || 'PASS_S';
+        if (w.alu && w.alu !== alu) return fail(i, 'The ALU makes one result per tick. Split this over two lines.');
+        w.alu = alu;
+        for (const d0 of dests) {
+          const d = d0.toUpperCase() === 'RS' ? 'Rs' : d0.toUpperCase() === 'RD' ? 'Rd' : d0.toUpperCase();
+          if (MC_REGSEL.has(d)) {
+            if (w.reg && w.reg !== d) return fail(i, `Only one register can be written per tick (here ${w.reg} and ${d}).`);
+            w.reg = d;
+          } else if (d === 'T') w.t = true;
+          else if (d === 'IR') w.ir = true;
+          else if (d === 'MEM') w.mem = true;
+          else if (d === 'MAR') w.mar = 'R';
+          else return fail(i, `"${d0}" isn't something you can write to. Try PC, SP, Rs, Rd, T, IR, MAR or MEM.`);
+        }
+      }
+      words.push(w);
+    }
+    for (const w of words) {
+      if (w.next === 'GOTO' && labels[w.target] === undefined) return fail(w.line, `There's no label "${w.target}:".`);
+    }
+    if (labels.fetch === undefined) return fail(0, 'The microcode needs a "fetch:" label: every instruction starts there.');
+    if (labels.fetch >= words.length) return fail(lines.findIndex(l => /^\s*fetch:/.test(l)), 'Write the ticks of "fetch" after its label.');
+    return { words, labels };
+  }
+
+  function mk2New() {
+    return { R: [0, 0, 0, 0, 0, 0, 0, 0], T: 0, IR: 0, MAR: 0, z: false, c: false,
+      mem: new Uint16Array(65536), upc: null, ticks: 0, ended: 0, halted: false, memWrites: 0 };
+  }
+
+  function mk2Dispatch(m, prog, kind) {
+    const ir = m.IR, name = MK2_OPNAME[ir >> 10];
+    const sm = (ir >> 8) & 3, dm = (ir >> 3) & 3;
+    if (name === undefined) return { error: `IR holds ${ir}, which is not an instruction.` };
+    const label = kind === 'DISPATCH_SRC' ? `src${sm}` : kind === 'DISPATCH_DST' ? (dm ? `dst${dm}` : `${name}.r`) : `${name}.m`;
+    if (prog.labels[label] === undefined) return { error: `Your microcode has no "${label}:" routine yet.` };
+    return { upc: prog.labels[label] };
+  }
+
+  // One tick. Returns what happened (for the diagram) or { error }.
+  function mk2Tick(m, prog) {
+    if (m.upc === null) m.upc = prog.labels.fetch;
+    const w = prog.words[m.upc];
+    const R = m.R;
+    const regOf = (sel) => ({ Rs: (m.IR >> 5) & 7, Rd: m.IR & 7, PC: 7, SP: 6 })[sel];
+    let s = 0, sReg = null;
+    if (w.s === 'MEM') s = m.mem[m.MAR];
+    else if (w.s) { sReg = regOf(w.s); s = R[sReg]; }
+    const t = m.T;
+    let res = 0, carry = false;
+    switch (w.alu) {
+      case 'PASS_S': res = s; break;
+      case 'PASS_T': res = t; break;
+      case 'INC': res = s + 1; break;
+      case 'DEC': res = s - 1; break;
+      case 'ADD': res = s + t; carry = res > 0xFFFF; break;
+      case 'SUB': res = s - t; carry = s < t; break;
+      case 'AND': res = s & t; break;
+    }
+    res &= 0xFFFF;
+    const ok = { ALWAYS: true, Z: m.z, NZ: !m.z, C: m.c, NC: !m.c }[w.cond];
+    const info = { w, s, sReg, res, ok, wReg: w.reg ? regOf(w.reg) : null, memAddr: m.MAR, line: w.line };
+    if (ok) {
+      const oldMar = m.MAR;
+      if (w.mar === 'S') m.MAR = s;
+      else if (w.mar === 'R') m.MAR = res;
+      if (w.mem) { m.mem[oldMar] = res; m.memWrites++; }
+      if (w.reg) R[info.wReg] = res;
+      if (w.t) m.T = res;
+      if (w.ir) m.IR = res;
+      if (w.flags) { m.z = res === 0; if (w.flags === 'ZC') m.c = carry; }
+    }
+    m.ticks++;
+    if (w.next === 'NEXT') {
+      if (m.upc + 1 >= prog.words.length) return { ...info, error: `Ran past the last line. End a routine with "fetch".` };
+      m.upc++;
+    } else if (w.next === 'GOTO') m.upc = prog.labels[w.target];
+    else if (w.next === 'FETCH') { m.upc = prog.labels.fetch; m.ended++; info.ended = true; }
+    else if (w.next === 'HALT') { m.upc = prog.labels.fetch; m.halted = true; m.ended++; info.ended = true; }
+    else {
+      const d = mk2Dispatch(m, prog, w.next);
+      if (d.error) return { ...info, error: d.error };
+      m.upc = d.upc;
+    }
+    return info;
+  }
+
+  // Runs a microcode level's tests. Rows stop at the first failure.
+  function runMicroTests(level, text) {
+    const mc = level.micro;
+    const prog = microAssemble(text, mc);
+    if (prog.error) return { error: `Line ${prog.line + 1}: ${prog.error}`, rows: [], allPass: false };
+    const rows = [];
+    let ticks = 0, instrs = 0;
+    const runs = [];
+    for (const t of mc.tests) {
+      const m = mc.setup(t);
+      const start = { R: [...m.R] };
+      const n = mc.count(t);
+      const run = { t, steps: [] };
+      runs.push(run);
+      for (let k = 0; k < n; k++) {
+        const t0 = m.ticks;
+        let err = null;
+        while (!err) {
+          const info = mk2Tick(m, prog);
+          if (info.error) err = info.error;
+          else if (info.ended) break;
+          else if (m.ticks - t0 > 60) err = 'The instruction never finished: end the routine with "fetch".';
+        }
+        const bad = err || mc.check(m, k, t, start);
+        ticks += m.ticks - t0; instrs++;
+        run.steps.push(m.ticks);
+        rows.push({ left: `${t.name}: #${k + 1} ${mc.program[k]}`, right: bad || `PC = ${m.R[7]}`, pass: !bad, test: t, ticksAt: m.ticks });
+        if (bad) return { rows, allPass: false, runs, prog };
+      }
+    }
+    return { rows, allPass: true, ticksPer: ticks / instrs, runs, prog };
+  }
 
   // =========================================================================
   // 3b. LEVEL BRIEFS — the fuller explanation behind each level's one-liner.
@@ -2104,6 +2468,25 @@
       <p>Build it from four of your registers. The tests write some words, then read them back in a different order.</p>
       ${hint(`<p>Writing: only one register may get LOAD = 1, the one at the address, and only when WE = 1. A DMUX sends its IN to A or B: send WE through DMUXes steered by A1, then by A0. That's a <b>decoder</b>.</p>
         <p>Reading: pick one of the four register outputs with MUX4s, steered by A0, then by A1.</p>`)}
+    `,
+    // ---- Fetch (CPU Mk II) ----
+    28: `
+      <p>Meet <b>CPU Mk II</b>. It's built from the parts you made: registers, an ALU, a memory. But every part is 16 bits wide (Widen did that), there are eight registers (R0 to R5, SP and PC), and the memory has 65,536 words.</p>
+      <p>Its program lives in that memory, as numbers. Each number is one <b>instruction</b>, like <code>MOV R1, R0</code> ("copy R1 into R0"). Look at the Memory list: it holds a short program.</p>
+      ${H('Microcode')}
+      <p>In Player Piano, each ROM word set the switches for one tick. Mk II's control unit works the same way. Its list of switch settings is called <b>microcode</b>, and you write it as text, one line per tick:</p>
+      <p><code>PC -> MAR ; PC + 1 -> PC</code></p>
+      <p><code>-></code> means "copy into". Parts of one line, split by <code>;</code>, happen in the same tick.</p>
+      ${H('The parts')}
+      <p>• <b>MAR</b> (memory address register) picks a memory word. <b>MEM</b> means "the word at MAR".<br>
+      • <b>IR</b> (instruction register) holds the instruction being worked on.<br>
+      • <b>PC</b> (program counter) holds the address of the next instruction.<br>
+      • Each tick, one value rides the <b>S bus</b> into the ALU. The ALU's answer rides the <b>R bus</b> to every place you name after <code>-></code>.</p>
+      ${H('Your job')}
+      <p>Every instruction starts the same way: <b>fetch</b> it. Copy the word at address PC into IR, and add 1 to PC so it points at the next one. End with <code>fetch</code>, which jumps back to the start for the next instruction.</p>
+      <p>Press <b>Tick</b> to run one line at a time. The diagram lights up the paths each tick uses. It can be done in 2 ticks.</p>
+      ${hint(`<p>Memory reads the address that's in MAR, and MAR only changes at the end of a tick. So put PC into MAR on one tick, and read MEM into IR on the next.</p>
+        <p>The ALU is free on the first tick, so <code>PC + 1 -> PC</code> can ride along.</p>`)}
     `,
     // ---- Ring Oscillator ----
     9: `
@@ -3188,6 +3571,7 @@
 
   function loadLevel(idx) {
     stopRunLoop();
+    mcStop();
     const prevLvl = getCurrentLevel();
     if (prevLvl && prevLvl.mode === 'hardware' && state.board.nodes.length > 0) {
       state.savedBoards[prevLvl.id] = JSON.parse(JSON.stringify(state.board));
@@ -3204,8 +3588,8 @@
     refreshRefButton();
     document.getElementById('level-desc').textContent = (isArchitect() && level.descArchitect) || level.desc;
     const badge = document.getElementById('level-badge');
-    badge.textContent = level.mode === 'software' ? 'SW' : 'HW';
-    badge.className = level.mode === 'software'
+    badge.textContent = level.mode === 'software' ? 'SW' : level.mode === 'micro' ? 'µC' : 'HW';
+    badge.className = level.mode !== 'hardware'
       ? 'px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono text-[10px] font-bold uppercase shrink-0'
       : 'px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[10px] font-bold uppercase shrink-0';
 
@@ -3228,9 +3612,17 @@
     document.getElementById('speed-control').classList.toggle('hidden', !runsPrograms);
     document.getElementById('speed-control').classList.toggle('flex', runsPrograms);
     document.getElementById('btn-verify-label').textContent = isSw ? 'Run Suite' : 'Verify';
+    // Microcode levels swap the whole board area for the microcode view.
+    const isMicro = level.mode === 'micro';
+    document.getElementById('micro-section').classList.toggle('hidden', !isMicro);
+    document.getElementById('wiring-hint').classList.toggle('sm:flex', !isMicro);
+    document.getElementById('board-metrics').classList.toggle('xl:flex', !isMicro);
+    if (isMicro) {
+      for (const id of ['toolbox-panel', 'btn-mobile-toolbox', 'btn-clear', 'canvas-section']) document.getElementById(id).classList.add('hidden');
+    }
 
     // Reset mobile Level 8 tabs to Circuit view
-    document.getElementById('canvas-section').classList.remove('hidden');
+    document.getElementById('canvas-section').classList.toggle('hidden', isMicro);
     if (isSw && window.innerWidth < 768) {
       setMobileSwTab('circuit');
     }
@@ -3247,7 +3639,11 @@
       Object.assign(state.manualInputs, level.romTests[0].inputs || {});
     }
 
-    if (isSw) {
+    if (isMicro) {
+      state.board = { nodes: [], wires: [] };
+      rebuildSim();
+      enterMicroLevel(level);
+    } else if (isSw) {
       ensureDependenciesUnlocked(levelIdx(CPU_LEVEL_ID));
       // Only a CPU that passed Level 7 runs here; otherwise the reference CPU.
       state.board = activeCpu().board;
@@ -3264,10 +3660,12 @@
       if (level.isCpuDesignLevel) renderEncodingPanel();
     }
 
-    rebuildSim();
-    renderBoard();
-    fitBoardToView();
-    evaluateAndRedraw();
+    if (!isMicro) {
+      rebuildSim();
+      renderBoard();
+      fitBoardToView();
+      evaluateAndRedraw();
+    }
 
     // First visit to an unsolved level: open its explanation once.
     state.seenBriefs = state.seenBriefs || {};
@@ -3515,7 +3913,7 @@
   // is about flipping switches, not wiring.
   function boardLocked() {
     const l = getCurrentLevel();
-    return !!l && (l.mode === 'software' || !!l.fixedBoard);
+    return !!l && (l.mode === 'software' || l.mode === 'micro' || !!l.fixedBoard);
   }
 
   function rebuildSim() {
@@ -4750,6 +5148,7 @@
 
   async function runVerification(opts = {}) {
     if (verifyAnim.running) { verifyAnim.skip = true; return; }   // a second press skips
+    if (getCurrentLevel().mode === 'micro') { await runMicroVerify(opts); return; }
     try {
       await runVerificationInner(opts);
     } catch (err) {
@@ -5125,7 +5524,8 @@
       architectMode: state.architectMode,
       asmSource: state.asmSource,
       romData: state.romData,
-      savedTape: state.savedTape || null
+      savedTape: state.savedTape || null,
+      microSaved: state.microSaved || {}
     };
   }
 
@@ -5162,6 +5562,7 @@
       if (typeof d.asmSource === 'string') state.asmSource = d.asmSource;
       if (Array.isArray(d.romData) && d.romData.length === 16) state.romData = d.romData;
       if (Array.isArray(d.savedTape)) state.savedTape = d.savedTape;
+      if (d.microSaved && typeof d.microSaved === 'object') state.microSaved = d.microSaved;
       // Older saves stored a position; back then, position + 1 was the level id.
       const savedId = Number.isInteger(d.currentLevelId) ? d.currentLevelId
         : (Number.isInteger(d.currentLevelIdx) ? d.currentLevelIdx + 1 : null);
@@ -5173,6 +5574,263 @@
     } catch (e) {
       return false;
     }
+  }
+
+  // =========================================================================
+  // 12a. MICROCODE VIEW (CPU Mk II levels): editor, diagram, memory, verify
+  // =========================================================================
+  const mc = { m: null, prog: null, error: null, last: null, runError: null, timer: null, checks: null };
+  const mcEditor = () => document.getElementById('mc-editor');
+
+  function microSourceFor(level) {
+    state.microSaved = state.microSaved || {};
+    return state.microSaved[level.id] ?? (level.micro.startFrom && state.microSaved[level.micro.startFrom]) ?? level.micro.start;
+  }
+
+  function enterMicroLevel(level) {
+    mcEditor().value = microSourceFor(level);
+    mcEditor().scrollTop = 0;
+    mc.checks = null;
+    const cheat = [
+      ['Read', 'PC  SP  Rs  Rd  MEM  T'],
+      ['ALU', 'X + 1   X - 1   X + T   X - T   X &amp; T'],
+      ['Write', '-&gt; PC, SP, Rs, Rd, T, IR, MAR, MEM'],
+      ['Next', level.micro.noDispatch ? 'fetch   goto label   halt' : 'fetch   goto label   halt   dispatch src/dst/op'],
+      ['Also', 'flags Z   flags ZC   if Z / NZ / C / NC']
+    ];
+    document.getElementById('mc-cheat').innerHTML = cheat.map(([k, v]) =>
+      `<div class="flex gap-2"><span class="w-11 shrink-0 text-slate-500">${k}</span><span class="text-slate-300 whitespace-pre">${v}</span></div>`).join('')
+      + '<div class="text-slate-500 mt-0.5">MEM = memory at MAR. Rs, Rd = registers named in IR. ;; starts a comment.</div>';
+    mcReset();
+  }
+
+  function mcReset() {
+    mcStop();
+    const level = getCurrentLevel();
+    const p = microAssemble(mcEditor().value, level.micro);
+    mc.prog = p.error ? null : p;
+    mc.error = p.error ? p : null;
+    mc.m = level.micro.setup(level.micro.tests[0]);
+    mc.last = null;
+    mc.runError = null;
+    mcDraw();
+  }
+
+  function mcStep() {
+    if (verifyAnim.running || !mc.prog || mc.runError) { mcDraw(); return false; }
+    const info = mk2Tick(mc.m, mc.prog);
+    mc.last = info;
+    if (info.error) mc.runError = info.error;
+    mcDraw();
+    return !info.error;
+  }
+
+  function mcStop() {
+    if (mc.timer) { clearInterval(mc.timer); mc.timer = null; }
+    const b = document.getElementById('mc-run');
+    b.textContent = 'Run';
+  }
+
+  function mcRun() {
+    if (mc.timer) { mcStop(); return; }
+    if (verifyAnim.running || !mc.prog || mc.runError) return;
+    const hz = +document.getElementById('mc-speed').value;
+    const level = getCurrentLevel();
+    mc.timer = setInterval(() => {
+      if (!mcStep() || (level.micro.playDone && level.micro.playDone(mc.m))) mcStop();
+    }, 1000 / hz);
+    document.getElementById('mc-run').textContent = 'Stop';
+  }
+
+  const mcHex = (v) => v.toString(16).toUpperCase().padStart(4, '0');
+
+  function mcDraw() {
+    const m = mc.m;
+    const ed = mcEditor();
+    // Highlight: the line that runs next, or the line with the problem.
+    const hl = document.getElementById('mc-hl');
+    let line = null, bad = false;
+    if (mc.error) { line = mc.error.line; bad = true; }
+    else if (mc.runError && mc.last) { line = mc.last.line; bad = true; }
+    else if (mc.prog) line = mc.prog.words[m.upc ?? mc.prog.labels.fetch].line;
+    hl.classList.toggle('hidden', line === null);
+    if (line !== null) {
+      hl.style.top = `${8 + line * 20 - ed.scrollTop}px`;
+      hl.className = `absolute left-0 right-0 h-5 pointer-events-none border-l-2 ${bad ? 'bg-rose-500/20 border-rose-400' : 'bg-sky-500/15 border-sky-400'}`;
+    }
+    const st = document.getElementById('mc-status');
+    if (mc.error) { st.className = 'px-3 text-[11px] font-mono text-rose-400 min-h-[18px]'; st.textContent = `Line ${mc.error.line + 1}: ${mc.error.error}`; }
+    else if (mc.runError) { st.className = 'px-3 text-[11px] font-mono text-rose-400 min-h-[18px]'; st.textContent = mc.runError; }
+    else { st.className = 'px-3 text-[11px] font-mono text-slate-400 min-h-[18px]'; st.textContent = `Tick ${m.ticks} · instructions finished: ${m.ended}${m.halted ? ' · halted' : ''}`; }
+
+    const cap = document.getElementById('mc-caption');
+    if (mc.last) {
+      const w = mc.last.w;
+      cap.innerHTML = `<span class="text-slate-500">Tick ${m.ticks}:</span> <span class="text-sky-200">${esc(w.text)}</span>`
+        + (mc.last.ok ? '' : ` <span class="text-amber-300">(skipped: the "if ${w.cond}" was false)</span>`);
+    } else cap.innerHTML = '<span class="text-slate-500">Press Tick to run the highlighted line.</span>';
+
+    document.getElementById('mc-diagram').innerHTML = mcDiagramSvg(m, mc.last);
+    document.getElementById('mc-memory').innerHTML = mcMemoryHtml(m, mc.last);
+    const checks = document.getElementById('mc-checks');
+    const rows = mc.checks || getCurrentLevel().micro.tests.map(t => ({ left: t.name, st: 'todo' }));
+    checks.innerHTML = '<div class="text-slate-500 px-1">Verify checks:</div>' + rows.map(r => {
+      const cls = { pass: 'text-emerald-300 bg-emerald-950/40 border-emerald-800/60', fail: 'text-rose-300 bg-rose-950/40 border-rose-700/70',
+        cur: 'text-sky-200 bg-sky-950/50 border-sky-600', todo: 'text-slate-500 border-slate-800' }[r.st];
+      const mark = { pass: '&#10003;', fail: '&#10007;', cur: '&#9679;', todo: '' }[r.st];
+      return `<div class="flex justify-between gap-3 px-2 py-1 rounded border ${cls}"><span class="truncate">${esc(r.left)}</span><span>${mark}</span></div>`;
+    }).join('');
+  }
+
+  function mcDiagramSvg(m, last) {
+    const w = last ? last.w : null;
+    const ok = !!(last && last.ok);
+    const sOn = !!(w && w.s);
+    const aluOn = !!(w && w.alu);
+    const aOn = aluOn && w.alu !== 'PASS_T';
+    const bOn = aluOn && ['PASS_T', 'ADD', 'SUB', 'AND'].includes(w.alu);
+    const wr = ok && w ? { reg: last.wReg, t: w.t, ir: w.ir, mem: w.mem, marR: w.mar === 'R', marS: w.mar === 'S', flags: !!w.flags } : {};
+    const memRead = !!(w && w.s === 'MEM');
+    const ln = (pts, on) => `<polyline points="${pts}" class="${on ? 'mc-on' : 'mc-off'}"/>`;
+    const box = (x, y, wd, h, name, val, cls, extra = '') =>
+      `<rect x="${x}" y="${y}" width="${wd}" height="${h}" rx="5" class="mc-box ${cls}"/>`
+      + `<text x="${x + 8}" y="${y + 19}" font-size="12" fill="#94a3b8">${name}</text>`
+      + `<text x="${x + wd - 8}" y="${y + 19}" font-size="14" text-anchor="end" fill="${cls === 'w' ? '#fde68a' : '#e2e8f0'}" font-weight="bold">${val}</text>` + extra;
+    let g = '';
+    // R bus: the ALU's answer goes around the outside, to every place that stores it.
+    g += ln('380,165 410,165 410,360', aluOn) + ln('24,40 24,360 636,360 636,55', aluOn);
+    // S bus: one value per tick into the ALU (and maybe straight into MAR).
+    g += ln('172,30 172,330', sOn);
+    g += `<text x="172" y="20" font-size="11" text-anchor="middle" fill="${sOn ? '#34d399' : '#64748b'}">S bus${sOn ? ' = ' + last.s : ''}</text>`;
+    g += `<text x="330" y="376" font-size="11" text-anchor="middle" fill="${aluOn ? '#34d399' : '#64748b'}">R bus${aluOn ? ' = ' + last.res : ''}</text>`;
+    for (let i = 0; i < 8; i++) {
+      const y = 40 + i * 38, yc = y + 15;
+      const rd = sOn && last.sReg === i, wt = wr.reg === i;
+      g += ln(`144,${yc} 172,${yc}`, rd) + ln(`24,${yc} 44,${yc}`, wt);
+      g += box(44, y, 100, 30, MK2_REGNAME[i], m.R[i], wt ? 'w' : rd ? 'r' : '');
+    }
+    // ALU, with T on its B input.
+    g += ln('172,135 290,135', aOn) + ln('270,195 290,195', bOn) + ln('230,210 230,360', wr.t);
+    const aluTxt = w && w.alu ? { PASS_S: 'S', PASS_T: 'T', INC: 'S + 1', DEC: 'S − 1', ADD: 'S + T', SUB: 'S − T', AND: 'S &amp; T' }[w.alu] : 'ALU';
+    g += `<polygon points="290,110 380,140 380,190 290,220" class="mc-box ${aluOn ? 'r' : ''}"/>`;
+    g += `<text x="333" y="170" font-size="13" text-anchor="middle" fill="${aluOn ? '#a7f3d0' : '#94a3b8'}" font-weight="bold">${aluTxt}</text>`;
+    g += `<text x="296" y="131" font-size="9" fill="#64748b">A</text><text x="296" y="199" font-size="9" fill="#64748b">B</text>`;
+    g += box(190, 180, 80, 30, 'T', m.T, wr.t ? 'w' : bOn ? 'r' : '');
+    // Flags
+    g += ln('335,125 335,115 440,115', wr.flags);
+    g += `<rect x="440" y="100" width="180" height="30" rx="5" class="mc-box ${wr.flags ? 'w' : ''}"/>`
+      + `<text x="448" y="119" font-size="12" fill="#94a3b8">FLAGS</text>`
+      + `<text x="612" y="119" font-size="14" text-anchor="end" fill="#e2e8f0" font-weight="bold">Z ${m.z ? 1 : 0}  C ${m.c ? 1 : 0}</text>`;
+    // IR: the instruction being worked on.
+    g += ln('636,55 620,55', wr.ir);
+    g += `<rect x="440" y="30" width="180" height="52" rx="5" class="mc-box ${wr.ir ? 'w' : ''}"/>`
+      + `<text x="448" y="49" font-size="12" fill="#94a3b8">IR</text>`
+      + `<text x="612" y="49" font-size="13" text-anchor="end" fill="#94a3b8">${mcHex(m.IR)}</text>`
+      + `<text x="530" y="72" font-size="14" text-anchor="middle" fill="${wr.ir ? '#fde68a' : '#e2e8f0'}" font-weight="bold">${esc(mk2Disasm(m.IR))}</text>`;
+    // MAR and memory
+    g += ln('172,260 440,260', wr.marS) + ln('636,260 550,260', wr.marR);
+    g += box(440, 245, 110, 30, 'MAR', m.MAR, wr.marR || wr.marS ? 'w' : '');
+    g += ln('495,275 495,300', memRead || wr.mem) + ln('440,320 172,320', memRead) + ln('636,320 620,320', wr.mem);
+    g += box(440, 300, 180, 40, `MEM[${m.MAR}]`, m.mem[m.MAR], wr.mem ? 'w' : memRead ? 'r' : '');
+    return g;
+  }
+
+  function mcMemoryHtml(m, last) {
+    const pc = m.R[7];
+    const from = Math.max(0, Math.min(pc - 2, 65536 - 10));
+    const readAt = last && last.w.s === 'MEM' ? last.memAddr : -1;
+    const wroteAt = last && last.ok && last.w.mem ? last.memAddr : -1;
+    let html = '<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 text-[10px] text-slate-500 px-2 pb-0.5"><span></span><span>ADDR</span><span>HEX</span><span>AS AN INSTRUCTION</span></div>';
+    for (let a = from; a < from + 10; a++) {
+      const v = m.mem[a];
+      const marks = [a === pc ? '<span class="text-sky-300">PC▸</span>' : '', a === m.MAR ? '<span class="text-amber-300">MAR▸</span>' : ''].join(' ');
+      const cls = a === wroteAt ? 'text-amber-200 bg-amber-950/40' : a === readAt ? 'text-emerald-200 bg-emerald-950/40'
+        : a === pc ? 'text-slate-100 bg-sky-950/40' : 'text-slate-400';
+      html += `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 px-2 py-0.5 rounded ${cls}"><span class="text-right">${marks}</span><span>${a}</span><span>${mcHex(v)}</span><span>${esc(mk2Disasm(v, m.mem[a + 1]))}</span></div>`;
+    }
+    return html;
+  }
+
+  // Verify: run the tests on the diagram, one by one, then show the result.
+  async function runMicroVerify(opts = {}) {
+    const level = getCurrentLevel();
+    mcStop();
+    const res = runMicroTests(level, mcEditor().value);
+    if (res.error) {
+      mcReset();
+      sfx('fail');
+      showModal('Microcode Error', `<div class="text-rose-400">${esc(res.error)}</div>`, false);
+      return;
+    }
+    verifyAnim.running = true;
+    verifyAnim.skip = !!opts.instant;
+    const tests = level.micro.tests;
+    try {
+      for (let ti = 0; ti < tests.length; ti++) {
+        const t = tests[ti];
+        const tRows = res.rows.filter(r => r.test === t);
+        if (!tRows.length) break;
+        mc.checks = tests.map((x, j) => ({ left: x.name, st: j < ti ? 'pass' : j === ti ? 'cur' : 'todo' }));
+        mc.m = level.micro.setup(t);
+        mc.prog = res.prog; mc.error = null; mc.last = null; mc.runError = null;
+        const end = tRows[tRows.length - 1].ticksAt;
+        const delay = Math.max(15, Math.min(160, Math.round(1300 / end)));
+        mcDraw();
+        await vSleep(delay);
+        while (mc.m.ticks < end) {
+          const info = mk2Tick(mc.m, mc.prog);
+          mc.last = info;
+          if (info.error) { mc.runError = info.error; break; }
+          if (!verifyAnim.skip) { mcDraw(); await vSleep(delay); }
+        }
+        const passed = tRows.every(r => r.pass) && tRows.length === level.micro.count(t);
+        mc.checks[ti].st = passed ? 'pass' : 'fail';
+        mcDraw();
+        if (!passed) break;
+      }
+      await vSleep(350);
+    } finally {
+      verifyAnim.running = false;
+    }
+    const rowsHtml = `<div class="space-y-1.5">${testRowsHtml(res.rows)}</div>`;
+    if (res.allPass) {
+      markSolved(level);
+      const tp = Math.round(res.ticksPer * 10) / 10, best = level.micro.best;
+      const speed = tp <= best ? `That's as fast as it gets.` : `It works! It can be done in ${best}.`;
+      showModal(`${level.title} Works!`, `
+        <div class="text-emerald-300">Every instruction was fetched in order, and nothing else changed.</div>
+        <div class="p-2.5 rounded-lg bg-slate-950 border border-emerald-700/70 text-slate-200">Your routine takes <b class="text-sky-300">${tp} ticks</b> per instruction. ${speed}</div>
+        ${rowsHtml}`, state.currentLevelIdx < LEVELS.length - 1);
+    } else {
+      sfx('fail');
+      showModal('Not Yet', `
+        <div class="text-[11px] text-slate-400">The machine stopped where it went wrong. Close this window to look at the diagram.</div>
+        ${rowsHtml}`, false);
+    }
+  }
+
+  function bindMicroUi() {
+    document.getElementById('mc-step').addEventListener('click', () => { mcStop(); mcStep(); });
+    document.getElementById('mc-run').addEventListener('click', mcRun);
+    document.getElementById('mc-reset').addEventListener('click', mcReset);
+    document.getElementById('mc-speed').addEventListener('change', () => { if (mc.timer) { mcStop(); mcRun(); } });
+    const ed = mcEditor();
+    ed.addEventListener('input', () => {
+      const level = getCurrentLevel();
+      if (level.mode !== 'micro') return;
+      state.microSaved = state.microSaved || {};
+      state.microSaved[level.id] = ed.value;
+      mc.checks = null;
+      mcReset();
+    });
+    ed.addEventListener('scroll', mcDraw);
+    ed.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {   // Tab types spaces instead of leaving the editor
+        e.preventDefault();
+        ed.setRangeText('  ', ed.selectionStart, ed.selectionEnd, 'end');
+        ed.dispatchEvent(new Event('input'));
+      }
+    });
   }
 
   // =========================================================================
@@ -5364,6 +6022,27 @@
       b.wires.filter(w => w.toPin === 'LOAD').forEach(w => { w.from = 'in_WE'; w.fromPin = 'OUT'; });
       return !runHardwareTests(lvl, b).allPass || 'passed';
     });
+    // ---- CPU Mk II microcode ----
+    const FETCH = levelById(28);
+    check('Mk II: instruction words read back the same', () => {
+      const all = ['MOV (R1)+, -(SP)', 'ADD R2, R0', 'CMP (R5), PC', 'JNZ R3', 'CALL (R4)', 'HALT', 'AND -(R0), (R1)'];
+      const bad = all.filter(s => mk2Disasm(mk2Word(s)) !== s);
+      return bad.length === 0 || bad.map(s => `${s} -> ${mk2Disasm(mk2Word(s))}`).join('; ');
+    });
+    check('Mk II: the full prototype microcode assembles (30 words)', () => {
+      const p = microAssemble(MK2_FULL_MICROCODE);
+      return (!p.error && p.words.length === 30) || p.error || p.words.length;
+    });
+    check('Fetch: reference passes in 2 ticks', () => {
+      const r = runMicroTests(FETCH, FETCH.micro.ref);
+      return (r.allPass && r.ticksPer === 2) || r.error || failed(r);
+    });
+    check('Fetch: a 3-tick fetch also passes', () => runMicroTests(FETCH, 'fetch: PC -> MAR\nMEM -> IR\nPC + 1 -> PC ; fetch').allPass || 'failed');
+    check('Fetch: reading MEM before MAR is set fails', () => !runMicroTests(FETCH, 'fetch: MEM -> IR ; PC -> MAR\nPC + 1 -> PC ; fetch').allPass || 'passed');
+    check('Fetch: forgetting PC + 1 fails', () => !runMicroTests(FETCH, 'fetch: PC -> MAR\nMEM -> IR ; fetch').allPass || 'passed');
+    check('Fetch: two values on the S bus is an error', () => /S bus/.test(runMicroTests(FETCH, 'fetch: PC -> MAR ; MEM -> IR ; fetch').error || '') || 'no error');
+    check('Fetch: no "fetch" at the end never finishes', () => /past the last line/.test(failed(runMicroTests(FETCH, 'fetch: PC -> MAR ; PC + 1 -> PC\nMEM -> IR'))) || 'no error');
+    check('Fetch: dispatch is not allowed yet', () => /dispatch/.test(runMicroTests(FETCH, 'fetch: PC -> MAR ; PC + 1 -> PC\nMEM -> IR ; dispatch src').error || '') || 'allowed');
     check('SR latch reads X until it is first set', () => {
       const sim = compileNetlist(levelById(10).refSolution());
       return sim.evaluate({ SET: 0, RESET: 0 }).Q === null || 'not X';
@@ -5593,6 +6272,7 @@
       persist();
     });
     document.getElementById('btn-redo').addEventListener('click', () => undoRedo(false));
+    bindMicroUi();
     document.getElementById('verify-shield').addEventListener('pointerdown', () => { verifyAnim.skip = true; });
     document.addEventListener('keydown', (e) => {
       if (verifyAnim.running) { verifyAnim.skip = true; e.preventDefault(); }
@@ -5625,6 +6305,12 @@
 
     document.getElementById('btn-load-ref').addEventListener('click', () => {
       const level = getCurrentLevel();
+      if (level.mode === 'micro') {
+        mcEditor().value = level.micro.ref;
+        mcEditor().dispatchEvent(new Event('input'));
+        showToast(`Loaded the game's ${level.title} microcode.`, 'info');
+        return;
+      }
       if (level.mode === 'software') {
         // Reference names, but the bits of whichever CPU Level 8 runs on.
         const enc = activeCpu().encoding;
