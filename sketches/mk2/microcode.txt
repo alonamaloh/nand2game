@@ -1,0 +1,50 @@
+;; CPU Mk II microcode: the whole instruction set in one page.
+;; One line = one clock tick. Parts of a line, separated by ";":
+;;   X -> A, B      move a value: X is Rs Rd PC SP MEM or T, maybe with + 1, - 1, + T, - T, & T
+;;   flags Z / ZC   set the flags from the result
+;;   if Z / NZ / C / NC   the writes on this line only happen if the flag says so
+;;   fetch | goto L | dispatch src | dispatch dst | dispatch op | halt   where to go next
+;; Rs / Rd = the source / destination register named in the instruction. MEM = memory at MAR.
+;; "dispatch" jumps by looking at the instruction: src<mode>, dst<mode> (mode R goes
+;; straight to OP.r), then OP.m. The line that loads IR may already dispatch on it.
+
+;; ---- fetch: every instruction starts here
+fetch:  PC -> MAR ; PC + 1 -> PC
+        MEM -> IR ; dispatch src
+
+;; ---- source operand -> T: one short routine per addressing mode
+src0:   Rs -> T ; dispatch dst                          ;; R
+src1:   Rs -> MAR                                       ;; (R)
+        MEM -> T ; dispatch dst
+src2:   Rs -> MAR ; Rs + 1 -> Rs                        ;; (R)+   and #n, which is (PC)+
+        MEM -> T ; dispatch dst
+src3:   Rs - 1 -> Rs, MAR                               ;; -(R)
+        MEM -> T ; dispatch dst
+
+;; ---- destination address -> MAR (mode R has nothing to do: dispatch dst skips it)
+dst1:   Rd -> MAR ; dispatch op                         ;; (R)
+dst2:   Rd -> MAR ; Rd + 1 -> Rd ; dispatch op          ;; (R)+
+dst3:   Rd - 1 -> Rd, MAR ; dispatch op                 ;; -(R)
+
+;; ---- operations: OP.r when the destination is a register, OP.m when it is memory at MAR
+MOV.r:  T -> Rd ; flags Z ; fetch
+MOV.m:  T -> MEM ; flags Z ; fetch
+ADD.r:  Rd + T -> Rd ; flags ZC ; fetch
+ADD.m:  MEM + T -> MEM ; flags ZC ; fetch
+SUB.r:  Rd - T -> Rd ; flags ZC ; fetch
+SUB.m:  MEM - T -> MEM ; flags ZC ; fetch
+CMP.r:  Rd - T ; flags ZC ; fetch
+CMP.m:  MEM - T ; flags ZC ; fetch
+AND.r:  Rd & T -> Rd ; flags ZC ; fetch
+AND.m:  MEM & T -> MEM ; flags ZC ; fetch
+
+;; jumps: the target is the source operand, already in T
+JZ.r:   T -> PC ; if Z ; fetch
+JNZ.r:  T -> PC ; if NZ ; fetch
+JC.r:   T -> PC ; if C ; fetch
+JNC.r:  T -> PC ; if NC ; fetch
+CALL.r: SP - 1 -> SP, MAR                               ;; push the return address...
+        PC -> MEM
+        T -> PC ; fetch                                 ;; ...and jump
+
+HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT

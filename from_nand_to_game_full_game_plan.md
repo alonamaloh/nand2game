@@ -62,6 +62,41 @@ A 16-bit word also holds a full address, so the CPU needs no register pairs: any
 - **Stack, `CALL` / `RET`, `PUSH` / `POP`**: multi-step instructions are exactly what microcode is good at.
 - Scorecard makes the trade-off visible: fancy instructions cost more ticks each.
 
+**Prototyped in `sketches/mk2/`** (`python3 mk2sim.py`). The whole Mk III instruction set fits in **30 microcode words** (`microcode.txt`). Snake runs on it in lockstep with the plain emulator: registers and flags match after every instruction, and all of memory after every frame. A second test program (`modes.asm`) uses every instruction with every addressing mode on both sides.
+
+**The datapath** (given to the player as one 16-bit part; see Act IV):
+
+| Part | Job |
+|---|---|
+| R0–R7 | registers (R6 = SP, R7 = PC) |
+| S bus | the *source* bus: one driver per tick (a register, memory, or nothing) |
+| ALU | A = S bus, B = T. Pass S, pass T, S+1, S−1, S+T, S−T, S AND T |
+| R bus | the *result* bus: the ALU output, to any of: a register, T, IR, MAR, memory |
+| MAR | memory address; loads from the S bus (old value) or the R bus (new value) |
+| T | holds the source operand (the ALU's second input) |
+| IR | the instruction being run |
+| Z, C | flags |
+
+Two buses let one tick read a value, change it and store it. So `(R)+` is a single tick: `Rs -> MAR ; Rs + 1 -> Rs`.
+
+**The trick that keeps microcode short: shared routines.** Every instruction runs the same pieces, chained by *dispatch* (a jump that looks at the instruction's fields):
+
+1. `fetch` (2 ticks): `PC -> MAR ; PC + 1 -> PC`, then `MEM -> IR ; dispatch src`
+2. `src0`–`src3`: get the source operand into T, one routine per mode (1–2 ticks)
+3. `dst1`–`dst3`: put the destination address in MAR (1 tick; register mode skips this)
+4. `OP.r` / `OP.m`: the operation, on a register or on memory (1 tick; `CALL` takes 3)
+
+So the player writes about 10 small routines, not 64 instructions × 16 mode pairs. A constant `#5` needs no routine at all: it is `(PC)+`, handled by `src2`.
+
+**Speed** (measured on the bot's Snake game):
+- 5.1 ticks per instruction on average (4 to 7)
+- 190 ticks per move typical, 491 at most
+- At 10 moves per second: about 2,000 ticks per second typical, 5,000 worst. Fine in JavaScript.
+
+**Microword:** 28 bits, horizontal (one field per control line): S driver 3, ALU op 3, register write 3, load T / IR / MEM 3, MAR 2, flags 2, condition 3, next 3, goto address 6. A condition field gates the writes, so a conditional jump is one tick: `T -> PC ; if Z ; fetch`.
+
+**Microcode editor** (guided mode): a grid, one row per tick and one column per control line, like a player piano. Each row also shows its typed form (`Rs + 1 -> Rs`), and Architect mode can type rows directly. Rows that make no sense (two drivers on the S bus) are refused with a reason.
+
 ### Mk III — the game machine (Act V)
 
 - Mk II plus **memory-mapped I/O**:
@@ -101,7 +136,17 @@ Ring oscillator (build a clock) → SR latch → D latch → DFF (master-slave) 
 Built in the slice as a ramp, one or two new ideas per level: **Playback** (PC4 + ROM16 play a list, one value per Tick) → **Loop the Tape** (first decoded command: JUMP) → **Adding Machine** (decode INIT / STEP / HALT to drive one register, ACC) → **CPU Mk I** (adds CNT and the conditional JNZ; a new board starts from the player's Adding Machine). Then first programs (multiply, divide, Fibonacci). *Pain: 256-word programs, rewiring for every new instruction, copy-pasted code.*
 
 ### Act IV — CPU Mk II, microcode (≈7 levels)
-Micro-sequencer, control ROM, first microcoded instructions → loading and storing anywhere in memory → stack, `CALL` / `RET` → programs with functions (sort, GCD). Architect mode deepens here: design your own instruction set.
+The player builds a small **4-bit datapath** in Act II's manual-datapath level and works its switches by hand. Act IV hands over the full 16-bit Mk II datapath as a ready part, so this act is about writing microcode, not wiring. One new idea per level:
+
+1. **Player piano:** record the switch flips from the manual datapath into a control ROM. That is microcode, and the boring part is gone.
+2. **Fetch:** read the next instruction (`fetch`, 2 ticks).
+3. **First instruction:** `MOV R, R` plus dispatch: `src0` and `MOV.r`.
+4. **Memory modes:** `(R)` and `(R)+`, and the "aha" that `#5` is just `(PC)+`.
+5. **The stack:** `-(R)`. `PUSH` and `POP` come free (they are `MOV`s).
+6. **Arithmetic and flags:** `ADD`, `SUB`, `CMP`, `AND`, on registers and memory.
+7. **Jumps and `CALL`:** conditional writes; `RET` is `MOV (SP)+, PC`.
+
+Then program levels with functions (sort, GCD). Architect mode deepens here: design your own instruction set and microcode.
 
 ### Act V — Mk III and Snake (≈6 levels)
 Memory-mapped I/O, then Snake built from function levels, each with its own test:
@@ -162,10 +207,10 @@ Each with a suggested answer, to be decided:
 1. ~~Build the DFF from NAND?~~ **Decided: yes, and loops are allowed everywhere.** The simulator gives every gate a small delay and moves in time steps: each step, every gate reacts to what its inputs were one step before. Normal circuits settle (the number of steps is their delay). Latches settle and remember. An odd ring of NOT gates never settles: it's a clock. Wires start unknown (`X`) at power-on, so a latch nobody has set reads `X`, and a ring needs a "start" input to begin oscillating. This is a lesson, not a bug. "Never settles" replaces the old "combinational loop" error. Finished chips run as fast blocks (question 2), so the slower stepping only costs time inside the levels that are about loops. New Act II levels: ring oscillator (a clock), SR latch, D latch, master-slave DFF.
 2. ~~Fast models for passed chips.~~ **Decided:** once a chip passes its level, the game checks it against every possible input (cheap at 4 bits; a 4-bit adder has 512 cases). From then on that chip, and its widened 16-bit version, runs as one fast block instead of all its gates. Its NAND count and delay come from the player's own design (fixes the DFF part counting 4 NANDs when the player's flip-flop used 19).
 3. ~~Registers in Mk II/III.~~ **Decided:** 8 registers, R6 = SP, R7 = PC (see §4).
-4. **Separate program ROM or one shared memory?** *Suggestion:* separate in Mk I (simpler), shared from Mk II (bigger programs, data tables next to code).
+4. ~~Separate program ROM or one shared memory?~~ **Decided:** separate in Mk I, shared from Mk II (the prototype's fetch reads the same memory as data).
 5. ~~Instruction format.~~ **Decided:** one 16-bit word (opcode 6 | source 5 | destination 5); constants and addresses follow as extra words read through `(PC)+`.
 6. ~~Which chips can Widen handle?~~ **Decided:** the three shapes in §7: bit-by-bit, chains, and "combine all bits". The level declares the shape; the every-input check proves the small chip right. Anything else stays a level.
-7. **Microcode format in guided mode.** *Suggestion:* one bit per control line ("horizontal"). Easy to read, wasteful, which leaves room for Architect players to optimise.
+7. ~~Microcode format in guided mode.~~ **Decided:** horizontal, 28 bits, one field per control line, shown as a grid with each row's typed form (§4, Mk II).
 8. **Level count and length.** About 35–40 levels in the main campaign. Is that the right size?
 9. **Screen.** 16×16 cells (one word per cell) is enough for Snake. Add a pixel mode only if a post-game game needs it.
 
@@ -174,6 +219,6 @@ Each with a suggested answer, to be decided:
 1. **Phase 1 — Vertical slice (done):** 4-bit editor, 0/1/X logic, touch, ROM editor, real CPU tests, guided + Architect modes, saving. Snake sketch and playable page.
 2. **Phase 2 — Acts I–II:** *(in progress)* Done: gate levels (NOT … DMUX), adders, zero detector, subtractor, 4-bit ALU, ring oscillator, SR / D latch, flip-flop, register; the Act III ramp (Playback, Loop the Tape, Adding Machine) before CPU Mk I; fast blocks, every-input checks, Widen, 16-bit wires. Still to do: counter, small RAM, manual datapath, 16-bit ALU.
 3. **Phase 3 — Act III:** CPU Mk I and first programs.
-4. **Phase 4 — Act IV:** microcoded Mk II, 16-bit addressing, stack and functions.
+4. **Phase 4 — Act IV:** microcoded Mk II, 16-bit addressing, stack and functions. *(Datapath and microcode prototyped in `sketches/mk2/`.)*
 5. **Phase 5 — Act V:** Mk III, I/O, Snake function levels, the final level.
 6. **Phase 6 — Post-game and polish:** Architect challenges, macros / stack machine, achievements, sharing.
