@@ -3338,12 +3338,9 @@
 
   // Blocks can change size after they are drawn (the web fonts arrive late, a value
   // gets wider): redraw the wires then, or they point at where the pins used to be.
-  let wireRedrawQueued = false;
-  const nodeResizeWatch = new ResizeObserver(() => {
-    if (wireRedrawQueued) return;
-    wireRedrawQueued = true;
-    requestAnimationFrame(() => { wireRedrawQueued = false; evaluateAndRedraw(); });
-  });
+  // The browser calls this after layout but before painting, so redrawing right here
+  // (not a frame later) means the old wire positions are never shown.
+  const nodeResizeWatch = new ResizeObserver(() => redrawWires());
 
   // ---- Undo / redo, command style: each step stores only what changed, both ways ----
   // The steps are worked out by comparing the board with the last copy (so no edit can be
@@ -3746,7 +3743,13 @@
       dot.classList.toggle('active-bus', val !== null && bits > 1 && val > 0);
     });
 
-    // Redraw SVG wires (visible path + 22px touch hit path)
+    redrawWires();
+  }
+
+  // SVG wires (visible path + 22px touch hit path), from the pins' current positions.
+  function redrawWires() {
+    if (!state.sim) return;
+    const layer = document.getElementById('node-layer');
     const wireGroup = document.getElementById('wire-group');
     wireGroup.innerHTML = '';
     const readOnly = getCurrentLevel().mode === 'software';
