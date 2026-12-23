@@ -408,6 +408,10 @@
             <option value="2">2 ticks/s</option><option value="6" selected>6 ticks/s</option><option value="20">20 ticks/s</option><option value="100">100 ticks/s</option>
           </select>
         </div>
+        <div id="mc-test-row" class="hidden px-3 pt-2 flex items-center gap-2">
+          <span class="text-[11px] font-mono text-slate-400">Program</span>
+          <select id="mc-test" class="flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-[11px] font-mono text-slate-300" title="Which test program Tick and Run use"></select>
+        </div>
         <div class="px-3 pt-2 flex items-baseline justify-between">
           <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400">Microcode</span>
           <span class="text-[10px] font-mono text-slate-500">one line = one tick</span>
@@ -2013,6 +2017,219 @@ HALT.r: PC - 1 -> PC ; halt
             program: ['MOV R5, SP', 'MOV R0, R5', 'MOV SP, R4', 'MOV R3, R0', 'MOV R1, R3', 'MOV PC, R2', 'HALT'] }
         ]
       }
+    },
+    {
+      id: 30,
+      mode: 'micro',
+      unlocks: false,
+      title: 'Memory',
+      desc: 'Let MOV reach into memory: (R0) means "the word at the address in R0", and (R0)+ also adds 1 to R0 afterwards.',
+      inputs: [], outputs: [], primitives: [],
+      micro: {
+        startFrom: 29,
+        start: (prev) => prev.replace(/\s*$/, '\n') + `
+;; ---- New in this level ----
+;; Sources in memory: get the value into T,
+;; then "dispatch dst".
+src1:   ;; (R): the word at address Rs
+
+src2:   ;; (R)+: the same, and Rs goes up by 1
+
+;; Destinations in memory: put the address
+;; in MAR, then "dispatch op".
+dst1:   ;; (R)
+
+dst2:   ;; (R)+
+
+;; MOV.m: write T into memory at MAR.
+MOV.m:  ;; your tick here
+`,
+        ref: `fetch:  PC -> MAR ; PC + 1 -> PC
+        MEM -> IR ; dispatch src
+
+src0:   Rs -> T ; dispatch dst
+src1:   Rs -> MAR
+        MEM -> T ; dispatch dst
+src2:   Rs -> MAR ; Rs + 1 -> Rs
+        MEM -> T ; dispatch dst
+
+dst1:   Rd -> MAR ; dispatch op
+dst2:   Rd -> MAR ; Rd + 1 -> Rd ; dispatch op
+
+MOV.r:  T -> Rd ; fetch
+MOV.m:  T -> MEM ; fetch
+
+HALT.r: PC - 1 -> PC ; halt
+`,
+        best: 5.1,
+        winText: 'Your MOV can read and write memory, step through lists, and even take numbers from inside the program.',
+        program: ['MOV (R1), R0', 'MOV (R1)+, R2', 'MOV (R1)+, R3', 'HALT'],
+        tests: [
+          { name: 'Read memory', R: [0, 100], data: { 100: [42, 7] }, view: 100, viewRows: 4 },
+          { name: 'Numbers in the program', program: ['MOV #42, R0', 'MOV #1000, R5', 'HALT'] },
+          { name: 'Write memory', R: [5, 101], data: { 100: [0, 0, 0, 0] }, view: 100, viewRows: 5,
+            program: ['MOV R0, (R1)', 'MOV #9, (R1)+', 'MOV R1, (R1)+', 'MOV (R1), (R1)', 'HALT'] },
+          { name: 'Copy a list', at: 20, data: { 100: [3, 1, 4, 0, 0, 0, 0, 0] }, view: 100,
+            program: ['MOV #100, R0', 'MOV #104, R1', 'MOV (R0)+, (R1)+', 'MOV (R0)+, (R1)+', 'MOV (R0)+, (R1)+', 'HALT'] }
+        ]
+      }
+    },
+    {
+      id: 31,
+      mode: 'micro',
+      unlocks: false,
+      title: 'Stack',
+      desc: 'Add the last mode, -(R): first take 1 from R, then use the word at R. With SP it makes a stack: push with -(SP), pop with (SP)+.',
+      inputs: [], outputs: [], primitives: [],
+      micro: {
+        startFrom: 30,
+        start: (prev) => prev.replace(/\s*$/, '\n') + `
+;; ---- New in this level ----
+;; -(R): Rs (or Rd) goes DOWN by 1 first,
+;; and the new value is the address.
+src3:   ;; source -(R): value into T
+
+dst3:   ;; destination -(R): address into MAR
+`,
+        ref: `fetch:  PC -> MAR ; PC + 1 -> PC
+        MEM -> IR ; dispatch src
+
+src0:   Rs -> T ; dispatch dst
+src1:   Rs -> MAR
+        MEM -> T ; dispatch dst
+src2:   Rs -> MAR ; Rs + 1 -> Rs
+        MEM -> T ; dispatch dst
+src3:   Rs - 1 -> Rs, MAR
+        MEM -> T ; dispatch dst
+
+dst1:   Rd -> MAR ; dispatch op
+dst2:   Rd -> MAR ; Rd + 1 -> Rd ; dispatch op
+dst3:   Rd - 1 -> Rd, MAR ; dispatch op
+
+MOV.r:  T -> Rd ; fetch
+MOV.m:  T -> MEM ; fetch
+
+HALT.r: PC - 1 -> PC ; halt
+`,
+        best: 5,
+        winText: 'Push, pop, and lists read backwards: every addressing mode of Mk II works.',
+        program: ['MOV R0, -(SP)', 'MOV R1, -(SP)', 'MOV R2, -(SP)', 'MOV (SP)+, R0', 'MOV (SP)+, R1', 'MOV (SP)+, R2', 'HALT'],
+        tests: [
+          { name: 'Push 3, pop 3', R: [1, 2, 3, 0, 0, 0, 104], data: { 100: [0, 0, 0, 0] }, view: 100, viewRows: 5 },
+          { name: 'A list backwards', at: 20, R: [0, 0, 0, 0, 0, 0, 0], data: { 100: [5, 6, 7, 0, 0, 0] }, view: 100, viewRows: 6,
+            program: ['MOV #103, R0', 'MOV #103, R1', 'MOV -(R0), (R1)+', 'MOV -(R0), (R1)+', 'MOV -(R0), (R1)+', 'HALT'] },
+          { name: 'Swap through the stack', R: [8, 0, 9, 0, 0, 0, 104], data: { 100: [0, 0, 0, 0] }, view: 100, viewRows: 5,
+            program: ['MOV R0, -(SP)', 'MOV R2, -(SP)', 'MOV (SP)+, R0', 'MOV (SP)+, R2', 'HALT'] }
+        ]
+      }
+    },
+    {
+      id: 32,
+      mode: 'micro',
+      unlocks: false,
+      title: 'Arithmetic',
+      desc: 'Add ADD, SUB, CMP and AND, for registers and for memory. They set the flags: Z (the result was 0) and C (a carry, or a borrow).',
+      inputs: [], outputs: [], primitives: [],
+      micro: {
+        startFrom: 31,
+        flags: true,
+        start: (prev) => prev.replace(/\s*$/, '\n') + `
+;; ---- New in this level ----
+;; Add "; flags ZC" to a line to set Z and C
+;; from its ALU result ("flags Z" sets only Z).
+;; 1. MOV sets Z too: add "; flags Z" to
+;;    MOV.r and MOV.m.
+;; 2. The value from the source is in T.
+;;    The destination is Rd (in .r) or MEM
+;;    (in .m). Rd - T means "Rd minus T".
+ADD.r:  ;; Rd + T -> Rd
+ADD.m:  ;; MEM + T -> MEM
+SUB.r:
+SUB.m:
+CMP.r:  ;; like SUB, but keep only the flags
+CMP.m:
+AND.r:  ;; AND always clears C
+AND.m:
+`,
+        ref: `fetch:  PC -> MAR ; PC + 1 -> PC
+        MEM -> IR ; dispatch src
+
+src0:   Rs -> T ; dispatch dst
+src1:   Rs -> MAR
+        MEM -> T ; dispatch dst
+src2:   Rs -> MAR ; Rs + 1 -> Rs
+        MEM -> T ; dispatch dst
+src3:   Rs - 1 -> Rs, MAR
+        MEM -> T ; dispatch dst
+
+dst1:   Rd -> MAR ; dispatch op
+dst2:   Rd -> MAR ; Rd + 1 -> Rd ; dispatch op
+dst3:   Rd - 1 -> Rd, MAR ; dispatch op
+
+MOV.r:  T -> Rd ; flags Z ; fetch
+MOV.m:  T -> MEM ; flags Z ; fetch
+ADD.r:  Rd + T -> Rd ; flags ZC ; fetch
+ADD.m:  MEM + T -> MEM ; flags ZC ; fetch
+SUB.r:  Rd - T -> Rd ; flags ZC ; fetch
+SUB.m:  MEM - T -> MEM ; flags ZC ; fetch
+CMP.r:  Rd - T ; flags ZC ; fetch
+CMP.m:  MEM - T ; flags ZC ; fetch
+AND.r:  Rd & T -> Rd ; flags ZC ; fetch
+AND.m:  MEM & T -> MEM ; flags ZC ; fetch
+
+HALT.r: PC - 1 -> PC ; halt
+`,
+        best: 4.9,
+        winText: 'Your Mk II can do arithmetic, in registers and in memory, and it keeps the flags right.',
+        program: ['MOV #5, R0', 'ADD #3, R0', 'SUB #8, R0', 'SUB #1, R0', 'ADD #1, R0', 'HALT'],
+        tests: [
+          { name: 'Add and subtract', R: [0, 0, 0, 0, 0, 0, 0] },
+          { name: 'Compare', R: [7, 9, 7, 0, 0, 0, 0],
+            program: ['CMP R2, R0', 'CMP R1, R0', 'CMP R0, R1', 'MOV #0, R3', 'HALT'] },
+          { name: 'AND keeps some bits', R: [0x00FF, 0x1234, 0, 0, 0, 0, 0],
+            program: ['AND R0, R1', 'MOV #65535, R2', 'ADD #1, R2', 'AND #0, R1', 'HALT'] },
+          { name: 'Arithmetic in memory', R: [100, 0, 0, 0, 0, 0, 0], data: { 100: [10, 20, 65535, 0] }, view: 100, viewRows: 4,
+            program: ['ADD #5, (R0)', 'SUB (R0)+, (R0)', 'ADD #1, (R0)+', 'ADD #1, (R0)', 'CMP #0, (R0)+', 'AND #12, -(R0)', 'HALT'] }
+        ]
+      }
+    },
+    {
+      id: 33,
+      mode: 'micro',
+      unlocks: false,
+      title: 'Jumps',
+      desc: 'Finish Mk II: jumps that depend on the flags (JZ, JNZ, JC, JNC) and CALL, which remembers where to come back to.',
+      inputs: [], outputs: [], primitives: [],
+      micro: {
+        startFrom: 32,
+        flags: true,
+        start: (prev) => prev.replace(/\s*$/, '\n') + `
+;; ---- New in this level ----
+;; A jump's target is its source, so it is
+;; already in T. To jump, put T into PC.
+;; "; if Z" makes a line's writes happen only
+;; when Z = 1 (also: if NZ, if C, if NC).
+JZ.r:   ;; jump if Z = 1
+JNZ.r:  ;; jump if Z = 0
+JC.r:   ;; jump if C = 1
+JNC.r:  ;; jump if C = 0
+
+;; CALL: push PC (the return address) with
+;; SP going down first, like -(SP). Then jump.
+CALL.r:
+`,
+        get ref() { return MK2_FULL_MICROCODE; },
+        best: 5,
+        winText: 'CPU Mk II is complete! Every instruction works, all in one page of microcode. Next it runs real programs.',
+        program: ['MOV #4, R0', 'MOV #0, R1', 'loop: ADD #3, R1', 'SUB #1, R0', 'JNZ #loop', 'HALT'],
+        tests: [
+          { name: 'Multiply 3 × 4', R: [0, 0, 0, 0, 0, 0, 0] },
+          { name: 'Every jump', R: [0, 0, 0, 0, 0, 0, 0],
+            program: ['MOV #1, R0', 'JZ #99', 'JNZ #a', 'HALT', 'a: SUB #2, R0', 'JNC #99', 'JC #b', 'HALT', 'b: ADD #1, R0', 'JC #c', 'HALT', 'c: JNZ #99', 'JZ #d', 'HALT', 'd: HALT'] },
+          { name: 'Call and return', at: 10, R: [5, 0, 0, 0, 0, 0, 200], data: { 196: [0, 0, 0, 0] }, view: 196, viewRows: 5,
+            program: ['CALL #double', 'CALL #double', 'HALT', 'double: ADD R0, R0', 'MOV (SP)+, PC'] }
+        ]
+      }
     }
   ];
 
@@ -2323,12 +2540,37 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
 
   // A level's machine at the start of a test: registers, then the program at "at".
+  // A test's machine: registers, the program at "at", and data words (t.data = {address: [words]}).
   function mk2Setup(mc, t) {
     const m = mk2New();
     (t.R || []).forEach((v, i) => { m.R[i] = v; });
-    m.R[7] = t.at || 0;
-    (t.program || mc.program).forEach((s, i) => { m.mem[(t.at || 0) + i] = typeof s === 'number' ? s : mk2Word(s); });
+    const at = t.at || 0;
+    m.R[7] = at;
+    mk2Program(t.program || mc.program, at).forEach((w, i) => { m.mem[(at + i) & 0xFFFF] = w; });
+    for (const [a, vals] of Object.entries(t.data || {})) vals.forEach((v, i) => { m.mem[(+a + i) & 0xFFFF] = v & 0xFFFF; });
     return m;
+  }
+
+  // Assembles a small test program into words. Lines may start with "label:", and "#n"
+  // (a number or a label) becomes (PC)+ with n in the next word.
+  function mk2Program(lines, at) {
+    const labels = {}, body = [];
+    let pc = at;
+    for (let s of lines) {
+      if (typeof s !== 'number') {
+        const k = s.match(/^\s*(\w+):\s*(.*)$/);
+        if (k) { labels[k[1]] = pc; s = k[2]; }
+      }
+      body.push(s);
+      pc += typeof s === 'number' ? 1 : 1 + (s.match(/#\w+/g) || []).length;
+    }
+    const value = (n) => {
+      if (/^\d+$/.test(n)) return +n;
+      if (labels[n] === undefined) throw new Error(`unknown label ${n}`);
+      return labels[n];
+    };
+    return body.flatMap(s => typeof s === 'number' ? [s]
+      : [mk2Word(s.replace(/#\w+/g, '(PC)+')), ...(s.match(/#\w+/g) || []).map(x => value(x.slice(1)))]);
   }
 
   // What differs between the microcoded machine and the direct one, or null.
@@ -2362,6 +2604,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         if (mc.check ? k >= mc.count(t) : ref.halted) break;
         if (k >= 200) return { rows, allPass: false, runs, prog, error: 'The program never halted.' };
         const name = mc.check ? mc.program[k] : mk2Disasm(ref.mem[ref.R[7]], ref.mem[(ref.R[7] + 1) & 0xFFFF]);
+        const op = ref ? ref.mem[ref.R[7]] >> 10 : 0;
         const t0 = m.ticks;
         let err = null;
         while (!err) {
@@ -2374,7 +2617,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         if (!bad && mc.check) bad = mc.check(m, k, t, start);
         if (!bad && ref) { mk2RefStep(ref); bad = mk2Diff(m, ref, mc.flags); }
         ticks += m.ticks - t0; instrs++;
-        const right = bad || (mc.check ? `PC = ${m.R[7]}` : mk2Changed(start.R, m.R, mc.flags ? m : null));
+        const right = bad || (mc.check ? `PC = ${m.R[7]}` : mk2Changed(start.R, m.R, mc.flags ? m : null, op >= 8 && op <= 12));
         if (ref) start.R = [...m.R];
         rows.push({ left: `${t.name}: #${k + 1} ${name}`, right, pass: !bad, test: t, ticksAt: m.ticks });
         if (bad) return { rows, allPass: false, runs, prog };
@@ -2384,12 +2627,15 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     return { rows, allPass: true, ticksPer: ticks / instrs, runs, prog };
   }
 
-  // "R2 = 5" for the registers an instruction changed (PC left out unless it jumped).
-  function mk2Changed(before, after, flagsOf) {
+  // "R2 = 5" for the registers an instruction changed. PC is shown after a jump or CALL,
+  // and the flags on levels that check them.
+  function mk2Changed(before, after, flagsOf, isJump) {
     const out = [];
     for (let r = 0; r < 7; r++) if (before[r] !== after[r]) out.push(`${MK2_REGNAME[r]} = ${after[r]}`);
-    if (after[7] !== ((before[7] + 1) & 0xFFFF) && after[7] !== before[7]) out.push(`PC = ${after[7]}`);
-    return out.join(', ') || (after[7] === before[7] ? 'halted' : 'ok');
+    if (isJump) out.push(`PC = ${after[7]}`);
+    else if (after[7] === before[7]) out.push('halted');
+    else if (flagsOf) out.push(`Z ${+flagsOf.z} C ${+flagsOf.c}`);
+    return out.join(', ') || 'ok';
   }
 
   // =========================================================================
@@ -2645,6 +2891,66 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>Verify runs small programs on your machine and on a perfect model of Mk II side by side, and compares every register after each instruction.</p>
       ${hint(`<p><code>src0:   Rs -> T ; dispatch dst</code></p>
         <p><code>MOV.r:  T -> Rd ; fetch</code></p>`)}
+    `,
+    30: `
+      <p>So far MOV only copies between registers. Eight registers isn't much room. Memory has 65,536 words, so let's reach it.</p>
+      ${H('New ways to name an operand')}
+      <p>• <code>(R0)</code>: "the word at the address in R0". If R0 = 100, <code>MOV (R0), R1</code> copies memory[100] into R1. R0 is a <b>pointer</b>: it points at the data.<br>
+      • <code>(R0)+</code>: the same, and afterwards R0 goes up by 1, so it points at the next word. Do it again and you walk through a list.</p>
+      <p>The 2 "mode" bits of each operand say which one it is: 00 is R, 01 is (R), 10 is (R)+. <code>dispatch src</code> already jumps to <code>src1</code> for mode 01 and <code>src2</code> for mode 10. You write the routines.</p>
+      ${H('Your job')}
+      <p>• <code>src1</code> and <code>src2</code>: get the source value into T, then <code>dispatch dst</code>.<br>
+      • <code>dst1</code> and <code>dst2</code>: put the destination <i>address</i> into MAR, then <code>dispatch op</code>. That jumps to <code>MOV.m</code>.<br>
+      • <code>MOV.m</code>: write T into memory, at the address in MAR.</p>
+      <p>Remember the rule from Fetch: MEM shows the word at the address MAR had <i>before</i> this tick. So reading memory takes two ticks: address first, then the value.</p>
+      <p>Use the <b>Program</b> menu at the top to step through each test program. The memory panel now also shows the test's data, with arrows for the registers that point into it.</p>
+      ${hint(`<p><code>src1:   Rs -> MAR</code><br><code>        MEM -> T ; dispatch dst</code></p>
+        <p>For (R)+, the first tick can do two things at once: send Rs to MAR on the S bus, and send Rs + 1 back into Rs on the R bus.</p>
+        <p>One test uses <code>MOV #42, R0</code>, "the number 42". There is no special code for it! The assembler stores it as <code>MOV (PC)+, R0</code> with 42 in the next word. When src2 runs, PC already points at the 42. Reading it moves PC past it, so the next fetch gets the next instruction. Your src2 handles it for free.</p>`)}
+    `,
+    31: `
+      <p>One mode is left: <code>-(R)</code>. It is (R)+ backwards: <b>first</b> R goes down by 1, <b>then</b> the new R is the address.</p>
+      ${H('The stack')}
+      <p>R6 has a second name, <b>SP</b> (stack pointer). Point it just past a free block of memory, and you have a <b>stack</b>, like a pile of plates:</p>
+      <p>• <b>Push</b> <code>MOV R0, -(SP)</code>: SP moves down one word, and R0 goes there. SP now points at the top plate.<br>
+      • <b>Pop</b> <code>MOV (SP)+, R0</code>: read the top plate, then SP moves back up.</p>
+      <p>The last thing you push is the first thing you pop. That's how a function will remember where to come back to.</p>
+      <p>Why does it grow <i>down</i>? Programs and their data start at low addresses and grow up. The stack starts high and grows down. They share the free space in the middle, and neither needs a fixed size. And since SP points right at the top plate, <code>(SP)</code> reads it without popping.</p>
+      ${H('Your job')}
+      <p>Write <code>src3</code> and <code>dst3</code>.</p>
+      ${hint(`<p>The ALU can compute Rs - 1, and the R bus can carry it to more than one place in the same tick: <code>Rs - 1 -> Rs, MAR</code>.</p>`)}
+    `,
+    32: `
+      <p>Time to compute. Four new instructions, each with a register version (<code>.r</code>) and a memory version (<code>.m</code>):</p>
+      <p>• <code>ADD R1, R0</code>: R0 = R0 + R1<br>
+      • <code>SUB R1, R0</code>: R0 = R0 - R1<br>
+      • <code>AND R1, R0</code>: R0 keeps only the bits that are 1 in both<br>
+      • <code>CMP R1, R0</code>: works out R0 - R1 but throws the answer away. Why? For the flags.</p>
+      ${H('Flags')}
+      <p>Flags are two bits that remember something about the last result:</p>
+      <p>• <b>Z</b> (zero): the result was 0. After <code>CMP R1, R0</code>, Z = 1 means R0 and R1 are equal.<br>
+      • <b>C</b> (carry): ADD went past 65,535 and wrapped around, or SUB had to borrow because it took away more than there was. After CMP, C = 1 means R0 is smaller than R1.</p>
+      <p>Add <code>; flags ZC</code> to a line to save Z and C from that line's ALU result. <code>; flags Z</code> saves only Z. Next level, jumps will read them.</p>
+      ${H('Your job')}
+      <p>The source is already in T when your routine starts. The destination is Rd in a <code>.r</code> routine, and MEM in a <code>.m</code> routine (dst1, dst2 and dst3 already put its address in MAR). MOV must set Z too, and AND always clears C.</p>
+      <p>From now on, Verify also checks Z and C after every instruction.</p>
+      ${hint(`<p><code>ADD.r:  Rd + T -> Rd ; flags ZC ; fetch</code><br>
+        <code>ADD.m:  MEM + T -> MEM ; flags ZC ; fetch</code></p>
+        <p>A line doesn't have to write anywhere: <code>Rd - T ; flags ZC</code> only sets the flags. (For AND, the ALU already makes C = 0.)</p>`)}
+    `,
+    33: `
+      <p>The last piece: <b>jumps</b>. Without them a program runs straight down and stops. With them it can loop and make decisions.</p>
+      ${H('The jumps')}
+      <p>• <code>JZ #loop</code>: jump to <code>loop</code> if Z = 1. Otherwise, go on to the next instruction.<br>
+      • <code>JNZ</code> jumps if Z = 0, <code>JC</code> if C = 1, <code>JNC</code> if C = 0.</p>
+      <p>A jump's target is its source operand, so when your routine starts the address is already in T. "Jumping" just means putting T into PC.</p>
+      <p>Add <code>; if Z</code> to a line and its writes only happen when Z = 1 (also <code>if NZ</code>, <code>if C</code>, <code>if NC</code>). It's like a gate on the "load" signal of the registers.</p>
+      ${H('Functions')}
+      <p><code>CALL #double</code> pushes the return address (PC, which already points at the next instruction) onto the stack, then jumps to <code>double</code>. The function ends with <code>MOV (SP)+, PC</code>: pop the return address into PC, which jumps back. That pop is often called <b>RET</b>.</p>
+      ${H('Your job')}
+      <p>Write the four jumps and <code>CALL.r</code>. Then CPU Mk II is complete.</p>
+      ${hint(`<p><code>JZ.r:   T -> PC ; if Z ; fetch</code></p>
+        <p>CALL is a push, like dst3, followed by a jump: <code>SP - 1 -> SP, MAR</code>, then <code>PC -> MEM</code>, then <code>T -> PC ; fetch</code>.</p>`)}
     `,
     // ---- Ring Oscillator ----
     9: `
@@ -5756,7 +6062,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // =========================================================================
   // 12a. MICROCODE VIEW (CPU Mk II levels): editor, diagram, memory, verify
   // =========================================================================
-  const mc = { m: null, prog: null, error: null, last: null, runError: null, timer: null, checks: null };
+  const mc = { m: null, prog: null, error: null, last: null, runError: null, timer: null, checks: null, test: null, testIdx: 0 };
   const mcEditor = () => document.getElementById('mc-editor');
 
   function microSourceFor(level) {
@@ -5782,6 +6088,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('mc-cheat').innerHTML = cheat.map(([k, v]) =>
       `<div class="flex gap-2"><span class="w-11 shrink-0 text-slate-500">${k}</span><span class="text-slate-300 whitespace-pre">${v}</span></div>`).join('')
       + '<div class="text-slate-500 mt-0.5">MEM = memory at MAR. Rs, Rd = registers named in IR. ;; starts a comment.</div>';
+    const tests = level.micro.tests;
+    mc.testIdx = 0;
+    document.getElementById('mc-test-row').classList.toggle('hidden', tests.length < 2);
+    document.getElementById('mc-test').innerHTML = tests.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('');
     mcReset();
   }
 
@@ -5791,7 +6101,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const p = microAssemble(mcEditor().value, level.micro);
     mc.prog = p.error ? null : p;
     mc.error = p.error ? p : null;
-    mc.m = level.micro.setup ? level.micro.setup(level.micro.tests[0]) : mk2Setup(level.micro, level.micro.tests[0]);
+    mc.test = level.micro.tests[mc.testIdx] || level.micro.tests[0];
+    mc.m = level.micro.setup ? level.micro.setup(mc.test) : mk2Setup(level.micro, mc.test);
     mc.last = null;
     mc.runError = null;
     mcDraw();
@@ -6043,6 +6354,18 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         : a === pc ? 'text-slate-100 bg-sky-950/40' : 'text-slate-400';
       html += `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 px-2 py-0.5 rounded ${cls}"><span class="text-right">${marks}</span><span>${a}</span><span>${mcHex(v)}</span><span>${esc(mk2Disasm(v, m.mem[a + 1]))}</span></div>`;
     }
+    // Data the test works on, with the registers that point into it
+    const view = mc.test && mc.test.view;
+    if (view === undefined) return html;
+    html += '<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 text-[10px] text-slate-500 px-2 pt-2 pb-0.5"><span></span><span>ADDR</span><span>HEX</span><span>AS A NUMBER</span></div>';
+    for (let a = view; a < view + (mc.test.viewRows || 8); a++) {
+      const v = m.mem[a];
+      const ptrs = [0, 1, 2, 3, 4, 5, 6].filter(r => m.R[r] === a).map(r => MK2_REGNAME[r]);
+      if (a === m.MAR) ptrs.push('MAR');
+      const marks = ptrs.length ? `<span class="${a === m.MAR ? 'text-amber-300' : 'text-violet-300'}">${ptrs.slice(-2).join(' ')}▸</span>` : '';
+      const cls = a === wroteAt ? 'text-amber-200 bg-amber-950/40' : a === readAt ? 'text-emerald-200 bg-emerald-950/40' : 'text-slate-400';
+      html += `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 px-2 py-0.5 rounded ${cls}"><span class="text-right whitespace-nowrap">${marks}</span><span>${a}</span><span>${mcHex(v)}</span><span>${v}</span></div>`;
+    }
     return html;
   }
 
@@ -6066,6 +6389,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         const tRows = res.rows.filter(r => r.test === t);
         if (!tRows.length) break;
         mc.checks = tests.map((x, j) => ({ left: x.name, st: j < ti ? 'pass' : j === ti ? 'cur' : 'todo' }));
+        mc.test = t;
         mc.m = level.micro.setup ? level.micro.setup(t) : mk2Setup(level.micro, t);
         mc.prog = res.prog; mc.error = null; mc.last = null; mc.runError = null;
         const end = tRows[tRows.length - 1].ticksAt;
@@ -6108,6 +6432,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('mc-step').addEventListener('click', () => { mcStop(); mcStep(); });
     document.getElementById('mc-run').addEventListener('click', mcRun);
     document.getElementById('mc-reset').addEventListener('click', mcReset);
+    document.getElementById('mc-test').addEventListener('change', (e) => { mc.testIdx = +e.target.value; mcReset(); });
     document.getElementById('mc-speed').addEventListener('change', () => { if (mc.timer) { mcStop(); mcRun(); } });
     const ed = mcEditor();
     ed.addEventListener('input', () => {
@@ -6354,6 +6679,39 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       !runMicroTests(MOV1, MOV1.micro.ref.replace('Rs -> T', 'Rd -> T')).allPass || 'passed');
     check('First Instruction: writing Rs instead of Rd fails', () =>
       !runMicroTests(MOV1, MOV1.micro.ref.replace('T -> Rd', 'T -> Rs')).allPass || 'passed');
+    check('Test programs: labels and #n assemble to (PC)+ with the value after', () => {
+      const w = mk2Program(['MOV #5, R0', 'x: JNZ #x', 7], 10);
+      return JSON.stringify(w) === JSON.stringify([mk2Word('MOV (PC)+, R0'), 5, mk2Word('JNZ (PC)+'), 12, 7]) || JSON.stringify(w);
+    });
+    // Act IV levels after First Instruction: each one's answer passes at its best speed, the
+    // whole Mk II microcode passes too, and its start text asks for the first new routine.
+    [[30, 'src1'], [31, 'src3'], [32, 'ADD.r'], [33, 'JZ.r']].forEach(([id, first]) => {
+      const L = levelById(id), prev = levelById(L.micro.startFrom);
+      check(`${L.title}: reference passes in ${L.micro.best} ticks`, () => {
+        const r = runMicroTests(L, L.micro.ref);
+        return (r.allPass && Math.abs(r.ticksPer - L.micro.best) < 0.05) || r.error || (r.allPass ? `ticks ${r.ticksPer}` : failed(r));
+      });
+      check(`${L.title}: the full Mk II microcode passes`, () => runMicroTests(L, MK2_FULL_MICROCODE).allPass || failed(runMicroTests(L, MK2_FULL_MICROCODE)));
+      check(`${L.title}: the start text asks for ${first}`, () => {
+        const r = runMicroTests(L, L.micro.start(prev.micro.ref));
+        return (r.error || '').includes(`"${first}"`) || r.error || 'no error';
+      });
+    });
+    const MEM = levelById(30), STK = levelById(31), ARI = levelById(32), JMP = levelById(33);
+    check('Memory: (R)+ that forgets to add 1 fails', () =>
+      !runMicroTests(MEM, MEM.micro.ref.replace('Rs -> MAR ; Rs + 1 -> Rs', 'Rs -> MAR')).allPass || 'passed');
+    check('Memory: reading MEM in the same tick as setting MAR fails', () =>
+      !runMicroTests(MEM, MEM.micro.ref.replace('src1:   Rs -> MAR\n        MEM -> T', 'src1:   Rs -> MAR ; MEM -> T\n        MEM -> T')).allPass || 'passed');
+    check('Stack: -(R) that uses the old address fails', () =>
+      !runMicroTests(STK, STK.micro.ref.replace('dst3:   Rd - 1 -> Rd, MAR', 'dst3:   Rd -> MAR ; Rd - 1 -> Rd')).allPass || 'passed');
+    check('Arithmetic: MOV without flags fails', () =>
+      !runMicroTests(ARI, ARI.micro.ref.replace('T -> Rd ; flags Z', 'T -> Rd')).allPass || 'passed');
+    check('Arithmetic: CMP that writes its result fails', () =>
+      !runMicroTests(ARI, ARI.micro.ref.replace('CMP.r:  Rd - T ;', 'CMP.r:  Rd - T -> Rd ;')).allPass || 'passed');
+    check('Jumps: JZ that always jumps fails', () =>
+      !runMicroTests(JMP, MK2_FULL_MICROCODE.replace('T -> PC ; if Z ;', 'T -> PC ;')).allPass || 'passed');
+    check('Jumps: CALL that pushes without moving SP fails', () =>
+      !runMicroTests(JMP, MK2_FULL_MICROCODE.replace('SP - 1 -> SP, MAR', 'SP -> MAR')).allPass || 'passed');
     check('Mk II reference step: MOV (R1)+, -(SP) moves memory and both registers', () => {
       const m = mk2New();
       m.R[1] = 100; m.R[6] = 50; m.mem[100] = 7; m.mem[0] = mk2Word('MOV (R1)+, -(SP)');
