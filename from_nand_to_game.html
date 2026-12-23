@@ -3301,9 +3301,8 @@
 
         el.innerHTML = `
           <div class="px-2.5 py-1.5 border-b rounded-t-[8px] flex items-center justify-between gap-2 cursor-grab ${headerCls}" data-drag="${node.id}">
-            ${node.label
-              ? `<span class="text-[11px] font-mono font-bold tracking-tight text-white">${esc(node.label)}</span><span class="text-[9px] font-mono opacity-70">${def.name}</span>`
-              : `<span class="text-[11px] font-mono font-bold tracking-tight">${def.name}</span>`}
+            <span class="text-[11px] font-mono font-bold tracking-tight text-white min-h-[16px]">${node.label ? esc(node.label) : ''}</span>
+            <span class="text-[9px] font-mono opacity-80">${def.name}</span>
           </div>
           <div class="px-1 py-1 flex items-center justify-between gap-1">
             <div class="flex flex-col">${inHtml}</div>
