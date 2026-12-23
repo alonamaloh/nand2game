@@ -5190,9 +5190,22 @@
     window.addEventListener('pointercancel', endPointer);
 
     // Esc: close the result window, else stop making a wire, else drop the selection.
+    // Delete (or Backspace, the Mac's delete key): delete the selected wire or part.
     document.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || verifyAnim.running) return;
-      if (e.target.closest && e.target.closest('input, textarea, select')) return;   // those handle Esc themselves
+      if (verifyAnim.running) return;
+      if (e.target.closest && e.target.closest('input, textarea, select')) return;   // those handle keys themselves
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        const del = document.getElementById('btn-pill-delete');
+        const pillUp = !document.getElementById('selection-pill').classList.contains('hidden');
+        const modalUp = !document.getElementById('result-modal').classList.contains('hidden')
+          || !document.getElementById('rom-modal').classList.contains('hidden');
+        if (state.selectedEntity && pillUp && !modalUp && !del.classList.contains('hidden')) {
+          e.preventDefault();
+          del.click();
+        }
+        return;
+      }
+      if (e.key !== 'Escape') return;
       if (!document.getElementById('result-modal').classList.contains('hidden')) { closeModal(); return; }
       if (state.selectedPin || state.dragOp?.kind === 'wire') {
         clearSelectedPin();
