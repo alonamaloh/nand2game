@@ -3331,8 +3331,19 @@
     }
 
     attachNodeEvents();
+    nodeResizeWatch.disconnect();   // forget the old (replaced) blocks
+    layer.querySelectorAll('.chip-node').forEach(el => nodeResizeWatch.observe(el));
     checkpoint();
   }
+
+  // Blocks can change size after they are drawn (the web fonts arrive late, a value
+  // gets wider): redraw the wires then, or they point at where the pins used to be.
+  let wireRedrawQueued = false;
+  const nodeResizeWatch = new ResizeObserver(() => {
+    if (wireRedrawQueued) return;
+    wireRedrawQueued = true;
+    requestAnimationFrame(() => { wireRedrawQueued = false; evaluateAndRedraw(); });
+  });
 
   // ---- Undo / redo, command style: each step stores only what changed, both ways ----
   // The steps are worked out by comparing the board with the last copy (so no edit can be
