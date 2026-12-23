@@ -1937,6 +1937,7 @@
         start: ';; Every instruction starts here. One line = one tick.\n;; Copy the word at address PC into IR, add 1 to PC,\n;; then end with "fetch" to start over.\nfetch:\n',
         ref: 'fetch:  PC -> MAR ; PC + 1 -> PC\n        MEM -> IR ; fetch\n',
         best: 2,
+        winText: 'Every instruction was fetched in order, and nothing else changed.',
         program: ['MOV R1, R0', 'ADD R2, R0', 'SUB R3, R1', 'CMP R0, R1', 'AND (R4), R2', 'MOV R0, (R5)+'],
         // Each test puts the program at "at" and fetches it all; nothing but PC, MAR, IR, T may change.
         tests: [
@@ -1962,6 +1963,40 @@
         count(t) { return this.program.length; },
         // Free play stops once the program is used up (the next word is 0 = HALT).
         playDone(m) { return m.IR === 0 && m.ended > 0; }
+      }
+    },
+    {
+      id: 29,
+      mode: 'micro',
+      unlocks: false,
+      title: 'First Instruction',
+      desc: 'Make MOV work: after fetch, "dispatch src" jumps to src0 (put Rs into T), then "dispatch dst" jumps to MOV.r (copy T into Rd).',
+      inputs: [], outputs: [], primitives: [],
+      micro: {
+        startFrom: 28,
+        start: (prev) => prev.replace(/\s*$/, '\n') + `
+;; ---- New in this level ----
+;; 1. In fetch, change the last "fetch"
+;;    into "dispatch src".
+;; 2. src0: put the source (Rs) into T,
+;;    then "dispatch dst".
+;; 3. MOV.r: copy T into the destination
+;;    (Rd), then fetch.
+src0:   ;; your tick here
+
+MOV.r:  ;; your tick here
+
+;; Given: HALT stays put and stops.
+HALT.r: PC - 1 -> PC ; halt
+`,
+        ref: 'fetch:  PC -> MAR ; PC + 1 -> PC\n        MEM -> IR ; dispatch src\n\nsrc0:   Rs -> T ; dispatch dst\nMOV.r:  T -> Rd ; fetch\n\nHALT.r: PC - 1 -> PC ; halt\n',
+        best: 4,
+        program: ['MOV R0, R2', 'MOV R1, R0', 'MOV R2, R1', 'HALT'],
+        tests: [
+          { name: 'Swap R0 and R1', R: [5, 9, 0, 0, 0, 0, 0] },
+          { name: 'Every register', at: 30, R: [1, 2, 3, 4, 5, 6, 7],
+            program: ['MOV R5, SP', 'MOV R0, R5', 'MOV SP, R4', 'MOV R3, R0', 'MOV R1, R3', 'MOV PC, R2', 'HALT'] }
+        ]
       }
     }
   ];
@@ -2086,7 +2121,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
 
   function microAssemble(text, opts = {}) {
-    const words = [], labels = {};
+    const words = [], labels = {}, labelLine = {};
     const lines = text.split('\n');
     const fail = (line, error) => ({ error, line });
     for (let i = 0; i < lines.length; i++) {
@@ -2096,6 +2131,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (lm) {
         if (labels[lm[1]] !== undefined) return fail(i, `The label "${lm[1]}" is used twice.`);
         labels[lm[1]] = words.length;
+        labelLine[lm[1]] = i;
         line = lm[2].trim();
         if (!line) continue;
       }
@@ -2154,7 +2190,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (w.next === 'GOTO' && labels[w.target] === undefined) return fail(w.line, `There's no label "${w.target}:".`);
     }
     if (labels.fetch === undefined) return fail(0, 'The microcode needs a "fetch:" label: every instruction starts there.');
-    if (labels.fetch >= words.length) return fail(lines.findIndex(l => /^\s*fetch:/.test(l)), 'Write the ticks of "fetch" after its label.');
+    // A label right before another label (or at the end) has no lines of its own.
+    const names = Object.keys(labels).sort((a, b) => labelLine[a] - labelLine[b]);
+    for (let k = 0; k < names.length; k++) {
+      const n = names[k];
+      if (labels[n] >= words.length || (k + 1 < names.length && labels[names[k + 1]] === labels[n])) {
+        return fail(labelLine[n], `Write the ticks of "${n}" after its label.`);
+      }
+    }
     return { words, labels };
   }
 
@@ -2176,6 +2219,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   function mk2Tick(m, prog) {
     if (m.upc === null) m.upc = prog.labels.fetch;
     const w = prog.words[m.upc];
+    if (!w) {
+      const name = Object.keys(prog.labels).find(k => prog.labels[k] === m.upc);
+      return { error: `The "${name}:" routine has no lines yet.`, w: { text: '', line: 0, cond: 'ALWAYS' }, line: 0, ok: false };
+    }
     const R = m.R;
     const regOf = (sel) => ({ Rs: (m.IR >> 5) & 7, Rd: m.IR & 7, PC: 7, SP: 6 })[sel];
     let s = 0, sReg = null;
@@ -2220,37 +2267,113 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     return info;
   }
 
+  // The instruction set done directly, one whole instruction at a time (sketches/snake/mk3sim.py).
+  // Microcode levels are checked against it, instruction by instruction.
+  function mk2RefStep(m) {
+    const R = m.R, M = 0xFFFF;
+    const w = m.mem[R[7]];
+    R[7] = (R[7] + 1) & M;
+    const op = w >> 10, sm = (w >> 8) & 3, sr = (w >> 5) & 7, dm = (w >> 3) & 3, dr = w & 7;
+    const ea = (mode, r) => {
+      if (mode === 0) return { reg: r };
+      if (mode === 1) return { mem: R[r] };
+      if (mode === 2) { const a = R[r]; R[r] = (a + 1) & M; return { mem: a }; }
+      R[r] = (R[r] - 1) & M;
+      return { mem: R[r] };
+    };
+    const read = (l) => (l.reg !== undefined ? R[l.reg] : m.mem[l.mem]);
+    const write = (l, v) => { if (l.reg !== undefined) R[l.reg] = v & M; else { m.mem[l.mem] = v & M; m.memWrites++; } };
+    if (op === 0) { m.halted = true; R[7] = (R[7] - 1) & M; return; }
+    const sv = read(ea(sm, sr));
+    if (op === 1) { write(ea(dm, dr), sv); m.z = sv === 0; }
+    else if (op >= 2 && op <= 5) {
+      const dl = ea(dm, dr), d = read(dl);
+      let res;
+      if (op === 2) { res = d + sv; m.c = res > M; }
+      else if (op === 5) { res = d & sv; m.c = false; }
+      else { res = d - sv; m.c = d < sv; }
+      res &= M;
+      m.z = res === 0;
+      if (op !== 4) write(dl, res);
+    } else if (op >= 8 && op <= 11) {
+      if ([m.z, !m.z, m.c, !m.c][op - 8]) R[7] = sv;
+    } else if (op === 12) {
+      R[6] = (R[6] - 1) & M; m.mem[R[6]] = R[7]; m.memWrites++; R[7] = sv;
+    } else m.halted = true;
+  }
+
+  function mk2Clone(m) {
+    return { ...m, R: [...m.R], mem: new Uint16Array(m.mem) };
+  }
+
+  // A level's machine at the start of a test: registers, then the program at "at".
+  function mk2Setup(mc, t) {
+    const m = mk2New();
+    (t.R || []).forEach((v, i) => { m.R[i] = v; });
+    m.R[7] = t.at || 0;
+    (t.program || mc.program).forEach((s, i) => { m.mem[(t.at || 0) + i] = typeof s === 'number' ? s : mk2Word(s); });
+    return m;
+  }
+
+  // What differs between the microcoded machine and the direct one, or null.
+  function mk2Diff(m, ref, flags) {
+    for (let r = 0; r < 8; r++) if (m.R[r] !== ref.R[r]) return `${MK2_REGNAME[r]} = ${m.R[r]} (want ${ref.R[r]})`;
+    if (flags && m.z !== ref.z) return `Z = ${+m.z} (want ${+ref.z})`;
+    if (flags && m.c !== ref.c) return `C = ${+m.c} (want ${+ref.c})`;
+    if (m.halted !== ref.halted) return m.halted ? 'halted too early' : 'should have halted';
+    if (m.memWrites || ref.memWrites) {
+      for (let a = 0; a < 65536; a++) if (m.mem[a] !== ref.mem[a]) return `memory[${a}] = ${m.mem[a]} (want ${ref.mem[a]})`;
+    }
+    return null;
+  }
+
   // Runs a microcode level's tests. Rows stop at the first failure.
+  // A level either checks each instruction itself (mc.check), or runs the program
+  // side by side with mk2RefStep until it halts, comparing after every instruction.
   function runMicroTests(level, text) {
     const mc = level.micro;
     const prog = microAssemble(text, mc);
     if (prog.error) return { error: `Line ${prog.line + 1}: ${prog.error}`, rows: [], allPass: false };
-    const rows = [];
+    const rows = [], runs = [];
     let ticks = 0, instrs = 0;
-    const runs = [];
     for (const t of mc.tests) {
-      const m = mc.setup(t);
+      const m = mc.setup ? mc.setup(t) : mk2Setup(mc, t);
+      const ref = mc.check ? null : mk2Clone(m);
       const start = { R: [...m.R] };
-      const n = mc.count(t);
-      const run = { t, steps: [] };
+      const run = { t, pass: false };
       runs.push(run);
-      for (let k = 0; k < n; k++) {
+      for (let k = 0; ; k++) {
+        if (mc.check ? k >= mc.count(t) : ref.halted) break;
+        if (k >= 200) return { rows, allPass: false, runs, prog, error: 'The program never halted.' };
+        const name = mc.check ? mc.program[k] : mk2Disasm(ref.mem[ref.R[7]], ref.mem[(ref.R[7] + 1) & 0xFFFF]);
         const t0 = m.ticks;
         let err = null;
         while (!err) {
           const info = mk2Tick(m, prog);
           if (info.error) err = info.error;
           else if (info.ended) break;
-          else if (m.ticks - t0 > 60) err = 'The instruction never finished: end the routine with "fetch".';
+          else if (m.ticks - t0 > 60) err = 'The instruction never finished: end each routine with "fetch".';
         }
-        const bad = err || mc.check(m, k, t, start);
+        let bad = err;
+        if (!bad && mc.check) bad = mc.check(m, k, t, start);
+        if (!bad && ref) { mk2RefStep(ref); bad = mk2Diff(m, ref, mc.flags); }
         ticks += m.ticks - t0; instrs++;
-        run.steps.push(m.ticks);
-        rows.push({ left: `${t.name}: #${k + 1} ${mc.program[k]}`, right: bad || `PC = ${m.R[7]}`, pass: !bad, test: t, ticksAt: m.ticks });
+        const right = bad || (mc.check ? `PC = ${m.R[7]}` : mk2Changed(start.R, m.R, mc.flags ? m : null));
+        if (ref) start.R = [...m.R];
+        rows.push({ left: `${t.name}: #${k + 1} ${name}`, right, pass: !bad, test: t, ticksAt: m.ticks });
         if (bad) return { rows, allPass: false, runs, prog };
       }
+      run.pass = true;
     }
     return { rows, allPass: true, ticksPer: ticks / instrs, runs, prog };
+  }
+
+  // "R2 = 5" for the registers an instruction changed (PC left out unless it jumped).
+  function mk2Changed(before, after, flagsOf) {
+    const out = [];
+    for (let r = 0; r < 7; r++) if (before[r] !== after[r]) out.push(`${MK2_REGNAME[r]} = ${after[r]}`);
+    if (after[7] !== ((before[7] + 1) & 0xFFFF) && after[7] !== before[7]) out.push(`PC = ${after[7]}`);
+    return out.join(', ') || (after[7] === before[7] ? 'halted' : 'ok');
   }
 
   // =========================================================================
@@ -2487,6 +2610,22 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>Press <b>Tick</b> to run one line at a time. The diagram lights up the paths each tick uses. It can be done in 2 ticks.</p>
       ${hint(`<p>Memory reads the address that's in MAR, and MAR only changes at the end of a tick. So put PC into MAR on one tick, and read MEM into IR on the next.</p>
         <p>The ALU is free on the first tick, so <code>PC + 1 -> PC</code> can ride along.</p>`)}
+    `,
+    // ---- First Instruction (CPU Mk II) ----
+    29: `
+      <p>Your machine can fetch instructions, but it ignores them. Time to make one work: <code>MOV R1, R0</code>, "copy R1 into R0".</p>
+      ${H('Inside an instruction')}
+      <p>An instruction word has three parts: <b>what to do</b> (MOV), a <b>source</b> (where the value comes from, here R1) and a <b>destination</b> (where it goes, here R0).</p>
+      <p>In microcode, <code>Rs</code> means "the source register named in IR" and <code>Rd</code> means "the destination register named in IR". So one routine works for every register: for <code>MOV R1, R0</code>, Rs is R1 and Rd is R0.</p>
+      ${H('Dispatch')}
+      <p>Later, sources and destinations can also be in memory, so each kind gets its own short routine. <code>dispatch</code> picks the right one by looking at IR:</p>
+      <p>• <code>dispatch src</code>: a register source goes to <code>src0</code>. Its job is to put the source value into T.<br>
+      • <code>dispatch dst</code>: with a register destination, it goes straight to the instruction's own routine, <code>MOV.r</code>. That routine does the work and ends with <code>fetch</code>.</p>
+      ${H('Your job')}
+      <p>Change the end of your fetch to <code>dispatch src</code>, then write <code>src0</code> and <code>MOV.r</code>. One tick each is enough.</p>
+      <p>Verify runs small programs on your machine and on a perfect model of Mk II side by side, and compares every register after each instruction.</p>
+      ${hint(`<p><code>src0:   Rs -> T ; dispatch dst</code></p>
+        <p><code>MOV.r:  T -> Rd ; fetch</code></p>`)}
     `,
     // ---- Ring Oscillator ----
     9: `
@@ -5603,7 +5742,11 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
   function microSourceFor(level) {
     state.microSaved = state.microSaved || {};
-    return state.microSaved[level.id] ?? (level.micro.startFrom && state.microSaved[level.micro.startFrom]) ?? level.micro.start;
+    if (state.microSaved[level.id] !== undefined) return state.microSaved[level.id];
+    const st = level.micro.start;
+    if (typeof st !== 'function') return st;
+    const from = levelById(level.micro.startFrom);
+    return st(state.microSaved[from.id] ?? from.micro.ref);
   }
 
   function enterMicroLevel(level) {
@@ -5629,7 +5772,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const p = microAssemble(mcEditor().value, level.micro);
     mc.prog = p.error ? null : p;
     mc.error = p.error ? p : null;
-    mc.m = level.micro.setup(level.micro.tests[0]);
+    mc.m = level.micro.setup ? level.micro.setup(level.micro.tests[0]) : mk2Setup(level.micro, level.micro.tests[0]);
     mc.last = null;
     mc.runError = null;
     mcDraw();
@@ -5656,7 +5799,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const hz = +document.getElementById('mc-speed').value;
     const level = getCurrentLevel();
     mc.timer = setInterval(() => {
-      if (!mcStep() || (level.micro.playDone && level.micro.playDone(mc.m))) mcStop();
+      if (!mcStep() || mc.m.halted || (level.micro.playDone && level.micro.playDone(mc.m))) mcStop();
     }, 1000 / hz);
     document.getElementById('mc-run').textContent = 'Stop';
   }
@@ -5790,7 +5933,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         const tRows = res.rows.filter(r => r.test === t);
         if (!tRows.length) break;
         mc.checks = tests.map((x, j) => ({ left: x.name, st: j < ti ? 'pass' : j === ti ? 'cur' : 'todo' }));
-        mc.m = level.micro.setup(t);
+        mc.m = level.micro.setup ? level.micro.setup(t) : mk2Setup(level.micro, t);
         mc.prog = res.prog; mc.error = null; mc.last = null; mc.runError = null;
         const end = tRows[tRows.length - 1].ticksAt;
         const delay = Math.max(15, Math.min(160, Math.round(1300 / end)));
@@ -5802,7 +5945,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
           if (info.error) { mc.runError = info.error; break; }
           if (!verifyAnim.skip) { mcDraw(); await vSleep(delay); }
         }
-        const passed = tRows.every(r => r.pass) && tRows.length === level.micro.count(t);
+        const passed = res.runs[ti] && res.runs[ti].pass;
         mc.checks[ti].st = passed ? 'pass' : 'fail';
         mcDraw();
         if (!passed) break;
@@ -5817,7 +5960,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const tp = Math.round(res.ticksPer * 10) / 10, best = level.micro.best;
       const speed = tp <= best ? `That's as fast as it gets.` : `It works! It can be done in ${best}.`;
       showModal(`${level.title} Works!`, `
-        <div class="text-emerald-300">Every instruction was fetched in order, and nothing else changed.</div>
+        <div class="text-emerald-300">${esc(level.micro.winText || 'After every instruction, your machine matched the model Mk II exactly.')}</div>
         <div class="p-2.5 rounded-lg bg-slate-950 border border-emerald-700/70 text-slate-200">Your routine takes <b class="text-sky-300">${tp} ticks</b> per instruction. ${speed}</div>
         ${rowsHtml}`, state.currentLevelIdx < LEVELS.length - 1);
     } else {
@@ -6062,6 +6205,28 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     check('Fetch: two values on the S bus is an error', () => /S bus/.test(runMicroTests(FETCH, 'fetch: PC -> MAR ; MEM -> IR ; fetch').error || '') || 'no error');
     check('Fetch: no "fetch" at the end never finishes', () => /past the last line/.test(failed(runMicroTests(FETCH, 'fetch: PC -> MAR ; PC + 1 -> PC\nMEM -> IR'))) || 'no error');
     check('Fetch: dispatch is not allowed yet', () => /dispatch/.test(runMicroTests(FETCH, 'fetch: PC -> MAR ; PC + 1 -> PC\nMEM -> IR ; dispatch src').error || '') || 'allowed');
+    const MOV1 = levelById(29);
+    check('First Instruction: reference passes in 4 ticks', () => {
+      const r = runMicroTests(MOV1, MOV1.micro.ref);
+      return (r.allPass && r.ticksPer === 4) || r.error || failed(r);
+    });
+    check('First Instruction: the full Mk II microcode passes too', () => runMicroTests(MOV1, MK2_FULL_MICROCODE).allPass || failed(runMicroTests(MOV1, MK2_FULL_MICROCODE)));
+    check('First Instruction: the start text (from the Fetch answer) says what to fill in', () => {
+      const r = runMicroTests(MOV1, MOV1.micro.start(FETCH.micro.ref));
+      return /src0/.test(r.error || '') || r.error || 'no error';
+    });
+    check('First Instruction: fetch without dispatch fails', () =>
+      !runMicroTests(MOV1, MOV1.micro.ref.replace('dispatch src', 'fetch')).allPass || 'passed');
+    check('First Instruction: reading Rd instead of Rs fails', () =>
+      !runMicroTests(MOV1, MOV1.micro.ref.replace('Rs -> T', 'Rd -> T')).allPass || 'passed');
+    check('First Instruction: writing Rs instead of Rd fails', () =>
+      !runMicroTests(MOV1, MOV1.micro.ref.replace('T -> Rd', 'T -> Rs')).allPass || 'passed');
+    check('Mk II reference step: MOV (R1)+, -(SP) moves memory and both registers', () => {
+      const m = mk2New();
+      m.R[1] = 100; m.R[6] = 50; m.mem[100] = 7; m.mem[0] = mk2Word('MOV (R1)+, -(SP)');
+      mk2RefStep(m);
+      return (m.R[1] === 101 && m.R[6] === 49 && m.mem[49] === 7 && m.R[7] === 1) || JSON.stringify(m.R);
+    });
     check('SR latch reads X until it is first set', () => {
       const sim = compileNetlist(levelById(10).refSolution());
       return sim.evaluate({ SET: 0, RESET: 0 }).Q === null || 'not X';
