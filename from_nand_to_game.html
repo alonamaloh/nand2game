@@ -338,6 +338,7 @@
             <div class="w-px h-4 bg-slate-700 hidden sm:block"></div>
           </div>
           <div class="flex items-center gap-1">
+            <button id="btn-snap" class="px-2 h-7 rounded border text-[11px]" title="Snap parts to the grid when you move them (hold Alt to place one freely)">Snap</button>
             <button id="btn-zoom-out" class="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold" title="Zoom Out">-</button>
             <button id="btn-zoom-fit" class="px-2 h-7 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px]" title="Fit Circuit">Fit</button>
             <button id="btn-zoom-in" class="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold" title="Zoom In">+</button>
@@ -2804,7 +2805,23 @@
   // =========================================================================
   function applyViewTransform() {
     const vp = document.getElementById('board-viewport');
-    vp.style.transform = `translate(${state.view.x}px, ${state.view.y}px) scale(${state.view.scale})`;
+    const { x, y, scale } = state.view;
+    vp.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+    // The grid moves and zooms with the parts, so snapped parts sit on its lines.
+    const bg = document.getElementById('circuit-board').style;
+    const a = GRID * scale, b = GRID * 5 * scale;
+    bg.backgroundSize = `${a}px ${a}px, ${a}px ${a}px, ${b}px ${b}px, ${b}px ${b}px`;
+    bg.backgroundPosition = `${x}px ${y}px`;
+  }
+
+  // ---- Snap to grid (on by default; hold Alt while dragging to place freely) ----
+  const GRID = 20;
+  const snap = (v, free) => (state.snapOn === false || free ? Math.round(v) : Math.round(v / GRID) * GRID);
+  function refreshSnapButton() {
+    const b = document.getElementById('btn-snap');
+    const on = state.snapOn !== false;
+    b.className = `px-2 h-7 rounded border text-[11px] ${on ? 'bg-sky-900/60 border-sky-600 text-sky-200' : 'bg-slate-800 border-slate-700 text-slate-400 hover:bg-slate-700'}`;
+    b.textContent = on ? 'Snap: on' : 'Snap: off';
   }
 
   function clientToWorld(clientX, clientY) {
@@ -3406,8 +3423,8 @@
     const node = {
       id,
       type,
-      x: Math.max(30, Math.round(center.x - 60 + jitter)),
-      y: Math.max(30, Math.round(center.y - 40 + jitter))
+      x: Math.max(20, snap(center.x - 60 + jitter)),
+      y: Math.max(20, snap(center.y - 40 + jitter))
     };
     if (type === 'CONST4') node.config = { val: 1 };
     state.board.nodes.push(node);
@@ -5003,6 +5020,7 @@
       isaTable: state.isaTable,
       dffNands: state.dffNands || null,
       soundOn: state.soundOn !== false,
+      snapOn: state.snapOn !== false,
       seenBriefs: state.seenBriefs || {},
       architectUnlocked: state.architectUnlocked,
       architectMode: state.architectMode,
@@ -5038,6 +5056,7 @@
       if (Array.isArray(d.isaTable)) state.isaTable = d.isaTable;
       if (Number.isInteger(d.dffNands)) state.dffNands = d.dffNands;
       if (d.soundOn === false) state.soundOn = false;
+      if (d.snapOn === false) state.snapOn = false;
       if (d.seenBriefs && typeof d.seenBriefs === 'object') state.seenBriefs = d.seenBriefs;
       state.architectUnlocked = !!d.architectUnlocked || !!(d.solved && d.solved[8]); // older saves
       state.architectMode = state.architectUnlocked && !!d.architectMode;
@@ -5464,6 +5483,11 @@
     // Top bar actions
     document.getElementById('btn-verify').addEventListener('click', () => runVerification());
     document.getElementById('btn-undo').addEventListener('click', () => undoRedo(true));
+    document.getElementById('btn-snap').addEventListener('click', () => {
+      state.snapOn = state.snapOn === false;
+      refreshSnapButton();
+      persist();
+    });
     document.getElementById('btn-redo').addEventListener('click', () => undoRedo(false));
     document.getElementById('verify-shield').addEventListener('pointerdown', () => { verifyAnim.skip = true; });
     document.addEventListener('keydown', (e) => {
@@ -5700,8 +5724,8 @@
         const dx = (e.clientX - state.dragOp.startX) / state.view.scale;
         const dy = (e.clientY - state.dragOp.startY) / state.view.scale;
         if (Math.hypot(dx, dy) > 4) state.dragOp.moved = true;
-        state.dragOp.node.x = Math.max(10, Math.round(state.dragOp.origX + dx));
-        state.dragOp.node.y = Math.max(10, Math.round(state.dragOp.origY + dy));
+        state.dragOp.node.x = Math.max(0, snap(state.dragOp.origX + dx, e.altKey));
+        state.dragOp.node.y = Math.max(0, snap(state.dragOp.origY + dy, e.altKey));
         state.dragOp.el.style.left = `${state.dragOp.node.x}px`;
         state.dragOp.el.style.top = `${state.dragOp.node.y}px`;
         evaluateAndRedraw();
@@ -5822,6 +5846,7 @@
     refreshLevelSelect();
     refreshArchitectButton();
     refreshSoundButton();
+    refreshSnapButton();
     let startIdx = state.currentLevelIdx;
     const lp = parseInt(params.get('level'), 10);
     if (lp >= 1 && lp <= LEVELS.length) startIdx = lp - 1;
