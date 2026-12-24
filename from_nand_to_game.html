@@ -8714,7 +8714,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
   function codeCheck(level, k, words, prog) {
     const t = level.micro.tests[k], at = t.at || 0, rows = [];
-    let ticks = 0;
+    let ticks = 0, wrongAt = null;   // wrongAt: the address of the first line that isn't what the text says
     const log = { ran: new Set(), r0: [], top: 0 };   // first run: instructions that ran, changes to R0, words used
     if (t.exact) {   // line by line: is it what the text says?
       const say = (w, nums) => mk2Disasm(w) + (nums.length ? ` and ${nums.join(', ')}` : '');
@@ -8724,7 +8724,9 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         const n = 1 + (line.match(/#\w+/g) || []).length, a = i;
         i += n;
         const mine = say(words[a], [...words.slice(a + 1, i)]);
-        rows.push({ left: line, right: `yours: ${mine}`, pass: mine === say(want[a], want.slice(a + 1, i)) });
+        const pass = mine === say(want[a], want.slice(a + 1, i));
+        if (!pass) wrongAt = wrongAt ?? at + a;
+        rows.push({ left: line, right: `yours: ${mine}`, pass });
       }
     }
     for (const [ri, run] of t.runs.entries()) {
@@ -8752,7 +8754,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (m.halted) rows.push(...t.goals(m, run, log).map(([left, pass, right]) => ({ left: `${more}${left}`, right, pass })));
       if (rows.some(r => !r.pass)) break;
     }
-    return { rows, ticks, log, pass: rows.every(r => r.pass) };
+    return { rows, ticks, log, wrongAt, pass: rows.every(r => r.pass) };
   }
   // The first task that isn't right yet (or the number of tasks).
   function codeNext(level, text, prog) {
@@ -8845,6 +8847,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     if (document.getElementById('mc-code').dataset.task !== `${level.id}:${mc.testIdx}`) codeBuild();
     mcDraw();
   }
+  // The machine is about to start the wrong line: from here, Tick shows what goes wrong.
+  const codeAtWrong = (res) => res.wrongAt !== null && mc.m.R[7] === res.wrongAt && (!mc.last || mc.last.ended);
   async function codeVerify(level, opts) {
     mcReset();
     const k = mc.testIdx, t = level.micro.tests[k], res = codeCheck(level, k, codeWords(level, mcEditor().value, k), mc.code);
@@ -8852,9 +8856,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     verifyAnim.skip = !!opts.instant;
     try {   // show the first run on the diagram
       const delay = Math.max(15, Math.min(160, Math.round(2000 / Math.max(1, res.ticks))));
-      while (!verifyAnim.skip && !mc.m.halted && mc.m.ticks < Math.min(res.ticks, 130)) {
+      while ((!verifyAnim.skip || res.wrongAt !== null) && !mc.m.halted && !codeAtWrong(res) && mc.m.ticks < Math.min(res.ticks, 130)) {
         mc.last = mk2Tick(mc.m, mc.prog);
         if (mc.last.error) { mc.runError = mc.last.error; break; }
+        if (verifyAnim.skip) continue;
         mcDraw();
         await vSleep(delay);
       }
@@ -8866,7 +8871,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const rows = `<div class="space-y-1.5">${testRowsHtml(res.rows)}</div>`;
     if (!res.pass) {
       tryFailed(level);
-      showModal('Not Yet', rows, false);
+      showModal('Not Yet', `${codeAtWrong(res) ? '<div class="font-sans text-sm text-sky-200">The machine stopped just before the wrong line. Close this window and press <b>Tick</b> to watch what it does.</div>' : ''}${rows}`, false);
       return;
     }
     const win = `<div class="font-sans text-sm text-slate-200 space-y-2"><p>${typeof t.win === 'function' ? t.win(res.log) : t.win}</p></div>`, next = codeNext(level, mcEditor().value, mc.code);
