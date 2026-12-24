@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>From NAND to Game — Vertical Slice</title>
+  <title>From NAND to Game</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -169,6 +169,15 @@
     #mc-diagram .hand:focus-visible { outline: none; stroke: #38bdf8; stroke-width: 2.5; }
     #mc-diagram .hand.from { stroke: #f472b6; stroke-width: 3; }
 
+    @media (max-width: 767px) {
+      #micro-section.hand-mode > div { display: contents; }
+      #micro-section.hand-mode > div > * { order: 9; flex: none; }
+      #micro-section.hand-mode > div > :first-child { order: 1; position: sticky; top: 0; z-index: 5; background: #0f172a; }
+      #micro-section.hand-mode #mc-caption { order: 2; position: static; padding: 8px 12px 0; }
+      #micro-section.hand-mode #mc-diagram { order: 3; }
+      #micro-section.hand-mode #mc-hand { order: 4; min-height: 0; }
+      #micro-section.hand-mode #mc-checks { order: 5; }
+    }
     .level-fresh { border-color: #fbbf24 !important; animation: level-fresh 1.4s ease-in-out infinite; }
     @keyframes level-fresh { 50% { box-shadow: 0 0 16px 2px rgba(251, 191, 36, 0.65); } }
     @media (prefers-reduced-motion: reduce) { .level-fresh { animation: none; box-shadow: 0 0 12px rgba(251, 191, 36, 0.6); } }
@@ -256,7 +265,7 @@
         </div>
         <div class="hidden lg:block leading-tight">
           <div class="font-bold text-sm text-slate-100 tracking-tight">From NAND to Game</div>
-          <div class="text-[10px] font-mono text-sky-400">Vertical Slice Prototype</div>
+          <div class="text-[10px] font-mono text-sky-400">Build a computer. Play Snake.</div>
         </div>
       </div>
 
@@ -304,8 +313,8 @@
   </header>
 
   <!-- LEVEL GOAL / WIRING GUIDANCE BANNER -->
-  <div id="goal-banner" class="bg-slate-900/75 border-b border-slate-800/80 px-3 sm:px-4 py-1.5 flex items-center justify-between gap-3 text-xs shrink-0">
-    <div class="flex items-center gap-2 min-w-0">
+  <div id="goal-banner" class="bg-slate-900/75 border-b border-slate-800/80 px-3 sm:px-4 py-1.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-3 gap-y-1.5 text-xs shrink-0">
+    <div class="flex items-center gap-2 min-w-0 w-full sm:w-auto">
       <span id="level-badge" class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[10px] font-bold uppercase shrink-0">HW</span>
       <button id="btn-level-brief" class="min-w-0 flex items-center gap-1.5 text-left group" title="Read the full explanation"><span id="level-desc" class="text-slate-300 truncate group-hover:text-white"></span><span class="shrink-0 px-1.5 py-0.5 rounded bg-sky-600/30 border border-sky-500/50 text-sky-200 text-[10px] font-semibold group-hover:bg-sky-600/60">More&nbsp;&rsaquo;</span></button>
     </div>
@@ -1756,6 +1765,43 @@
       refAsm: REF_ASM
     },
     {
+      id: 42,
+      mode: 'hardware',
+      chipName: 'PICK',
+      widen: { kind: 'bitwise', shared: ['S1', 'S0'], names: { 4: 'PICK4', 16: 'PICK16' } },
+      spec: (i) => ({ OUT: [i.D0, i.D1, i.D2, i.D3][i.S1 * 2 + i.S0] }),
+      title: 'Four-Way Switch (PICK)',
+      desc: 'A bigger MUX: S1 S0 pick which of four inputs goes to OUT. 00 picks D0, 01 picks D1, 10 picks D2, 11 picks D3.',
+      inputs: ['D0', 'D1', 'D2', 'D3', 'S1', 'S0'].map(name => ({ name, bits: 1 })),
+      outputs: [{ name: 'OUT', bits: 1 }],
+      primitives: ['NAND', 'GND', 'VCC'],
+      tests: [
+        { inputs: { D0: 1, D1: 0, D2: 0, D3: 0, S1: 0, S0: 0 }, expected: { OUT: 1 } },
+        { inputs: { D0: 0, D1: 1, D2: 0, D3: 0, S1: 0, S0: 1 }, expected: { OUT: 1 } },
+        { inputs: { D0: 0, D1: 0, D2: 1, D3: 0, S1: 1, S0: 0 }, expected: { OUT: 1 } },
+        { inputs: { D0: 0, D1: 0, D2: 0, D3: 1, S1: 1, S0: 1 }, expected: { OUT: 1 } },
+        { inputs: { D0: 1, D1: 0, D2: 1, D3: 1, S1: 0, S0: 1 }, expected: { OUT: 0 } },
+        { inputs: { D0: 1, D1: 1, D2: 0, D3: 1, S1: 1, S0: 0 }, expected: { OUT: 0 } }
+      ],
+      refSolution: () => {
+        const n = (id, type, x, y, extra = {}) => ({ id, type, x, y, ...extra });
+        const w = (from, fromPin, to, toPin) => ({ from, fromPin, to, toPin });
+        return {
+          nodes: [
+            ...['D0', 'D1', 'D2', 'D3', 'S1', 'S0'].map((nm, i) => n(`in_${nm}`, 'INPUT', 60, 40 + i * 110, { pinName: nm, bits: 1 })),
+            n('lo', 'MUX', 320, 80), n('hi', 'MUX', 320, 300), n('out', 'MUX', 560, 190),
+            n('out_OUT', 'OUTPUT', 800, 210, { pinName: 'OUT', bits: 1 })
+          ],
+          wires: [
+            w('in_D0', 'OUT', 'lo', 'A'), w('in_D1', 'OUT', 'lo', 'B'), w('in_S0', 'OUT', 'lo', 'SEL'),
+            w('in_D2', 'OUT', 'hi', 'A'), w('in_D3', 'OUT', 'hi', 'B'), w('in_S0', 'OUT', 'hi', 'SEL'),
+            w('lo', 'OUT', 'out', 'A'), w('hi', 'OUT', 'out', 'B'), w('in_S1', 'OUT', 'out', 'SEL'),
+            w('out', 'OUT', 'out_OUT', 'IN')
+          ]
+        };
+      }
+    },
+    {
       id: 19,
       mode: 'hardware',
       chipName: 'ALU4',
@@ -1804,10 +1850,9 @@
             n('c0', 'CONST4', 220, 900, { config: { val: 0 } }), n('c1', 'CONST4', 220, 1000, { config: { val: 1 } }),
             n('add', 'ADD4', 240, 20), n('sub', 'SUB4', 240, 170), n('inc', 'ADD4', 240, 300), n('dec', 'SUB4', 240, 450),
             n('and', 'AND4', 240, 580), n('or', 'OR4', 240, 710),
-            n('mAr0', 'MUX4', 470, 40), n('mAr1', 'MUX4', 470, 300), n('mLg0', 'MUX4', 470, 540), n('mLg1', 'MUX4', 470, 760),
-            n('mAr', 'MUX4', 680, 160), n('mLg', 'MUX4', 680, 640), n('mOut', 'MUX4', 880, 400),
+            n('mAr', 'PICK4', 560, 120, { label: 'ARITH' }), n('mLg', 'PICK4', 560, 520, { label: 'LOGIC' }), n('mOut', 'MUX4', 840, 340),
             n('z', 'EQ0', 1080, 300),
-            n('cAr0', 'MUX', 680, 900), n('cAr1', 'MUX', 680, 1040), n('cm', 'MUX', 880, 960),
+            n('cm', 'PICK', 560, 860, { label: 'CARRY' }),
             n('nop2', 'NOT', 880, 1100), n('cand', 'AND', 1080, 1000),
             n('out_OUT', 'OUTPUT', 1260, 420, { pinName: 'OUT', bits: 4 }),
             n('out_Z', 'OUTPUT', 1260, 300, { pinName: 'Z', bits: 1 }),
@@ -1820,17 +1865,11 @@
             w('in_A', 'OUT', 'dec', 'A'), w('c1', 'OUT', 'dec', 'B'),
             w('in_A', 'OUT', 'and', 'A'), w('in_B', 'OUT', 'and', 'B'),
             w('in_A', 'OUT', 'or', 'A'), w('in_B', 'OUT', 'or', 'B'),
-            w('add', 'SUM', 'mAr0', 'A'), w('sub', 'OUT', 'mAr0', 'B'), w('in_OP0', 'OUT', 'mAr0', 'SEL'),
-            w('inc', 'SUM', 'mAr1', 'A'), w('dec', 'OUT', 'mAr1', 'B'), w('in_OP0', 'OUT', 'mAr1', 'SEL'),
-            w('in_A', 'OUT', 'mLg0', 'A'), w('in_B', 'OUT', 'mLg0', 'B'), w('in_OP0', 'OUT', 'mLg0', 'SEL'),
-            w('and', 'OUT', 'mLg1', 'A'), w('or', 'OUT', 'mLg1', 'B'), w('in_OP0', 'OUT', 'mLg1', 'SEL'),
-            w('mAr0', 'OUT', 'mAr', 'A'), w('mAr1', 'OUT', 'mAr', 'B'), w('in_OP1', 'OUT', 'mAr', 'SEL'),
-            w('mLg0', 'OUT', 'mLg', 'A'), w('mLg1', 'OUT', 'mLg', 'B'), w('in_OP1', 'OUT', 'mLg', 'SEL'),
+            w('add', 'SUM', 'mAr', 'D0'), w('sub', 'OUT', 'mAr', 'D1'), w('inc', 'SUM', 'mAr', 'D2'), w('dec', 'OUT', 'mAr', 'D3'), w('in_OP1', 'OUT', 'mAr', 'S1'), w('in_OP0', 'OUT', 'mAr', 'S0'),
+            w('in_A', 'OUT', 'mLg', 'D0'), w('in_B', 'OUT', 'mLg', 'D1'), w('and', 'OUT', 'mLg', 'D2'), w('or', 'OUT', 'mLg', 'D3'), w('in_OP1', 'OUT', 'mLg', 'S1'), w('in_OP0', 'OUT', 'mLg', 'S0'),
             w('mAr', 'OUT', 'mOut', 'A'), w('mLg', 'OUT', 'mOut', 'B'), w('in_OP2', 'OUT', 'mOut', 'SEL'),
             w('mOut', 'OUT', 'out_OUT', 'IN'), w('mOut', 'OUT', 'z', 'IN'), w('z', 'Z', 'out_Z', 'IN'),
-            w('add', 'COUT', 'cAr0', 'A'), w('sub', 'C', 'cAr0', 'B'), w('in_OP0', 'OUT', 'cAr0', 'SEL'),
-            w('inc', 'COUT', 'cAr1', 'A'), w('dec', 'C', 'cAr1', 'B'), w('in_OP0', 'OUT', 'cAr1', 'SEL'),
-            w('cAr0', 'OUT', 'cm', 'A'), w('cAr1', 'OUT', 'cm', 'B'), w('in_OP1', 'OUT', 'cm', 'SEL'),
+            w('add', 'COUT', 'cm', 'D0'), w('sub', 'C', 'cm', 'D1'), w('inc', 'COUT', 'cm', 'D2'), w('dec', 'C', 'cm', 'D3'), w('in_OP1', 'OUT', 'cm', 'S1'), w('in_OP0', 'OUT', 'cm', 'S0'),
             w('in_OP2', 'OUT', 'nop2', 'A'), w('cm', 'OUT', 'cand', 'A'), w('nop2', 'OUT', 'cand', 'B'),
             w('cand', 'OUT', 'out_C', 'IN')
           ]
@@ -1874,15 +1913,15 @@
             inp('OP2', 1, 30, 760), inp('OP1', 1, 30, 860), inp('OP0', 1, 30, 960),
             inp('LD0', 1, 30, 40), inp('LD1', 1, 30, 140), inp('LDT', 1, 30, 240),
             n('r0', 'REG4', 760, 60, { label: 'R0' }), n('r1', 'REG4', 760, 260, { label: 'R1' }), n('t', 'REG4', 760, 460, { label: 'T' }),
-            n('m0', 'MUX4', 260, 420), n('m1', 'MUX4', 260, 600),
+            n('m1', 'PICK4', 260, 460, { label: 'A' }),
             n('alu', 'ALU4', 500, 560),
             n('out_R0', 'OUTPUT', 1000, 80, { pinName: 'R0', bits: 4 }),
             n('out_R1', 'OUTPUT', 1000, 280, { pinName: 'R1', bits: 4 }),
             n('out_T', 'OUTPUT', 1000, 480, { pinName: 'T', bits: 4 })
           ],
           wires: [
-            w('r0', 'OUT', 'm0', 'A'), w('r1', 'OUT', 'm0', 'B'), w('in_S0', 'OUT', 'm0', 'SEL'),
-            w('m0', 'OUT', 'm1', 'A'), w('in_IN', 'OUT', 'm1', 'B'), w('in_S1', 'OUT', 'm1', 'SEL'),
+            w('r0', 'OUT', 'm1', 'D0'), w('r1', 'OUT', 'm1', 'D1'), w('in_IN', 'OUT', 'm1', 'D2'), w('in_IN', 'OUT', 'm1', 'D3'),
+            w('in_S1', 'OUT', 'm1', 'S1'), w('in_S0', 'OUT', 'm1', 'S0'),
             w('m1', 'OUT', 'alu', 'A'), w('t', 'OUT', 'alu', 'B'),
             w('in_OP2', 'OUT', 'alu', 'OP2'), w('in_OP1', 'OUT', 'alu', 'OP1'), w('in_OP0', 'OUT', 'alu', 'OP0'),
             w('alu', 'OUT', 'r0', 'D'), w('alu', 'OUT', 'r1', 'D'), w('alu', 'OUT', 't', 'D'),
@@ -2039,7 +2078,7 @@
             n('dHi', 'DMUX', 240, 80), n('dLo0', 'DMUX', 440, 20), n('dLo1', 'DMUX', 440, 200),
             n('r0', 'REG4', 660, 20, { label: 'WORD 0' }), n('r1', 'REG4', 660, 180, { label: 'WORD 1' }),
             n('r2', 'REG4', 660, 340, { label: 'WORD 2' }), n('r3', 'REG4', 660, 500, { label: 'WORD 3' }),
-            n('m01', 'MUX4', 900, 100), n('m23', 'MUX4', 900, 420), n('mOut', 'MUX4', 1100, 260),
+            n('mOut', 'PICK4', 980, 220),
             n('out_OUT', 'OUTPUT', 1300, 280, { pinName: 'OUT', bits: 4 })
           ],
           wires: [
@@ -2048,9 +2087,8 @@
             w('dHi', 'B', 'dLo1', 'IN'), w('in_A0', 'OUT', 'dLo1', 'SEL'),
             w('dLo0', 'A', 'r0', 'LOAD'), w('dLo0', 'B', 'r1', 'LOAD'), w('dLo1', 'A', 'r2', 'LOAD'), w('dLo1', 'B', 'r3', 'LOAD'),
             w('in_D', 'OUT', 'r0', 'D'), w('in_D', 'OUT', 'r1', 'D'), w('in_D', 'OUT', 'r2', 'D'), w('in_D', 'OUT', 'r3', 'D'),
-            w('r0', 'OUT', 'm01', 'A'), w('r1', 'OUT', 'm01', 'B'), w('in_A0', 'OUT', 'm01', 'SEL'),
-            w('r2', 'OUT', 'm23', 'A'), w('r3', 'OUT', 'm23', 'B'), w('in_A0', 'OUT', 'm23', 'SEL'),
-            w('m01', 'OUT', 'mOut', 'A'), w('m23', 'OUT', 'mOut', 'B'), w('in_A1', 'OUT', 'mOut', 'SEL'),
+            w('r0', 'OUT', 'mOut', 'D0'), w('r1', 'OUT', 'mOut', 'D1'), w('r2', 'OUT', 'mOut', 'D2'), w('r3', 'OUT', 'mOut', 'D3'),
+            w('in_A1', 'OUT', 'mOut', 'S1'), w('in_A0', 'OUT', 'mOut', 'S0'),
             w('mOut', 'OUT', 'out_OUT', 'IN')
           ]
         };
@@ -2073,6 +2111,7 @@
         setup(t) {
           const m = mk2New();
           t.R.forEach((v, i) => { m.R[i] = v; });
+          m.MAR = 9;   // not 0, or the first PC -> MAR could be left out
           this.program.forEach((x, i) => { m.mem[i] = mk2Word(x); });
           return m;
         },
@@ -2219,6 +2258,7 @@ HALT.r: PC - 1 -> PC ; halt
       inputs: [], outputs: [], primitives: [],
       micro: {
         startFrom: 29,
+        partial: true,       // five routines: the sources can be tried first
         start: (prev) => prev.replace(/\s*$/, '\n') + `
 ;; ---- New in this level ----
 ;; Sources in memory: get the value into T,
@@ -3081,15 +3121,19 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (w.next === 'GOTO' && labels[w.target] === undefined) return fail(w.line, `There's no label "${w.target}:".`);
     }
     if (labels.fetch === undefined) return fail(0, 'The microcode needs a "fetch:" label: every instruction starts there.');
-    // A label right before another label (or at the end) has no lines of its own.
+    // A label right before another label (or at the end) has no lines of its own. In a "partial"
+    // level that only matters when the machine gets there, so half the work can be checked.
+    const empty = new Set();
     const names = Object.keys(labels).sort((a, b) => labelLine[a] - labelLine[b]);
     for (let k = 0; k < names.length; k++) {
       const n = names[k];
       if (labels[n] >= words.length || (k + 1 < names.length && labels[names[k + 1]] === labels[n])) {
-        return fail(labelLine[n], `Write the ticks of "${n}" after its label.`);
+        if (!opts.partial || n === 'fetch' || words.some(w => w.next === 'GOTO' && w.target === n)) return fail(labelLine[n], `Write the ticks of "${n}" after its label.`);
+        empty.add(n);
       }
     }
-    return { words, labels };
+    for (const n of empty) delete labels[n];
+    return { words, labels, empty };
   }
 
   function mk2New() {
@@ -3102,6 +3146,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const sm = (ir >> 8) & 3, dm = (ir >> 3) & 3;
     if (name === undefined) return { error: `IR holds ${ir}, which is not an instruction.` };
     const label = kind === 'DISPATCH_SRC' ? `src${sm}` : kind === 'DISPATCH_DST' ? (dm ? `dst${dm}` : `${name}.r`) : `${name}.m`;
+    if (prog.empty?.has(label)) return { error: `Write the ticks of "${label}" after its label.`, label };
     if (prog.labels[label] === undefined) return { error: `Your microcode has no "${label}:" routine yet.`, label };
     return { upc: prog.labels[label], label };
   }
@@ -3824,6 +3869,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         <p>The adder's COUT turns out to be 1 when there was <i>no</i> borrow. So C is COUT flipped.</p>`)}
     `,
     // ---- ALU ----
+    42: `
+      <p>Your MUX chooses between two things. The next CPU has to choose between <b>four</b>, again and again. So build a bigger switch once, and use it everywhere.</p>
+      ${H('Your job')}
+      <p>Two switches, S1 and S0, say which input goes to OUT:</p>
+      ${tt(['S1', 'S0', 'OUT'], [['0', '0', 'D0'], ['0', '1', 'D1'], ['1', '0', 'D2'], ['1', '1', 'D3']], 2)}
+      <p>Your new chip is called <b>PICK</b>. The next level also has the wide version, <b>PICK4</b>, which picks one of four 4-bit numbers. It's made of four copies of yours.</p>
+      ${hint(`<p>Think of a tournament. In the first round, S0 picks a winner from D0 and D1, and another from D2 and D3. In the final, S1 picks between the two winners.</p>`)}
+    `,
     19: `
       <p>CPU Mk I had one adder for each job. The next CPU, <b>Mk II</b>, has a single calculator that every instruction shares: the <b>ALU</b> (Arithmetic Logic Unit). It gets two numbers, A and B, and an <b>operation code</b> OP (three bits) that says which job to do:</p>
       ${tt(['OP', 'job', 'what Mk II uses it for'], [
@@ -3840,9 +3893,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>• <b>Z</b> = 1 when OUT is zero.<br>
       • <b>C</b> = 1 when the answer didn't fit: a carry for the + jobs, a borrow for the − jobs (so 15 + 1 and 0 − 1 both give C = 1). For the last four jobs, C is 0.</p>
       <p>Programs use the flags to make decisions, like "jump if the result was zero".</p>
-      ${hint(`<p>Don't try to be clever: build all eight answers at once, then use MUXes to pick one. OP0 picks within each pair, OP1 between pairs, OP2 between the top half and the bottom half.</p>
+      <p><b>Tip:</b> this board gets busy. Click a part and type in the <b>name it…</b> box to give it a name, like ADD or MINUS 1.</p>
+      ${hint(`<p>Don't try to be clever: build all eight answers at once, then pick one. One <b>PICK4</b> picks among the first four answers and another among the last four, both steered by OP1 and OP0. Then a MUX4 steered by OP2 picks between those two.</p>
         <p>A + 1 is an adder with B = 0 and CIN = 1. CONST4 makes a fixed 4-bit number. A − 1 is your subtractor with B = 1.</p>
-        <p>Z is your zero detector. For C, pick the right carry or borrow among the four arithmetic jobs, then force it to 0 when OP2 = 1.</p>`)}
+        <p>Z is your zero detector. For C, one PICK chooses the right carry or borrow among the four arithmetic jobs. Then force it to 0 when OP2 = 1.</p>`)}
     `,
     // ---- Datapath ----
     24: `
@@ -3854,7 +3908,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ${H('One tick, one step')}
       <p>So every tick does one small step, like "R1 = R0 + T": pick R0 with S1 S0 = 00, set the ALU to A + B (OP = 000), and turn on LD1.</p>
       <p>The tests do a few such steps in a row and check R0, R1 and T after each Tick. Like the register level, nothing may change before the Tick.</p>
-      ${hint(`<p>You need two MUX4s for the A choice: the first picks R0 or R1 with S0, the second picks that or IN with S1.</p>
+      ${hint(`<p>One PICK4 makes the A choice: R0 on D0, R1 on D1, IN on D2. S1 S0 = 11 is never used, but every input needs a wire, so connect IN to D3 too.</p>
         <p>Then it's just wiring: ALU OUT goes to the D of all three registers, and each LD switch goes to its register's LOAD.</p>`)}
     `,
     // ---- Be the Control Unit ----
@@ -3899,7 +3953,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ${H('Your job')}
       <p>Build it from four of your registers. The tests write some words, then read them back in a different order.</p>
       ${hint(`<p>Writing: only one register may get LOAD = 1, the one at the address, and only when WE = 1. A DMUX sends its IN to A or B: send WE through DMUXes steered by A1, then by A0. That's a <b>decoder</b>.</p>
-        <p>Reading: pick one of the four register outputs with MUX4s, steered by A0, then by A1.</p>`)}
+        <p>Reading: one PICK4, steered by A1 and A0, picks one of the four register outputs.</p>`)}
     `,
     // ---- Fetch (CPU Mk II) ----
     41: `
@@ -3934,8 +3988,9 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ${H('Your job')}
       <p>Every instruction starts the same way: <b>fetch</b> it. Copy the word at address PC into IR, and add 1 to PC. Doing what it says comes in the next level.</p>
       <p>End with <code>fetch</code>, which jumps back to the start for the next instruction.</p>
+      <p><b>A rule you'll need again:</b> MAR only changes at the end of a tick. So MEM shows the word at the address MAR had <i>before</i> this tick. Reading memory takes two ticks: first the address, then the value.</p>
       <p>Press <b>Tick</b> to run one line at a time. The diagram lights up the paths each tick uses. It can be done in 2 ticks.</p>
-      ${hint(`<p>Memory reads the address that's in MAR, and MAR only changes at the end of a tick. So put PC into MAR on one tick, and read MEM into IR on the next.</p>
+      ${hint(`<p>Put PC into MAR on one tick, and read MEM into IR on the next.</p>
         <p>The ALU is free on the first tick, so adding 1 to PC can ride along.</p>`)}
     `,
 
@@ -3979,15 +4034,15 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>• <code>(R0)</code>: "the word at the address in R0". If R0 = 100, <code>MOV (R0), R1</code> copies memory[100] into R1. R0 is a <b>pointer</b>: it points at the data.<br>
       • <code>(R0)+</code>: the same, and afterwards R0 goes up by 1, so it points at the next word. Do it again and you walk through a list.</p>
       <p>The 2 "mode" bits of each operand say which one it is: 00 is R, 01 is (R), 10 is (R)+. <code>dispatch src</code> already jumps to <code>src1</code> for mode 01 and <code>src2</code> for mode 10. You write the routines.</p>
-      ${H('Your job')}
-      <p>• <code>src1</code> and <code>src2</code>: get the source value into T, then <code>dispatch dst</code>.<br>
-      • <code>dst1</code> and <code>dst2</code>: put the destination <i>address</i> into MAR, then <code>dispatch op</code>. That jumps to <code>MOV.m</code>.<br>
-      • <code>MOV.m</code>: write T into memory, at the address in MAR.</p>
-      <p>Remember the rule from Fetch: MEM shows the word at the address MAR had <i>before</i> this tick. So reading memory takes two ticks: address first, then the value.</p>
+      ${H('Your job, in two halves')}
+      <p><b>1. Read memory.</b> <code>src1</code> and <code>src2</code> get the source value into T, then <code>dispatch dst</code>. Press Verify when you have these two: the first two test programs should pass already.</p>
+      <p><b>2. Write memory.</b> <code>dst1</code> and <code>dst2</code> put the destination <i>address</i> into MAR, then <code>dispatch op</code>. That jumps to <code>MOV.m</code>, which writes T into memory, at the address in MAR.</p>
+      <p>The rule from Fetch: MEM shows the word at the address MAR had <i>before</i> this tick. So reading memory takes two ticks: first the address, then the value.</p>
+      ${H('Numbers in a program')}
+      <p>In the tests you'll see <code>MOV #42, R0</code>. The <code>#</code> means "the number 42 itself". You don't have to do anything for it! The 42 sits in the program, right after the instruction, and it's really <code>MOV (PC)+, R0</code>: PC points at the 42, <code>src2</code> reads it, and PC moves past it.</p>
       <p>Use the <b>Program</b> menu at the top to step through each test program. The memory panel now also shows the test's data, with arrows for the registers that point into it.</p>
       ${hint(`<p><code>src1:   Rs -> MAR</code><br><code>        MEM -> T ; dispatch dst</code></p>
-        <p>For (R)+, the first tick can do two things at once: send Rs to MAR on the S bus, and send Rs + 1 back into Rs on the R bus.</p>
-        <p>One test uses <code>MOV #42, R0</code>, "the number 42". There is no special code for it! The assembler stores it as <code>MOV (PC)+, R0</code> with 42 in the next word. When src2 runs, PC already points at the 42. Reading it moves PC past it, so the next fetch gets the next instruction. Your src2 handles it for free.</p>`)}
+        <p>For (R)+, the first tick can do two things at once: send Rs to MAR on the S bus, and send Rs + 1 back into Rs on the R bus.</p>`)}
     `,
     31: `
       <p>One mode is left: <code>-(R)</code>. It is (R)+ backwards: <b>first</b> R goes down by 1, <b>then</b> the new R is the address.</p>
@@ -4334,7 +4389,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     5: [4], 6: [12, 14],   // 4-Bit Adder, Register
     17: [5], 18: [5],   // Zero Detector, Subtractor
     21: [6], 22: [21], 23: [18, 22], 7: [17, 23], 8: [7],   // First CPU
-    19: [7], 27: [7, 15], 24: [19], 25: [24], 26: [25],   // ALU, RAM, Datapath, Control Unit, Player Piano
+    42: [7], 19: [42], 27: [42, 15], 24: [19], 25: [24], 26: [25],   // PICK, ALU, RAM, Datapath, Control Unit, Player Piano
     41: [8, 26, 27], 28: [41], 40: [28], 29: [40], 30: [29], 31: [30], 32: [31], 33: [32],   // microcode
     34: [33], 35: [34], 36: [35], 37: [36], 38: [37], 39: [38]   // assembly
   };
@@ -4343,7 +4398,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     { name: 'Logic', why: 'From one gate to a machine that adds.', ids: [1, 2, 13, 3, 14, 15, 16, 4, 5, 17, 18] },
     { name: 'Memory', why: 'Gates that remember.', ids: [10, 11, 12, 6] },
     { name: 'First CPU', why: 'It follows a list of commands.', ids: [21, 22, 23, 7, 8] },
-    { name: 'CPU Mk II', why: 'The parts of a bigger computer.', ids: [19, 24, 25, 26, 27] },
+    { name: 'CPU Mk II', why: 'The parts of a bigger computer.', ids: [42, 19, 24, 25, 26, 27] },
     { name: 'Microcode', why: 'Teach it its instructions, one by one.', ids: [41, 28, 40, 29, 30, 31, 32, 33] },
     { name: 'Snake', why: 'Write the game.', ids: [34, 35, 36, 37, 38, 39] }
   ];
@@ -4418,7 +4473,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     }
     // Parts that reference designs use (e.g. MUX4 in the CPU), up to and including this level
     for (let i = 0; i <= Math.min(upToLevelIdx, LEVELS.length - 1); i++) {
-      if (LEVELS[i].refSolution) for (const n of LEVELS[i].refSolution().nodes) ensureChipType(n.type);
+      const teachesWiden = i === upToLevelIdx && LEVELS[i].id === 18;   // here the player makes NOT4
+      if (LEVELS[i].refSolution) for (const n of LEVELS[i].refSolution().nodes) if (!teachesWiden || !WIDE_INDEX[n.type]) ensureChipType(n.type);
     }
   }
 
@@ -5289,12 +5345,12 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
 
   function createEmptyBoardForLevel(level) {
-    const nodes = [];
+    const nodes = [], right = window.innerWidth < 640 ? 400 : 760;   // on a phone, closer together shows bigger
     level.inputs.forEach((inp, idx) => {
       nodes.push({ id: `in_${inp.name}`, type: 'INPUT', pinName: inp.name, bits: inp.bits, x: 60, y: 110 + idx * 120 });
     });
     level.outputs.forEach((out, idx) => {
-      nodes.push({ id: `out_${out.name}`, type: 'OUTPUT', pinName: out.name, bits: out.bits, x: 760, y: 110 + idx * 120 });
+      nodes.push({ id: `out_${out.name}`, type: 'OUTPUT', pinName: out.name, bits: out.bits, x: right, y: 110 + idx * 120 });
     });
     return { nodes, wires: [] };
   }
@@ -6474,6 +6530,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
   function evaluateAndRedraw() {
     if (!state.sim) return;
+    const nextEl = document.getElementById('tape-next'), man = getCurrentLevel().manual;
+    if (nextEl && man) nextEl.textContent = state.tape.length >= man.maxTicks ? 'The tape is full.' : `Next Tick: ${tapeStepText(tapeStep({ ...state.manualInputs, ...state.queuedInputs }))}`;
     if (state.slowMo) state.sim.setInputs(state.manualInputs);   // Watch mode: the timer moves time
     else state.sim.evaluate(state.manualInputs);
     const outputs = state.sim.outputs();
@@ -6760,6 +6818,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <div class="font-mono text-[11px] space-y-1">
         <div class="text-sky-300 font-bold uppercase tracking-wider text-[10px]">Tape · ${tape.length} of ${level.manual.maxTicks} ticks</div>
         <div class="text-slate-400 text-[10px] leading-snug">Goal: ${esc(level.manual.goalText)}. Each Tick records the switches. Reset clears the tape.</div>
+        <div id="tape-next" class="px-2 py-1 rounded border border-sky-700 bg-sky-950/50 text-sky-100" role="status"></div>
         ${tape.length ? tape.map((st, i) => `
           <div class="px-2 py-1 rounded border border-slate-700 bg-slate-900">
             <div class="text-slate-100">${i + 1}. ${esc(tapeStepText(st))}</div>
@@ -7054,7 +7113,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
 
   // How small each chip can be, in NANDs. The self-test builds the ones the game's answers don't reach.
-  const NAND_GOAL = { 1: 1, 2: 2, 13: 3, 3: 4, 14: 4, 15: 4, 16: 5, 4: 9, 5: 36, 17: 10, 18: 41, 10: 4, 11: 4, 12: 9 };
+  const NAND_GOAL = { 1: 1, 2: 2, 13: 3, 3: 4, 14: 4, 15: 4, 16: 5, 4: 9, 5: 36, 17: 10, 18: 41, 10: 4, 11: 4, 12: 9, 6: 49, 42: 11, 19: 162, 24: 341, 27: 252 };
   function tapeNoteHtml(level, n) {
     const best = level.manual.best;
     return `<div class="p-2.5 mb-2 rounded-lg bg-slate-950 border border-emerald-700/70 text-slate-200">Your tape takes <b class="text-sky-300">${n} ticks</b>. ${n <= best ? "Nothing shorter works!" : `It can be done in <b class="text-sky-300">${best}</b>, if you like a puzzle.`}</div>`;
@@ -7665,6 +7724,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (typeof d.asmSource === 'string') state.asmSource = d.asmSource;
       if (d.fails && typeof d.fails === 'object') state.fails = d.fails;
       if (d.stash && typeof d.stash === 'object') state.stash = d.stash;
+      if (state.solved[19] && !state.solved[42]) state.solved[42] = true;   // the Four-Way Switch came later, before the ALU
       if (state.solved[28] && !state.solved[41]) state.solved[41] = true;   // By Hand came later, before Fetch
       if (state.solved[29] && !state.solved[40]) state.solved[40] = true;   // First Instruction used to be part of Dispatch
       // Older versions opened Multiply with the answer already typed in.
@@ -7737,6 +7797,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     for (const el of [box, box.previousElementSibling, document.getElementById('mc-cheat'), document.getElementById('mc-run'),
       document.getElementById('mc-speed'), document.getElementById('mc-rom').parentElement]) el.classList.toggle('hidden', on);
     document.getElementById('mc-hand').classList.toggle('hidden', !on);
+    document.getElementById('micro-section').classList.toggle('hand-mode', on);
     document.getElementById('mc-checks').classList.toggle('max-h-40', !on);   // the to-do list shows whole
   }
   function handDrop(msg = '') { Object.assign(hand, { src: null, alu: '', picks: [], msg }); }
@@ -7752,7 +7813,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     hand.msg = '';
     if (isReg && !name) {
       hand.msg = m.IR ? `The switches can't reach ${label} now: IR says ${mk2Disasm(m.IR)}, and only the registers it names are connected.`
-        : `The switches can't reach ${label} yet: IR picks the register, and IR is empty. Fetch the instruction first.`;
+        : `The switches can't reach ${label} yet: IR picks the register, and there's no MOV in IR yet. Fetch the instruction first.`;
     } else if (!hand.src) {
       if (part === 'ALU') hand.msg = 'First click the value to send, for example PC. Then the ALU can add 1 to it.';
       else if (part === 'IR' || part === 'MAR') hand.msg = `${part} can't be sent anywhere. Start from PC, MEM or another register.`;
@@ -8262,6 +8323,11 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     for (const c of target) g += `<rect x="${14.5 + (c & 15) * 15}" y="${18.5 + (c >> 4) * 15}" width="14" height="14" rx="2" fill="none" stroke="#fbbf24" stroke-width="1.2" stroke-dasharray="2.5 2" pointer-events="none"/>`;
     const svg = document.getElementById('as-screen');
     svg.innerHTML = `<g font-size="7" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace">${g}</g>`;
+    svg.insertAdjacentHTML('beforeend', `<g id="as-over" display="none" text-anchor="middle" font-family="Inter, sans-serif" pointer-events="none">
+      <rect x="44" y="96" width="180" height="84" rx="8" fill="#020617" fill-opacity="0.92" stroke="#fb7185" stroke-width="1.5"/>
+      <text x="134" y="124" font-size="22" font-weight="700" fill="#fda4af">Game over</text>
+      <text id="as-over-score" x="134" y="146" font-size="14" fill="#f8fafc"></text>
+      <text x="134" y="166" font-size="10.5" fill="#cbd5e1">Press an arrow key to play again</text></g>`);
     as.cells = [...svg.querySelectorAll('[data-cell]')];
     document.getElementById('as-hover').textContent = '';
     asReset();
@@ -8362,10 +8428,12 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     if (line !== undefined) hl.style.top = `${8 + line * 20 - ed.scrollTop}px`;
     hl.style.backgroundColor = bad ? 'rgba(244,63,94,0.18)' : 'rgba(14,165,233,0.15)';
     hl.style.borderColor = bad ? '#fb7185' : '#38bdf8';
-    const st = document.getElementById('as-status');
+    const st = document.getElementById('as-status'), over = !!(as.playing && as.prog && gameOver(m, as.prog.names));
+    document.getElementById('as-over')?.setAttribute('display', over ? 'inline' : 'none');
+    if (over) document.getElementById('as-over-score').textContent = `Score: ${m.mem[MK2_SCORE]}`;
     st.textContent = as.error ? `Line ${as.error.line + 1}: ${as.error.error}`
       : as.runError ? as.runError
-      : as.playing && gameOver(m, as.prog.names) ? `Game over! Score: ${m.mem[MK2_SCORE]}. Press a key to play again.`
+      : over ? `Game over! Score: ${m.mem[MK2_SCORE]}. Press a key to play again.`
       : as.playing ? `Playing. Steer with the arrow keys.${as.playNote}`
       : m.halted ? `Halted after ${as.steps} instructions.`
       : as.steps ? `${as.steps} instructions done.` : 'Ready. Press Step or Run.';
@@ -8990,6 +9058,24 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     check('Fetch: two values on the S bus is an error', () => /S bus/.test(runMicroTests(FETCH, 'fetch: PC -> MAR ; MEM -> IR ; fetch').error || '') || 'no error');
     check('Fetch: no "fetch" at the end never finishes', () => /past the last line/.test(failed(runMicroTests(FETCH, 'fetch: PC -> MAR ; PC + 1 -> PC\nMEM -> IR'))) || 'no error');
     check('Fetch: dispatch is not allowed yet', () => /dispatch/.test(runMicroTests(FETCH, 'fetch: PC -> MAR ; PC + 1 -> PC\nMEM -> IR ; dispatch src').error || '') || 'allowed');
+    check('By Hand: the first PC -> MAR is needed too', () => {
+      const L = levelById(41), r = runHand(L, L.micro.ref.replace('PC -> MAR ; ', ''));
+      return !r.goals.every(g => g[1]) || 'passed';
+    });
+    check('Memory: with only src1 and src2 written, the first two programs pass', () => {
+      const L = levelById(30), half = L.micro.ref.replace(/(dst1|dst2|MOV\.m):.*/g, '$1:');
+      const r = runMicroTests(L, half);
+      return (!r.allPass && r.runs.filter(q => q.pass).length === 2 && failed(r).includes('dst1')) || failed(r);
+    });
+    check('Subtractor: NOT4 is left for the player to widen', () => {
+      const keep = state.unlockedChips;
+      state.unlockedChips = {};
+      ensureDependenciesUnlocked(levelIdx(18));
+      const at18 = !!state.unlockedChips.NOT4, not = !!state.unlockedChips.NOT;
+      ensureDependenciesUnlocked(levelIdx(19));
+      state.unlockedChips = keep;
+      return (!at18 && not) || 'NOT4 was already there';
+    });
     check('By Hand: the answer passes; skipping PC + 1 or an instruction fails', () => {
       const L = levelById(41), good = (t) => { const r = runHand(L, t); return !r.error && r.goals.every(g => g[1]); };
       const half = L.micro.ref.split('\n').slice(0, 3).join('\n');
@@ -9011,7 +9097,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     check('Dispatch: the full Mk II microcode passes too', () => runMicroTests(MOV1, MK2_FULL_MICROCODE).allPass || failed(runMicroTests(MOV1, MK2_FULL_MICROCODE)));
     check('Dispatch: the start text (from the Fetch answer) says what to fill in', () => {
       const r = runMicroTests(MOV1, MOV1.micro.start(FETCH.micro.ref));
-      return /src0/.test(r.error || '') || r.error || 'no error';
+      return /src0/.test(failed(r)) || failed(r);
     });
     check('Dispatch: fetch without dispatch fails', () =>
       !runMicroTests(MOV1, MOV1.micro.ref.replace('dispatch src', 'fetch')).allPass || 'passed');
@@ -9034,7 +9120,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       check(`${L.title}: the full Mk II microcode passes`, () => runMicroTests(L, MK2_FULL_MICROCODE).allPass || failed(runMicroTests(L, MK2_FULL_MICROCODE)));
       check(`${L.title}: the start text asks for ${first}`, () => {
         const r = runMicroTests(L, L.micro.start(prev.micro.ref));
-        return (r.error || '').includes(`"${first}"`) || r.error || 'no error';
+        return failed(r).includes(`Write the ticks of`) && failed(r).includes(first) || failed(r) || 'no error';
       });
     });
     const MEM = levelById(30), STK = levelById(31), ARI = levelById(32), JMP = levelById(33);
@@ -9298,7 +9384,49 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
       11: nandBoard(11, [['s', 'D', 'EN'], ['r', 's', 'EN'], ['q', 's', 'p'], ['p', 'r', 'q']], { Q: 'q' }),
       12: nandBoard(12, [['n', 'CLK', 'CLK'], ['s', 'D', 'n'], ['r', 's', 'n'], ['m', 's', 'k'], ['k', 'r', 'm'], ['t', 'm', 'CLK'], ['u', 't', 'CLK'], ['q', 't', 'p'], ['p', 'u', 'q']], { Q: 'q' })
     };
+    SMALL[42] = nandBoard(42, [['n0', 'S0', 'S0'], ['a', 'D0', 'n0'], ['b', 'D1', 'S0'], ['m', 'a', 'b'], ['c', 'D2', 'n0'], ['d', 'D3', 'S0'], ['k', 'c', 'd'],
+      ['n1', 'S1', 'S1'], ['e', 'm', 'n1'], ['f', 'k', 'S1'], ['o', 'e', 'f']], { OUT: 'o' });
+    // The bigger ones are made of parts that are as small as their own goals.
+    const part = (id, type) => ({ id, type, x: 0, y: 0 }), wire = (a, to, toPin) => { const [from, fromPin = 'OUT'] = a.split('.'); return { from, fromPin, to, toPin }; };
+    const parts = (id, types, wires) => {
+      const b = createEmptyBoardForLevel(levelById(id));
+      for (const [n, t] of Object.entries(types)) { ensureChipType(t); b.nodes.push(part(n, t)); }
+      b.wires = wires.map(x => wire(...x));
+      return b;
+    };
+    const bit = [0, 1, 2, 3];
+    SMALL[6] = parts(6, { n: 'NAND', sp: 'SPLIT4', jn: 'JOIN4', ...Object.fromEntries(bit.flatMap(k => [[`x${k}`, 'NAND'], [`y${k}`, 'NAND'], [`m${k}`, 'NAND'], [`q${k}`, 'DFF']])) },
+      [['in_LOAD', 'n', 'A'], ['in_LOAD', 'n', 'B'], ['in_D', 'sp', 'IN'], ['jn', 'out_OUT', 'IN'], ...bit.flatMap(k => [[`sp.B${k}`, `x${k}`, 'A'], ['in_LOAD', `x${k}`, 'B'],
+        [`q${k}.Q`, `y${k}`, 'A'], ['n', `y${k}`, 'B'], [`x${k}`, `m${k}`, 'A'], [`y${k}`, `m${k}`, 'B'], [`m${k}`, `q${k}`, 'D'], [`q${k}.Q`, 'jn', `B${k}`]])]);
+    // One adder does all four sums: its second number is B, NOT B, 0 or 15.
+    SMALL[19] = parts(19, { n1: 'NOT', j1: 'JOIN4', keep: 'AND4', j0: 'JOIN4', flip: 'XOR4', ci: 'XOR', add: 'ADD4', co: 'XOR', and: 'AND4', or: 'OR4', lg: 'PICK4', out: 'MUX4', n2: 'NOT', c: 'AND', z: 'EQ0' },
+      [['in_OP1', 'n1', 'A'], ...bit.flatMap(k => [['n1', 'j1', `B${k}`], ['in_OP0', 'j0', `B${k}`]]), ['in_B', 'keep', 'A'], ['j1', 'keep', 'B'], ['keep', 'flip', 'A'], ['j0', 'flip', 'B'],
+        ['in_OP1', 'ci', 'A'], ['in_OP0', 'ci', 'B'], ['in_A', 'add', 'A'], ['flip', 'add', 'B'], ['ci', 'add', 'CIN'], ['add.COUT', 'co', 'A'], ['in_OP0', 'co', 'B'],
+        ['in_A', 'and', 'A'], ['in_B', 'and', 'B'], ['in_A', 'or', 'A'], ['in_B', 'or', 'B'], ['in_A', 'lg', 'D0'], ['in_B', 'lg', 'D1'], ['and', 'lg', 'D2'], ['or', 'lg', 'D3'],
+        ['in_OP1', 'lg', 'S1'], ['in_OP0', 'lg', 'S0'], ['add.SUM', 'out', 'A'], ['lg', 'out', 'B'], ['in_OP2', 'out', 'SEL'], ['out', 'out_OUT', 'IN'], ['out', 'z', 'IN'], ['z.Z', 'out_Z', 'IN'],
+        ['in_OP2', 'n2', 'A'], ['co', 'c', 'A'], ['n2', 'c', 'B'], ['c', 'out_C', 'IN']]);
+    SMALL[24] = (() => {   // the choice of A with two MUX4s
+      const b = levelById(24).refSolution();
+      b.nodes = b.nodes.filter(n => n.id !== 'm1').concat(part('p', 'MUX4'), part('q', 'MUX4'));
+      b.wires = b.wires.filter(w => w.to !== 'm1' && w.from !== 'm1').concat([['r0', 'p', 'A'], ['r1', 'p', 'B'], ['in_S0', 'p', 'SEL'], ['p', 'q', 'A'], ['in_IN', 'q', 'B'], ['in_S1', 'q', 'SEL'], ['q', 'alu', 'A']].map(x => wire(...x)));
+      return b;
+    })();
+    const goalOf = (type) => {
+      if (type === 'NAND') return 1;
+      if (type === 'DFF') return NAND_GOAL[12];
+      if (/^(INPUT|OUTPUT|SPLIT4|JOIN4)$/.test(type)) return 0;
+      const wide = WIDE_INDEX[type];
+      return wide ? NAND_GOAL[wide.lvl.id] * wide.width : NAND_GOAL[LEVELS.find(l => l.chipName === type).id];
+    };
+    for (const id of [6, 19, 24, 27]) {
+      check(`${levelById(id).title}: ${NAND_GOAL[id]} NANDs are enough`, () => {
+        const b = SMALL[id] || levelById(id).refSolution(), r = runHardwareTests(levelById(id), b);
+        const n = b.nodes.reduce((sum, q) => sum + goalOf(q.type), 0);
+        return (r.allPass && n === NAND_GOAL[id]) || `${n} NANDs, ${(r.rows.find(q => !q.pass) || {}).right || 'passes'}`;
+      });
+    }
     for (const id of Object.keys(NAND_GOAL).map(Number)) {
+      if ([6, 19, 24, 27].includes(id)) continue;   // checked above
       if (id === 5 || id === 18) continue;   // these are made of full adders: 4 x 9, and 5 NOTs more
       check(`${levelById(id).title}: ${NAND_GOAL[id]} NANDs are enough`, () => {
         const r = runHardwareTests(levelById(id), SMALL[id] || levelById(id).refSolution());
@@ -9697,6 +9825,12 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
     const closeRomModal = () => document.getElementById('rom-modal').classList.add('hidden');
     document.getElementById('btn-close-rom-modal').addEventListener('click', closeRomModal);
     document.getElementById('btn-rom-done').addEventListener('click', closeRomModal);
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || document.getElementById('rom-modal').classList.contains('hidden')) return;
+      e.stopImmediatePropagation();
+      document.activeElement?.blur();   // a value being typed counts
+      closeRomModal();
+    }, true);
     document.getElementById('btn-rom-sample').addEventListener('click', () => {
       state.romData = sampleRomForLevel().rom;
       evaluateAndRedraw();
