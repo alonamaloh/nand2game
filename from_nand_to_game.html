@@ -3153,11 +3153,12 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     return (MK2_OPS[op] << 10) | (sm << 8) | (sr << 5) | (dm << 3) | dr;
   }
 
+  // One word as text. With the word after it, (PC)+ reads as the number it fetches: MOV #5, R0.
   function mk2Disasm(w, next) {
     const name = MK2_OPNAME[w >> 10];
     const sm = (w >> 8) & 3, sr = (w >> 5) & 7, dm = (w >> 3) & 3, dr = w & 7;
     const opd = (mode, r) => {
-      if (mode === 2 && r === 7) return next === undefined ? '#…' : `#${next}`;
+      if (mode === 2 && r === 7 && next !== undefined) return `#${next}`;
       const n = MK2_REGNAME[r];
       return [n, `(${n})`, `(${n})+`, `-(${n})`][mode];
     };
@@ -4292,6 +4293,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       • <code>MOV #5, (R0)</code> puts 5 in memory, at the address in R0.<br>
       • <code>HALT</code> stops the machine.</p>
       <p>You can use names and do sums after the #, like <code>#SCREEN + 3</code>. The assembler works out the number for you.</p>
+      <p>In the memory list, <code>MOV #5, R0</code> takes two words: <code>MOV (PC)+, R0</code>, and then the number 5. That's how your machine reads it.</p>
       ${H('Your job')}
       <p>Put a <b>SNAKE</b> dot at x = 8, y = 8, the dashed cell. Leave all the other cells empty, then HALT.</p>
       <p>Press <b>Step</b> to run one instruction at a time. Try other numbers and places too. It's your screen!</p>
@@ -8514,7 +8516,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
   // What a word of the program is: an instruction, or the number after one
   function mcWhat(m, a) {
-    return m.numbers && m.numbers.has(a) ? `the number ${m.mem[a]}` : mk2Disasm(m.mem[a], m.mem[a + 1]);
+    return m.numbers && m.numbers.has(a) ? `the number ${m.mem[a]}` : mk2Disasm(m.mem[a]);   // one word per line, so MOV (PC)+, R0 and then its number
   }
 
   function mcMemoryHtml(m, last) {
@@ -8825,7 +8827,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     if (as.prog) {
       const n = as.prog.words.length, from = Math.max(0, Math.min(pc - 5, n - 14));
       for (let a = from; a < Math.min(n, from + 14); a++) {
-        const what = as.prog.isNumber[a] ? `the number ${m.mem[a]}` : mk2Disasm(m.mem[a], m.mem[a + 1]);
+        const what = as.prog.isNumber[a] ? `the number ${m.mem[a]}` : mk2Disasm(m.mem[a]);
         html += `<div class="grid grid-cols-[32px_40px_48px_1fr] gap-x-2 px-1 py-0.5 rounded ${a === pc ? 'text-slate-100 bg-sky-950/40' : 'text-slate-400'}"><span class="text-sky-300">${a === pc ? 'PC▸' : ''}</span><span>${a}</span><span>${mcHex(m.mem[a])}</span><span>${esc(what)}</span></div>`;
       }
     }
@@ -9692,7 +9694,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     check('Microcode memory list: numbers show as numbers, not instructions', () => {
       const m = mk2Setup({}, { at: 10, program: ['MOV #5, R0', 'x: JNZ #x', 'HALT', 7] });
       const got = [10, 11, 12, 13, 14, 15].map(a => mcWhat(m, a)).join(' | ');
-      return got === 'MOV #5, R0 | the number 5 | JNZ #12 | the number 12 | HALT | the number 7' || got;
+      return got === 'MOV (PC)+, R0 | the number 5 | JNZ (PC)+ | the number 12 | HALT | the number 7' || got;
     });
     check('Test programs: labels and #n assemble to (PC)+ with the value after', () => {
       const w = mk2Program(['MOV #5, R0', 'x: JNZ #x', 7], 10);
