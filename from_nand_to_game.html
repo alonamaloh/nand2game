@@ -634,9 +634,10 @@
         <button id="btn-modal-ok" class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">
           Close
         </button>
-        <button id="btn-modal-next" class="hidden px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">
-          Back to the Levels
+        <button id="btn-modal-levels" class="hidden px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium">
+          Levels
         </button>
+        <button id="btn-modal-next" class="hidden min-w-0 truncate px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold"></button>
       </div>
     </div>
   </div>
@@ -7585,7 +7586,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('modal-title').textContent = title;
     document.getElementById('modal-title').classList.remove('n2g-pop');
     document.getElementById('modal-body').innerHTML = bodyHtml;
-    document.getElementById('btn-modal-next').classList.toggle('hidden', !showNext);
+    document.getElementById('btn-modal-levels').classList.toggle('hidden', !showNext);
+    const next = document.getElementById('btn-modal-next');
+    next.classList.toggle('hidden', !showNext);
+    if (showNext) next.textContent = `Next: ${LEVELS[nextLevelIdx(state.currentLevelIdx)].title}`;
     document.getElementById('result-modal').classList.remove('hidden');
   }
 
@@ -9881,8 +9885,10 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
     const closeModal = () => document.getElementById('result-modal').classList.add('hidden');
     document.getElementById('btn-close-modal').addEventListener('click', closeModal);
     document.getElementById('btn-modal-ok').addEventListener('click', closeModal);
+    document.getElementById('btn-modal-levels').addEventListener('click', showLevelList);
     document.getElementById('btn-modal-next').addEventListener('click', () => {
-      showLevelList();
+      closeModal();
+      loadLevel(nextLevelIdx(state.currentLevelIdx));
     });
 
     // Canvas Pointer Events: 1-finger pan, 2-finger pinch-zoom, node drag, wire drag
