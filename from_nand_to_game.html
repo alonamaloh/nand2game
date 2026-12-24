@@ -2247,12 +2247,13 @@
       micro: {
         noDispatch: true,
         startFrom: 28,
-        start: (prev) => prev.replace(/\s*$/, '\n') + `
-;; ---- New in this level ----
-;; Don't start over yet: take "fetch" off the
+        notes: `;; Don't start over yet: take "fetch" off the
 ;; last line, and add one more line that copies
 ;; Rs into Rd and ends with "fetch".
 `,
+        stubs: `
+`,
+        start(prev) { return mcNextText(prev, this.notes, this.stubs); },
         ref: 'fetch:  PC -> MAR ; PC + 1 -> PC\n        MEM -> IR\n        Rs -> Rd ; fetch\n',
         best: 3,
         winText: 'Every MOV copied the right register, and nothing else changed.',
@@ -2357,27 +2358,28 @@
       inputs: [], outputs: [], primitives: [],
       micro: {
         startFrom: 40,
-        start: (prev) => prev.replace(/\s*$/, '\n') + `
-;; ---- New in this level ----
-;; 1. After "MEM -> IR", add "; dispatch src".
-;;    Your old copy line can go: its job moves
-;;    down here, in two halves.
+        flags: true,
+        notes: `;; 1. After "MEM -> IR", add "; dispatch src".
+;;    Your old copy line can go: src0 and
+;;    MOV.r do its job, in two halves.
 ;; 2. src0: put the source (Rs) into T,
 ;;    then "dispatch dst".
 ;; 3. MOV.r: copy T into the destination
-;;    (Rd), then "fetch".
-src0:   ;; your tick here
-
-MOV.r:  ;; your tick here
-
-;; Given: HALT stays put and stops.
+;;    (Rd), with "flags Z", then "fetch".
+;; HALT.r is already written.
+`,
+        stubs: `src0:   ;; NEW
+MOV.r:  ;; NEW
+;; halt = fetch, and stop the clock
 HALT.r: PC - 1 -> PC ; halt
 `,
-        ref: 'fetch:  PC -> MAR ; PC + 1 -> PC\n        MEM -> IR ; dispatch src\n\nsrc0:   Rs -> T ; dispatch dst\nMOV.r:  T -> Rd ; fetch\n\nHALT.r: PC - 1 -> PC ; halt\n',
+        start(prev) { return mcNextText(prev, this.notes, this.stubs); },
+        ref: 'fetch:  PC -> MAR ; PC + 1 -> PC\n        MEM -> IR ; dispatch src\n\nsrc0:   Rs -> T ; dispatch dst\nMOV.r:  T -> Rd ; flags Z ; fetch\n\nHALT.r: PC - 1 -> PC ; halt\n',
         best: 4,
         program: ['MOV R0, R2', 'MOV R1, R0', 'MOV R2, R1', 'HALT'],
         tests: [
           { name: 'Swap R0 and R1', R: [5, 9, 0, 0, 0, 0, 0] },
+          { name: 'Moving a zero', R: [0, 6, 0, 1, 1, 0, 0], program: ['MOV R0, R3', 'MOV R1, R4', 'HALT'] },
           { name: 'Every register', at: 30, R: [1, 2, 3, 4, 5, 6, 7],
             program: ['MOV R5, SP', 'MOV R0, R5', 'MOV SP, R4', 'MOV R3, R0', 'MOV R1, R3', 'MOV PC, R2', 'HALT'] }
         ]
@@ -2392,24 +2394,23 @@ HALT.r: PC - 1 -> PC ; halt
       inputs: [], outputs: [], primitives: [],
       micro: {
         startFrom: 29,
+        flags: true,
         partial: true,       // five routines: the sources can be tried first
-        start: (prev) => prev.replace(/\s*$/, '\n') + `
-;; ---- New in this level ----
-;; Sources in memory: get the value into T,
-;; then "dispatch dst".
-src1:   ;; (R): the word at address Rs
-
-src2:   ;; (R)+: the same, and Rs goes up by 1
-
-;; Destinations in memory: put the address
-;; in MAR, then "dispatch op".
-dst1:   ;; (R)
-
-dst2:   ;; (R)+
-
-;; MOV.m: write T into memory at MAR.
-MOV.m:  ;; your tick here
+        notes: `;; src1, src2: the source is in memory. Get
+;;    the value into T, then "dispatch dst".
+;; dst1, dst2: the destination is in memory.
+;;    Put its address in MAR, then
+;;    "dispatch op".
+;; MOV.m: write T into memory at MAR, and
+;;    set Z, like MOV.r does.
 `,
+        stubs: `src1:   ;; NEW (R): the word at address Rs
+src2:   ;; NEW (R)+: same, and Rs goes up by 1
+dst1:   ;; NEW (R)
+dst2:   ;; NEW (R)+
+MOV.m:  ;; NEW
+`,
+        start(prev) { return mcNextText(prev, this.notes, this.stubs); },
         ref: `fetch:  PC -> MAR ; PC + 1 -> PC
         MEM -> IR ; dispatch src
 
@@ -2422,8 +2423,8 @@ src2:   Rs -> MAR ; Rs + 1 -> Rs
 dst1:   Rd -> MAR ; dispatch op
 dst2:   Rd -> MAR ; Rd + 1 -> Rd ; dispatch op
 
-MOV.r:  T -> Rd ; fetch
-MOV.m:  T -> MEM ; fetch
+MOV.r:  T -> Rd ; flags Z ; fetch
+MOV.m:  T -> MEM ; flags Z ; fetch
 
 HALT.r: PC - 1 -> PC ; halt
 `,
@@ -2449,15 +2450,17 @@ HALT.r: PC - 1 -> PC ; halt
       inputs: [], outputs: [], primitives: [],
       micro: {
         startFrom: 30,
-        start: (prev) => prev.replace(/\s*$/, '\n') + `
-;; ---- New in this level ----
-;; -(R): Rs (or Rd) goes DOWN by 1 first,
+        flags: true,
+        notes: `;; -(R): Rs (or Rd) goes DOWN by 1 first,
 ;; and the new value is the address.
-src3:   ;; source -(R): value into T
-
-dst3:   ;; destination -(R): address into MAR,
-        ;; then "dispatch op"
+;; src3: get the value into T.
+;; dst3: put the address in MAR, then
+;;    "dispatch op".
 `,
+        stubs: `src3:   ;; NEW -(R)
+dst3:   ;; NEW -(R)
+`,
+        start(prev) { return mcNextText(prev, this.notes, this.stubs); },
         ref: `fetch:  PC -> MAR ; PC + 1 -> PC
         MEM -> IR ; dispatch src
 
@@ -2473,8 +2476,8 @@ dst1:   Rd -> MAR ; dispatch op
 dst2:   Rd -> MAR ; Rd + 1 -> Rd ; dispatch op
 dst3:   Rd - 1 -> Rd, MAR ; dispatch op
 
-MOV.r:  T -> Rd ; fetch
-MOV.m:  T -> MEM ; fetch
+MOV.r:  T -> Rd ; flags Z ; fetch
+MOV.m:  T -> MEM ; flags Z ; fetch
 
 HALT.r: PC - 1 -> PC ; halt
 `,
@@ -2500,24 +2503,22 @@ HALT.r: PC - 1 -> PC ; halt
       micro: {
         startFrom: 31,
         flags: true,
-        start: (prev) => prev.replace(/\s*$/, '\n') + `
-;; ---- New in this level ----
-;; Add "; flags ZC" to a line to set Z and C
-;; from its ALU result ("flags Z" sets only Z).
-;; 1. MOV sets Z too: add "; flags Z" to
-;;    MOV.r and MOV.m.
-;; 2. The value from the source is in T.
-;;    The destination is Rd (in .r) or MEM
-;;    (in .m). Rd - T means "Rd minus T".
-ADD.r:  ;; Rd + T -> Rd
-ADD.m:  ;; MEM + T -> MEM
-SUB.r:
-SUB.m:
-CMP.r:  ;; like SUB, but keep only the flags
-CMP.m:
-AND.r:  ;; AND always clears C
-AND.m:
+        notes: `;; Add "; flags ZC" to a line to set Z and C
+;; from its ALU result.
+;; The value from the source is in T. The
+;; destination is Rd (in .r) or MEM (in .m).
+;; Rd - T means "Rd minus T".
 `,
+        stubs: `ADD.r:  ;; NEW Rd + T -> Rd
+ADD.m:  ;; NEW MEM + T -> MEM
+SUB.r:  ;; NEW
+SUB.m:  ;; NEW
+CMP.r:  ;; NEW like SUB, but keep only the flags
+CMP.m:  ;; NEW
+AND.r:  ;; NEW AND always clears C
+AND.m:  ;; NEW
+`,
+        start(prev) { return mcNextText(prev, this.notes, this.stubs); },
         ref: `fetch:  PC -> MAR ; PC + 1 -> PC
         MEM -> IR ; dispatch src
 
@@ -2570,21 +2571,20 @@ HALT.r: PC - 1 -> PC ; halt
       micro: {
         startFrom: 32,
         flags: true,
-        start: (prev) => prev.replace(/\s*$/, '\n') + `
-;; ---- New in this level ----
-;; A jump's target is its source, so it is
+        notes: `;; A jump's target is its source, so it is
 ;; already in T. To jump, put T into PC.
 ;; "; if Z" makes a line's writes happen only
 ;; when Z = 1 (also: if NZ, if C, if NC).
-JZ.r:   ;; jump if Z = 1
-JNZ.r:  ;; jump if Z = 0
-JC.r:   ;; jump if C = 1
-JNC.r:  ;; jump if C = 0
-
 ;; CALL: push PC (the return address) with
 ;; SP going down first, like -(SP). Then jump.
-CALL.r:
 `,
+        stubs: `JZ.r:   ;; NEW jump if Z = 1
+JNZ.r:  ;; NEW jump if Z = 0
+JC.r:   ;; NEW jump if C = 1
+JNC.r:  ;; NEW jump if C = 0
+CALL.r: ;; NEW
+`,
+        start(prev) { return mcNextText(prev, this.notes, this.stubs); },
         get ref() { return MK2_FULL_MICROCODE; },
         best: 5,
         winText: 'CPU Mk II is complete! Every instruction works, all in one page of microcode. Next it runs real programs.',
@@ -3420,7 +3420,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     for (let r = 0; r < 8; r++) if (m.R[r] !== ref.R[r]) return `${MK2_REGNAME[r]} = ${m.R[r]} (want ${ref.R[r]})`;
     if (flags && m.z !== ref.z) return `Z = ${+m.z} (want ${+ref.z})`;
     if (flags && m.c !== ref.c) return `C = ${+m.c} (want ${+ref.c})`;
-    if (m.halted !== ref.halted) return m.halted ? 'halted too early' : 'should have halted';
+    if (m.halted !== ref.halted) return m.halted ? 'halted too early' : 'the clock should have stopped: end HALT.r with "halt", not "fetch"';
     if (m.memWrites || ref.memWrites) {
       for (let a = 0; a < 65536; a++) if (m.mem[a] !== ref.mem[a]) return `memory[${a}] = ${m.mem[a]} (want ${ref.mem[a]})`;
     }
@@ -4211,12 +4211,17 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>Soon a value can also come from memory, or go there. If "get the value" and "put it away" are separate, you can mix and match them. The value waits in between in <b>T</b>, a spare register:</p>
       <p>• <code>src0</code> puts the source into T.<br>
       • <code>MOV.r</code> puts T into the destination.</p>
+      ${H('Was it zero?')}
+      <p>MOV has one more little job: to remember if the value was 0. That's what <b>Z</b> is for, a single bit in the <b>FLAGS</b> box. Your ALU already works it out. Add <code>; flags Z</code> to the <code>MOV.r</code> line to keep it: Z becomes 1 if the value was 0, else 0. Later, programs use Z to make decisions.</p>
       ${H('Your job')}
-      <p>End your fetch with <code>dispatch src</code>, then write <code>src0</code> and <code>MOV.r</code>, one tick each. HALT's line is given: it takes back the + 1, so PC stays on the HALT, and stops.</p>
+      <p>End your fetch with <code>dispatch src</code>, then write <code>src0</code> and <code>MOV.r</code>, one tick each.</p>
+      ${H('What about HALT?')}
+      <p>HALT's line is given: <code>PC - 1 -> PC ; halt</code>. The fetch already moved PC on by one, so this takes it back: PC stays on the HALT.</p>
+      <p><code>halt</code> goes back to the fetch line, just like <code>fetch</code>. But it also stops the clock, like the HALT output of your first CPU. With <code>fetch</code> there, the machine would run that same HALT again and again, forever. Nothing would break, but it would never tell you it's done.</p>
       <p>Watch the <b>Control unit</b> panel while you press Tick: it shows the µPC and the table row that was used.</p>
       ${hint(`<p><code>src0</code> ends with <code>dispatch dst</code>, because the next thing to find out is where the value goes. <code>MOV.r</code> ends with <code>fetch</code>, because the instruction is done.</p>`)}
       ${hint(`<p><code>src0:   Rs -> T ; dispatch dst</code></p>
-        <p><code>MOV.r:  T -> Rd ; fetch</code></p>`, 'The answer')}
+        <p><code>MOV.r:  T -> Rd ; flags Z ; fetch</code></p>`, 'The answer')}
     `,
     30: `
       <p>So far MOV only copies between registers. Eight registers isn't much room. Memory has 65,536 words, so let's reach it.</p>
@@ -4226,7 +4231,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>The 2 "mode" bits of each operand say which one it is: 00 is R, 01 is (R), 10 is (R)+. <code>dispatch src</code> already jumps to <code>src1</code> for mode 01 and <code>src2</code> for mode 10. You write the routines.</p>
       ${H('Your job, in two halves')}
       <p><b>1. Read memory.</b> <code>src1</code> and <code>src2</code> get the source value into T, then <code>dispatch dst</code>. Press Verify when you have these two: the first two test programs should pass already.</p>
-      <p><b>2. Write memory.</b> <code>dst1</code> and <code>dst2</code> put the destination <i>address</i> into MAR, then <code>dispatch op</code>. That is the third list: it looks only at what to do. For MOV it jumps to <code>MOV.m</code>, which writes T into memory, at the address in MAR.</p>
+      <p><b>2. Write memory.</b> <code>dst1</code> and <code>dst2</code> put the destination <i>address</i> into MAR, then <code>dispatch op</code>. That is the third list: it looks only at what to do. For MOV it jumps to <code>MOV.m</code>, which writes T into memory, at the address in MAR. It sets Z too, just like <code>MOV.r</code>.</p>
       <p>The rule from Fetch: MEM shows the word at the address MAR had <i>before</i> this tick. So reading memory takes two ticks: first the address, then the value.</p>
       ${H('Numbers in a program')}
       <p>In the tests you'll see <code>MOV #42, R0</code>. The <code>#</code> means "the number 42 itself". You don't have to do anything for it! The 42 sits in the program, right after the instruction, and it's really <code>MOV (PC)+, R0</code>: PC points at the 42, <code>src2</code> reads it, and PC moves past it.</p>
@@ -4253,13 +4258,13 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       • <code>AND R1, R0</code>: R0 keeps only the bits that are 1 in both<br>
       • <code>CMP R1, R0</code>: works out R0 - R1 but throws the answer away. Why? For the flags.</p>
       ${H('Flags')}
-      <p>Flags are two bits that remember something about the last result:</p>
+      <p>Flags are bits that remember something about the last result. You know Z. Now there is a second one:</p>
       <p>• <b>Z</b> (zero): the result was 0. After <code>CMP R1, R0</code>, Z = 1 means R0 and R1 are equal.<br>
       • <b>C</b> (carry): ADD went past 65,535 and wrapped around, or SUB had to borrow because it took away more than there was. After CMP, C = 1 means R0 is smaller than R1.</p>
       <p>Add <code>; flags ZC</code> to a line to save Z and C from that line's ALU result. <code>; flags Z</code> saves only Z. Next level, jumps will read them.</p>
       ${H('Your job')}
-      <p>The source is already in T when your routine starts. The destination is Rd in a <code>.r</code> routine, and MEM in a <code>.m</code> routine (dst1, dst2 and dst3 already put its address in MAR). MOV must set Z too, and AND always clears C.</p>
-      <p>From now on, Verify also checks Z and C after every instruction.</p>
+      <p>The source is already in T when your routine starts. The destination is Rd in a <code>.r</code> routine, and MEM in a <code>.m</code> routine (dst1, dst2 and dst3 already put its address in MAR). AND always clears C. Your MOV already sets Z, and leaves C alone.</p>
+      <p>Verify checks Z and C after every instruction.</p>
       ${hint(`<p><code>ADD.r:  Rd + T -> Rd ; flags ZC ; fetch</code><br>
         <code>ADD.m:  MEM + T -> MEM ; flags ZC ; fetch</code></p>
         <p>A line doesn't have to write anywhere: <code>Rd - T ; flags ZC</code> only sets the flags. (For AND, the ALU already makes C = 0.)</p>`)}
@@ -8104,13 +8109,118 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
   const mcEditor = () => document.getElementById('mc-editor');
 
+  // ---- The text a microcode level starts with: the player's own microcode so far, without the
+  // notes of earlier levels, with this level's notes on top and its new labels among their own kind.
+  const MC_KEEP_NOTE = 'halt = fetch, and stop the clock';   // stays for good
+  const MC_MOV_NOTE = 'MOV sets Z now: add "; flags Z" to its lines.';
+  const MC_OLD_NOTES = [   // notes of earlier versions of the game, still in saved microcode
+    "---- New in this level ----",
+    "Your old copy line can go: its job moves",
+    "down here, in two halves.",
+    "your tick here",
+    "Given: HALT stays put and stops.",
+    "Sources in memory: get the value into T,",
+    "from its ALU result (\"flags Z\" sets only Z).",
+    "1. MOV sets Z too: add \"; flags Z\" to",
+    "MOV.r and MOV.m.",
+    "2. The value from the source is in T.",
+    "The destination is Rd (in .r) or MEM",
+    "(in .m). Rd - T means \"Rd minus T\".",
+    "MOV.m: write T into memory at MAR.",
+    "3. MOV.r: copy T into the destination",
+    "(Rd), then \"fetch\".",
+    "(R): the word at address Rs",
+    "(R)+: the same, and Rs goes up by 1",
+    "Destinations in memory: put the address",
+    "in MAR, then \"dispatch op\".",
+    "(R)",
+    "(R)+",
+    "source -(R): value into T",
+    "destination -(R): address into MAR,",
+    "then \"dispatch op\"",
+    "Rd + T -> Rd",
+    "MEM + T -> MEM",
+    "like SUB, but keep only the flags",
+    "AND always clears C",
+    "jump if Z = 1",
+    "jump if Z = 0",
+    "jump if C = 1",
+    "jump if C = 0"
+  ];
+  function mcKnownNotes() {
+    const texts = LEVELS.filter(l => l.mode === 'micro').flatMap(l => [l.micro.notes || '', l.micro.stubs || '', typeof l.micro.start === 'string' ? l.micro.start : '']);
+    const notes = texts.join('\n').split('\n').filter(l => l.includes(';;')).map(l => l.slice(l.indexOf(';;') + 2).trim());
+    return new Set([...notes, ...MC_OLD_NOTES, MC_MOV_NOTE].filter(n => n !== MC_KEEP_NOTE));
+  }
+  function mcStripNotes(text) {
+    const known = mcKnownNotes();
+    return text.split('\n').flatMap(l => {
+      const i = l.indexOf(';;');
+      if (i < 0 || !known.has(l.slice(i + 2).trim())) return [l];
+      const code = l.slice(0, i).trimEnd();
+      return code.trim() ? [code] : [];
+    }).join('\n');
+  }
+  // Where a label belongs: fetch, src0-3, dst0-3, then the operations in the order of the levels, HALT last.
+  function mcPlace(label) {
+    if (label === 'fetch') return { at: 0, group: 'fetch' };
+    let k = label.match(/^(src|dst)([0-3])$/);
+    if (k) return { at: (k[1] === 'src' ? 10 : 20) + +k[2], group: k[1] };
+    k = label.match(/^([A-Z]+)\.([rm])$/);
+    if (!k || MK2_OPS[k[1]] === undefined) return null;
+    if (k[1] === 'HALT') return { at: 1000, group: 'halt' };
+    return { at: 100 + MK2_OPS[k[1]] * 2 + (k[2] === 'm' ? 1 : 0), group: MK2_OPS[k[1]] >= 8 ? 'jumps' : 'ops' };
+  }
+  // Text as pieces that must stay whole: a label with its lines. A routine that runs on into the next one takes it along.
+  function mcPieces(text) {
+    const pieces = [];
+    let piece = null, above = [];
+    const code = (l) => l.split(';;')[0].trim();
+    for (const l of text.split('\n')) {
+      if (!l.trim()) continue;
+      const label = (code(l).match(/^([\w.]+):/) || [])[1];
+      if (!code(l)) { above.push(l); continue; }   // a comment goes with the line below it
+      if (label && (!piece || piece.ends)) pieces.push(piece = { label, lines: [], labels: [] });
+      else if (!piece) pieces.push(piece = { label: '', lines: [], labels: [] });
+      if (label) piece.labels.push(label);
+      piece.lines.push(...above, l);
+      above = [];
+      piece.ends = /(^|[;:])\s*(fetch|halt|goto\s.*|dispatch\s.*)\s*(;|$)/i.test(code(l).replace(/^[\w.]+:/, ''));
+    }
+    if (piece) piece.lines.push(...above);
+    return pieces;
+  }
+  function mcNextText(prev, notes, stubs) {
+    const mine = mcPieces(mcStripNotes(prev)), have = new Set(mine.flatMap(p => p.labels));
+    const fresh = [];
+    let above = [];
+    for (const l of stubs.trim().split('\n')) {
+      if (l.startsWith(';;')) { above.push(l); continue; }
+      const label = l.slice(0, l.indexOf(':'));
+      if (!have.has(label)) fresh.push({ label, lines: [...above, l] });
+      above = [];
+    }
+    // Microcode from before MOV had to set Z
+    if (mine.some(p => /^MOV\.[rm]$/.test(p.label) && !/flags/i.test(p.lines.join()))) notes += `;; ${MC_MOV_NOTE}\n`;
+    let last = { at: -1, group: 'fetch' };
+    const all = [...mine.map(p => ({ ...p, ...(last = mcPlace(p.label) || last) })), ...fresh.map(p => ({ ...p, ...mcPlace(p.label) }))].sort((a, b) => a.at - b.at);
+    let out = `;; ---- New in this level ----\n${notes}`, group = null;
+    for (const p of all) {
+      if (p.group !== group) out += '\n';
+      group = p.group;
+      out += p.lines.join('\n') + '\n';
+    }
+    return out;
+  }
+
   function microSourceFor(level) {
     state.microSaved = state.microSaved || {};
-    if (state.microSaved[level.id] !== undefined) return state.microSaved[level.id];
+    // (An emptied editor starts over.)
+    if ((state.microSaved[level.id] || '').trim() || (level.micro.hand && state.microSaved[level.id] !== undefined)) return state.microSaved[level.id];
     const st = level.micro.start;
     if (typeof st !== 'function') return st;
     const from = levelById(level.micro.startFrom);
-    return st(state.microSaved[from.id] ?? from.micro.ref);
+    return level.micro.start(state.microSaved[from.id] ?? from.micro.ref);
   }
 
   // ---- By Hand: clicks on the diagram make one line of microcode per tick. The lines are kept
@@ -8242,7 +8352,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ['Read', 'PC  SP  Rs  Rd  MEM  T'],
       ['ALU', 'X + 1   X - 1   X + T   X - T   X &amp; T'],
       ['Write', '-&gt; PC, SP, Rs, Rd, T, IR, MAR, MEM'],
-      ['Next', level.micro.noDispatch ? 'fetch   goto label   halt' : 'fetch   goto label   halt   dispatch src/dst/op'],
+      ['Next', level.micro.noDispatch ? 'fetch   goto label' : 'fetch   goto label   halt   dispatch src/dst/op'],
       ['Also', 'flags Z   flags ZC   if Z / NZ / C / NC']
     ];
     document.getElementById('mc-cheat').innerHTML = cheat.map(([k, v]) =>
@@ -9684,6 +9794,30 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     check('Dispatch: the start text (from the Fetch answer) says what to fill in', () => {
       const r = runMicroTests(MOV1, MOV1.micro.start(FETCH.micro.ref));
       return /src0/.test(failed(r)) || failed(r);
+    });
+    check('Dispatch: MOV that forgets Z fails', () =>
+      /Z = 0 \(want 1\)/.test(failed(runMicroTests(MOV1, MOV1.micro.ref.replace(' ; flags Z', '')))) || 'passed');
+    check('Dispatch: HALT.r that ends with "fetch" fails and says so', () =>
+      /the clock should have stopped/.test(failed(runMicroTests(MOV1, MOV1.micro.ref.replace('; halt', '; fetch')))) || 'passed');
+    check('Microcode: a new level drops the old notes, keeps the player\'s own, and groups the routines', () => {
+      let text = levelById(28).micro.start + '        PC -> MAR ; PC + 1 -> PC ;; mine\n        MEM -> IR\n        Rs -> Rd ; fetch\n';
+      const bad = [];
+      const order = (t) => [...t.matchAll(/^([\w.]+):/gm)].map(k => k[1]).join(' ');
+      for (const id of [40, 29, 30, 31, 32, 33]) {
+        text = levelById(id).micro.start(text);
+        if (text.split('New in this level').length !== 2 || !text.startsWith(';; ---- New') || !text.includes(';; mine')) bad.push(id);
+        const want = [...mcPieces(levelById(id).micro.stubs)].length;
+        if (id > 28 && id !== 40 && !want) bad.push(`${id} stubs`);
+        text = text.replace(/^([\w.]+:.*);; NEW.*$/gm, '$1T -> T ; fetch');
+      }
+      const got = order(text), all = order(MK2_FULL_MICROCODE);
+      const again = mcNextText(MK2_FULL_MICROCODE, '', levelById(33).micro.stubs);
+      return (!bad.length && got === all && order(again) === all && again.includes(';; push the return address...') && !/NEW/.test(again)) || `${bad} | ${got}`;
+    });
+    check('Microcode: routines that run into each other stay together, and old notes go', () => {
+      const t = mcNextText('fetch: PC -> MAR\nMEM -> IR ; dispatch src\nmine: T -> T ; goto src0\nsrc0: Rs -> T ; dispatch dst\n;; ---- New in this level ----\nMOV.r:  ;; your tick here\n  T -> Rd ; fetch\ndst1: Rd -> MAR\nsame: T -> T ; dispatch op\nHALT.r: PC - 1 -> PC ; halt\n', ';; hi\n', 'src1: ;; NEW');
+      const got = [...t.matchAll(/^([\w.]+):/gm)].map(k => k[1]).join(' ');
+      return (got === 'fetch mine src0 src1 dst1 same MOV.r HALT.r' && !/your tick/.test(t) && t.includes(MC_MOV_NOTE)) || t;
     });
     check('Dispatch: fetch without dispatch fails', () =>
       !runMicroTests(MOV1, MOV1.micro.ref.replace('dispatch src', 'fetch')).allPass || 'passed');
