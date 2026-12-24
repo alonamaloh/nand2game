@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>From NAND to Game</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f172a'/%3E%3Cpath d='M7 8h8a8 8 0 0 1 0 16H7z' fill='%2334d399'/%3E%3Ccircle cx='26' cy='16' r='2.6' fill='%2334d399'/%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -355,9 +356,6 @@
       Architect: OFF
     </button>
     <button id="btn-sound" class="shrink-0 px-2 py-0.5 rounded border border-slate-700 text-[10px] font-mono text-slate-400 hover:text-sky-300 hover:border-sky-700 transition" title="Sound on or off">Sound: ON</button>
-    <button id="btn-reset-progress" class="shrink-0 px-2 py-0.5 rounded border border-slate-700 text-[10px] font-mono text-slate-400 hover:text-rose-300 hover:border-rose-700 transition" title="Erase all saved progress on this device">
-      Reset progress
-    </button>
   </div>
 
   <!-- LEVEL 8 MOBILE TAB SWITCHER -->
@@ -430,7 +428,7 @@
       </div>
 
       <!-- Active Wiring Guidance Pill -->
-      <div id="wiring-banner" role="status" class="hidden absolute top-13 left-1/2 -translate-x-1/2 z-30 mt-2 px-3.5 py-1.5 rounded-full bg-sky-950/95 border border-sky-500/80 text-sky-200 text-xs font-mono shadow-xl flex items-center gap-2.5">
+      <div id="wiring-banner" role="status" style="top:44px" class="hidden absolute left-1/2 -translate-x-1/2 z-30 mt-2 px-3.5 py-1.5 rounded-full bg-sky-950/95 border border-sky-500/80 text-sky-200 text-xs font-mono shadow-xl flex items-center gap-2.5">
         <span id="wiring-banner-text">Tap a compatible pin to connect</span>
         <button id="btn-cancel-wire" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]">Cancel</button>
       </div>
@@ -562,18 +560,19 @@
           <textarea id="as-editor" spellcheck="false" autocomplete="off" aria-label="Assembly program" class="absolute inset-0 w-full h-full bg-transparent p-2 font-mono text-[13px] leading-5 text-slate-100 resize-none focus:outline-none whitespace-pre overflow-auto"></textarea>
         </div>
         <div id="as-status" class="px-3 text-[11px] font-mono text-slate-400 min-h-[34px]"></div>
-        <div class="mx-2 mt-1.5 mb-2 p-2 rounded-lg bg-slate-950/60 border border-slate-800 text-[11px] font-mono text-slate-300 leading-relaxed">
+        <details id="as-cheat" class="mx-2 mt-1.5 mb-2 p-2 rounded-lg bg-slate-950/60 border border-slate-800 text-[11px] font-mono text-slate-300 leading-relaxed">
+          <summary class="cursor-pointer text-slate-400">Quick reference</summary>
           <div><span class="text-slate-500">#5</span> the number 5 &nbsp; <span class="text-slate-500">R0</span> a register &nbsp; <span class="text-slate-500">(R0)</span> memory at R0</div>
           <div id="as-cheat-jumps"><span class="text-slate-500">CMP #5, R0</span> then <span class="text-slate-500">JZ #here</span> if equal, <span class="text-slate-500">JNZ #here</span> if not</div>
           <div><span class="text-slate-500">SCREEN</span> = 16384 &nbsp; <span class="text-slate-500">EMPTY SNAKE FOOD WALL</span> = 0 1 2 3</div>
           <div id="as-cheat-regs"><span class="text-slate-500">R6</span> is SP and <span class="text-slate-500">R7</span> is PC, so they are not spare</div>
           <div id="as-cheat-extra"></div>
           <div class="text-slate-500">Sums work after #, like #100 + 2*3. A ; starts a comment. Esc then Tab leaves the editor.</div>
-        </div>
+        </details>
       </div>
       <div class="flex-1 min-w-0 flex flex-col p-3 gap-3 md:overflow-y-auto md:min-h-0">
         <div class="flex flex-col xl:flex-row gap-5 min-w-0">
-          <div class="shrink-0 w-full max-w-[500px]">
+          <div class="shrink-0 w-full" style="max-width:clamp(260px, calc(100vh - 340px), 500px)">
             <div class="flex items-baseline justify-between mb-1">
               <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400">Screen</span>
               <span id="as-hover" class="text-[11px] font-mono text-slate-400"></span>
@@ -690,7 +689,7 @@
   </div>
 
   <!-- ROM CONTENTS EDITOR MODAL -->
-  <div id="rom-modal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-2.5 sm:p-4">
+  <div id="rom-modal" role="dialog" aria-modal="true" aria-label="ROM16 contents" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-2.5 sm:p-4">
     <div class="bg-slate-900 border border-sky-700/70 rounded-xl max-w-2xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
       <div class="px-4 py-3 border-b border-slate-800 bg-slate-950/70 flex items-center justify-between gap-2">
         <div>
@@ -4894,7 +4893,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         <span class="w-6"></span><span class="flex-1">Playground</span><span class="text-xs">${canPlay ? '' : '🔒'}</span></button></section>`;
     showModal('Levels', `<p class="font-sans text-sm text-emerald-300">${count} of ${LEVELS.length} solved.${fresh.length ? ` <span class="text-amber-300">${esc(levelById(now).title)} opened: ${esc(fresh.map(l => l.title).join(', '))}.</span>` : ''}
         <button id="btn-list-intro" class="ml-1 text-slate-400 underline hover:text-slate-200">Watch the opening</button></p>
-        ${LEVELS.some(l => yourNands(l) !== null) ? '<p class="font-sans text-xs text-slate-400 mt-1">The numbers count the NANDs in your chips. Smaller chips make a smaller computer in the end. <span class="text-amber-300">★</span> is the smallest the game knows.</p>' : ''}${chapters}${free}`, false);
+        ${LEVELS.some(l => yourNands(l) !== null) ? '<p class="font-sans text-xs text-slate-400 mt-1">The numbers count the NANDs in your chips. Smaller chips make a smaller computer in the end. <span class="text-amber-300">★</span> is the smallest the game knows.</p>' : ''}${chapters}${free}
+        <p class="mt-6 pt-3 border-t border-slate-800"><button id="btn-reset-progress" class="px-2.5 py-1 rounded border border-slate-700 text-xs text-slate-400 hover:text-rose-300 hover:border-rose-700">Reset progress</button></p>`, false);
     document.querySelectorAll('[data-list-level]').forEach(b => b.addEventListener('click', () => {
       const i = +b.dataset.listLevel, missing = levelMissing(LEVELS[i].id);
       if (!levelOpen(LEVELS[i].id)) {   // show the level to solve first
@@ -4914,6 +4914,12 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (!state.free) openPlayground();
     });
     document.getElementById('btn-list-intro').addEventListener('click', playIntro);
+    document.getElementById('btn-reset-progress').addEventListener('click', () => {
+      if (!confirm('Erase all saved progress on this device? This cannot be undone.')) return;
+      persistEnabled = false;
+      try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem('n2g_pile'); } catch (e) { /* ignore */ }
+      location.reload();
+    });
     // Start at the level just opened, else at the current one.
     const go = document.querySelector('.level-fresh') || document.querySelector('#modal-body [aria-current]');
     go?.scrollIntoView({ block: 'center' });
@@ -5867,6 +5873,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   function showToast(msg, tone = 'info', ms = 2600) {
     const el = document.getElementById('toast');
     el.textContent = msg;
+    const dock = document.getElementById('brief-dock');
+    el.style.right = dock.offsetWidth && !document.querySelector('#result-modal:not(.hidden)') ? `${dock.offsetWidth + 16}px` : '';
     el.className = `fixed bottom-16 right-4 z-50 pointer-events-none px-3.5 py-2 rounded-lg text-xs font-mono shadow-xl border max-w-xs ${
       tone === 'error' ? 'bg-rose-950 border-rose-700 text-rose-200' :
       tone === 'success' ? 'bg-emerald-950 border-emerald-700 text-emerald-200' :
@@ -6030,7 +6038,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     state.seenBriefs = state.seenBriefs || {};
     if (!SELFTEST && !state.seenBriefs[level.id] && !state.solved[level.id]) {
       state.seenBriefs[level.id] = true;
-      showBrief();
+      if (!dockOpen()) showBrief();
     }
   }
 
@@ -6098,7 +6106,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       list.appendChild(row);
 
       const wl = widenFor[type];
-      if (wl && def.table) {
+      if (wl && def.table && (state.solved[18] || state.currentLevelIdx >= levelIdx(18))) {   // Subtractor teaches Widen
         const missing = Object.entries(wl.widen.names).filter(([, name]) => !state.unlockedChips[name]);
         if (missing.length) {
           row.insertAdjacentHTML('beforeend', missing.map(([w, name]) => `
@@ -6532,7 +6540,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
             <span class="text-[11px] font-mono font-bold tracking-tight text-white min-h-[16px]">${node.label ? esc(node.label) : ''}</span>
             <span class="text-[9px] font-mono opacity-80">${def.name}</span>
           </div>
-          <div class="px-1 py-1 flex items-center justify-between gap-1">
+          <div class="px-1 py-1 flex items-center justify-between gap-3">
             <div class="flex flex-col">${inHtml}</div>
             ${centerHtml}
             <div class="flex flex-col">${outHtml}</div>
@@ -7552,6 +7560,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         rows.push({
           pass,
           load: pass ? null : ex.mismatch.inp,
+          sum: true,   // not a test of its own
           left: `Every input (${ex.cases} cases)`,
           right: pass ? 'all correct' : `Wrong at ${show(ex.mismatch.inp, level.inputs)}: Want ${show(ex.mismatch.exp, level.outputs)} · Got ${show(ex.mismatch.got, level.outputs)}`
         });
@@ -7681,7 +7690,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     // Checking stops at the first failure: list the rows up to it.
     const cut = allRows.findIndex(r => !r.pass);
     const rows = cut >= 0 ? allRows.slice(0, cut + 1) : allRows;
-    const left = allRows.length - rows.length;
+    const left = allRows.slice(rows.length).filter(r => !r.sum).length;
     const note = left > 0
       ? `<div class="text-[10px] text-slate-500 px-1">Stopped at the first failure (${left} more not checked yet).</div>` : '';
     return rows.map((r, i) => `
@@ -7811,6 +7820,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     if (SELFTEST || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const cv = document.createElement('canvas');
     cv.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:60';
+    if (document.getElementById('result-modal').classList.contains('aside')) cv.style.zIndex = 49;   // behind the small window
     const dpr = window.devicePixelRatio || 1;
     cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
     document.body.appendChild(cv);
@@ -9322,7 +9332,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // =========================================================================
   // 12a2. ASSEMBLY VIEW (Act V): editor, screen, registers, verify
   // =========================================================================
-  const as = { m: null, prog: null, error: null, runError: null, timer: null, micro: null, own: false, steps: 0, testIdx: 0, playing: false, held: [], tapped: 0 };
+  const as = { m: null, prog: null, error: null, runError: null, timer: null, micro: null, own: false, steps: 0, testIdx: 0, playing: false, held: [], taps: [] };
   const asEditor = () => document.getElementById('as-editor');
   const AS_COLORS = ['#0f172a', '#34d399', '#f43f5e', '#64748b'];
 
@@ -9350,6 +9360,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('as-free').classList.toggle('hidden', !(level.asm.game && playgroundOpen()));
     document.getElementById('as-free-row').classList.toggle('hidden', !level.asm.free);
     document.getElementById('as-cheat-extra').innerHTML = level.asm.cheat || '';
+    document.getElementById('as-cheat').open = state.dock?.cheat ?? window.innerHeight >= 780;
     document.getElementById('as-body-box').classList.toggle('hidden', !level.asm.showBody);
     document.getElementById('as-play-row').classList.toggle('hidden', !level.asm.play && !level.asm.free);
     document.getElementById('as-machine').textContent = as.own
@@ -9419,7 +9430,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     as.playing = true;
     as.playNote = !level.asm.uses ? '' : own ? ' With your own earlier functions!' : ' The game fills in earlier functions that don\'t pass yet.';
     as.held = [];
-    as.tapped = 0;
+    as.taps = [];
     asEditor().blur();   // so the arrow keys steer instead of moving the cursor
     document.getElementById('as-play').textContent = 'Stop';
     let next = performance.now() + AS_FRAME_MS;
@@ -9441,16 +9452,17 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     return n === 196;
   }
 
-  // The next frame. A quick tap counts for one whole frame, even if the key is already up.
+  // The next frame. Each quick tap counts for one whole frame, even if the key is already up.
   function asFrame(m) {
-    m.mem[MK2_KEYS] = as.tapped || as.held[as.held.length - 1] || 0;
-    as.tapped = 0;
+    m.mem[MK2_KEYS] = as.taps.shift() || as.held[as.held.length - 1] || 0;
     m.mem[MK2_FRAME]++;
   }
 
   function asKey(key, down) {
     as.held = as.held.filter(k => k !== key);
-    if (down) { as.held.push(key); as.tapped = key; }
+    if (!down) return;
+    as.held.push(key);
+    if (as.taps[as.taps.length - 1] !== key && as.taps.length < 2) as.taps.push(key);   // two quick taps: one frame each
   }
 
   function asStop() {
@@ -9617,6 +9629,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('as-play').addEventListener('click', asPlay);
     document.getElementById('as-ending').addEventListener('click', playEnding);
     document.getElementById('as-free').addEventListener('click', openPlayground);
+    document.querySelector('#as-cheat summary').addEventListener('click', () => { state.dock = { ...state.dock, cheat: !document.getElementById('as-cheat').open }; });
     document.getElementById('as-from').addEventListener('change', (e) => {
       const what = e.target.value;
       e.target.value = '';
@@ -9880,6 +9893,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     pile.data = data;
     pile.frame?.remove();
     pile.frame = null;
+    if (persistEnabled) try { if (data.failed) localStorage.removeItem('n2g_pile'); else localStorage.setItem('n2g_pile', JSON.stringify(data)); } catch (e) { /* no room: the page asks this window */ }
     if (data.failed) console.warn('The ending shows the game\'s own CPU:', data.why);
     pile.waiting.splice(0).forEach(pileShow);
   }
@@ -10043,7 +10057,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const names = as.prog.names, svg = document.getElementById('ending-screen');
     const draw = snakeScreen(svg), g = ending.game = { bot: true, mine: false, best: 0, m, start: performance.now() };
     as.held = [];
-    as.tapped = 0;
+    as.taps = [];
     document.getElementById('ending-skip').textContent = 'Close';
     document.getElementById('ending-pile').classList.remove('hidden');
     let next = 0, error = null;
@@ -10084,7 +10098,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     ending.on = false;
     ending.game = null;
     as.held = [];
-    as.tapped = 0;
+    as.taps = [];
     document.getElementById('ending').classList.add('hidden');
     document.getElementById('ending-stage').innerHTML = '';
     if (playgroundOpen()) showToast('The Playground is open: write your own programs! Find it under the screen, or at the end of the level list.', 'success', 7000);
@@ -10825,6 +10839,16 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
         best = Math.max(best, m.mem[MK2_SCORE]);
       }
       return (best >= 3 && wholeSnake({ ...saved, 38: 'RET' }, {}, micro) === null) || `score ${best}`;
+    });
+    check('Snake keys: two quick taps get one frame each, and a held key stays', () => {
+      const keep = { held: as.held, taps: as.taps }, m = mk2New(), got = [];
+      Object.assign(as, { held: [], taps: [] });
+      const frame = () => { asFrame(m); got.push(m.mem[MK2_KEYS]); };
+      asKey(1, true); asKey(1, false); asKey(4, true); asKey(4, false);
+      frame(); frame(); frame();
+      asKey(2, true); frame(); frame(); asKey(2, false); frame();
+      Object.assign(as, keep);
+      return got.join() === '1,4,0,2,2,0' || got.join();
     });
     check('Playground: opens after Snake, and is not a level', () => {
       const keep = state.solved;
@@ -11576,13 +11600,6 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
     document.getElementById('btn-watch').addEventListener('click', () => setSlowMo(!state.slowMo));
 
 
-    // Reset progress
-    document.getElementById('btn-reset-progress').addEventListener('click', () => {
-      if (!confirm('Erase all saved progress on this device? This cannot be undone.')) return;
-      persistEnabled = false;
-      try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignore */ }
-      location.reload();
-    });
 
     // Boot: restore progress, then open the saved level (or ?level=N for testing)
     const restored = loadSave();
