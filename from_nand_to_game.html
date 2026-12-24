@@ -235,6 +235,8 @@
       opacity: 0; transform: scale(7); transition: transform 1.1s cubic-bezier(.3,.05,.2,1), opacity .8s; }
     #ending .scene.on { opacity: 1; transform: scale(1); }
     #ending .scene.gone { opacity: 0; transform: scale(.05); }
+    #ending .scene.pile, #ending .scene.pile.gone { transform: none; }   /* it does its own zooming */
+    #ending .pile iframe { width: 100%; height: 100%; border: 0; pointer-events: none; }
     #ending .flow { stroke-dasharray: 5 13; animation: ending-flow .7s linear infinite; }
     @keyframes ending-flow { to { stroke-dashoffset: -18; } }
     #ending .code { columns: 4; column-gap: 3vw; font: clamp(7px, 1.45vh, 13px)/1.45 ui-monospace, Menlo, monospace; color: #6ee7b7; }
@@ -621,6 +623,7 @@
         <button data-key="2" aria-label="Right" class="w-11 h-9 rounded-md bg-slate-900 border border-slate-700">&rarr;</button>
       </div>
     </div>
+    <a id="ending-pile" href="nand_pile.html" target="_blank" rel="noopener" class="hidden absolute top-3 left-4 px-3 py-1.5 rounded-md text-sm text-slate-500 hover:text-slate-200">Explore the gates</a>
     <button id="ending-skip" class="absolute top-3 right-4 px-3 py-1.5 rounded-md text-sm text-slate-500 hover:text-slate-200">Skip</button>
   </div>
 
@@ -8679,6 +8682,9 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const mine = (id) => state.solved[id] && saved[id] !== undefined;
     const all = codeHtml([35, 36, 37, 38, 39].filter(id => id === 39 || mine(id)).map(id => saved[id] ?? asEditor().value).join('\n').replace(/;.*/g, ''), 1.6);
     scenes.push({ ms: 3600, title: `${all.count} lines of assembly made it a game.`, sub: [35, 36, 37, 38].every(mine) ? 'draw, steer, slither, eat, crash.' : 'Your main loop holds it all together.', html: all.html });
+    // The game's own Mk II, unrolled (nand_pile.html). It says when it is ready; if it can't load, move on.
+    scenes.push({ ms: 5000, pile: true, title: 'And all of it is NAND gates.', sub: 'The whole CPU, gate by gate.',
+      html: '<iframe src="nand_pile.html?embed" title="The whole CPU as NAND gates" tabindex="-1"></iframe>' });
     scenes.push({ ms: 0, last: true, title: '', sub: '', html: '<svg id="ending-screen" viewBox="0 0 160 160" style="height:100%;max-width:100%"></svg>' });
     return scenes;
   }
@@ -8746,6 +8752,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('ending-pad').classList.add('hidden');
     document.getElementById('ending-pad').classList.remove('flex');
     document.getElementById('ending-skip').textContent = 'Skip';
+    document.getElementById('ending-pile').classList.add('hidden');
     document.getElementById('ending').classList.remove('hidden');
     asEditor().blur();
     endingShow(0);
@@ -8757,7 +8764,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     ending.scene = i;
     [...stage.children].forEach(el => { el.classList.add('gone'); setTimeout(() => el.remove(), 1200); });
     const el = document.createElement('div');
-    el.className = 'scene';
+    el.className = sc.pile ? 'scene pile' : 'scene';
     el.innerHTML = sc.html;
     stage.appendChild(el);
     void el.offsetWidth;   // start from the zoomed-in place
@@ -8766,6 +8773,15 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     endingNote(i);
     if (sc.last) endingGame();
     else ending.timer = setTimeout(() => endingShow(i + 1), sc.ms);
+  }
+
+  // The pile of gates has loaded: give it time to zoom out, from one gate to all of them.
+  function endingPileReady(e) {
+    const frame = document.querySelector('#ending .pile.on iframe');
+    if (!ending.on || !ending.scenes[ending.scene]?.pile || !frame || e.source !== frame.contentWindow || !(e.data?.nandPile > 0)) return;
+    clearTimeout(ending.timer);
+    endingText('And all of it is NAND gates.', `${e.data.nandPile.toLocaleString('en')} of them make the whole CPU. They are running Snake right now.`);
+    ending.timer = setTimeout(() => endingShow(ending.scene + 1), 14500);
   }
 
   function endingText(title, sub) {
@@ -8782,6 +8798,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     as.held = [];
     as.tapped = 0;
     document.getElementById('ending-skip').textContent = 'Close';
+    document.getElementById('ending-pile').classList.remove('hidden');
     let next = 0, error = null;
     ending.timer = setInterval(() => {
       const now = performance.now();
@@ -8837,6 +8854,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       e.preventDefault();
       e.stopPropagation();
     }, true);
+    window.addEventListener('message', endingPileReady);
     const box = document.getElementById('ending'), last = () => ending.scenes.length - 1;
     document.getElementById('ending-skip').addEventListener('click', (e) => {
       e.stopPropagation();

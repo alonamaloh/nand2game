@@ -26,6 +26,7 @@
   button:focus-visible { outline: 2px solid #38bdf8; }
   button[aria-pressed=true] { background: #047857; border-color: #10b981; }
   #now { font: 12px/1.5 "JetBrains Mono", ui-monospace, Menlo, monospace; color: #94a3b8; margin-top: 6px; min-height: 18px; }
+  #key { font-size: 13px; color: #fde68a; }
   #info { padding: 8px 12px; font-size: 13px; max-width: 260px; pointer-events: none; display: none; }
   #info b { color: #fcd34d; }
   @media (min-width: 900px) {   /* everything in one column on the right, off the gates */
@@ -36,7 +37,7 @@
   }
   @media (max-width: 899px) { #bar { max-width: calc(100vw - 172px); } #screen { width: 126px; height: 126px; } #game { width: 144px; } }
   @media (pointer: coarse) { .keys { display: none; } }
-  .intro .card { display: none !important; }
+  .intro .card, .embed .card, .embed #caption { display: none !important; }
 </style>
 </head>
 <body class="intro">
@@ -54,6 +55,7 @@
     <button id="step">One tick</button><button id="fit">See it all</button>
   </div>
   <div id="now"></div>
+  <div id="key">Yellow outline: just changed.</div>
 </div>
 <div id="info" class="card"></div>
 <script>
@@ -64,6 +66,8 @@ const D = /*DATA*/;
   const $ = (id) => document.getElementById(id), cv = $('wall'), cx = cv.getContext('2d');
   const n = D.A.length, X = D.X.map(v => v / 100), Y = D.Y.map(v => v / 100), pins = D.pins;
   const m = makeMachine(D), v = m.sim.v, params = new URLSearchParams(location.search);
+  const embed = params.has('embed');   // inside the game's ending: only the gates, no boxes or words
+  document.body.classList.toggle('embed', embed);
   D.program.forEach((w, i) => { m.mem[i] = w; });
   m.mem[0x2100] = Math.floor(Math.random() * 65536);
   m.reset();
@@ -93,7 +97,7 @@ const D = /*DATA*/;
   let scale = 10, ox = 0, oy = 0, W = 0, H = 0, dpr = 1, dirty = true, fitted = true;
   const world = { x: -6.5, y: -1.5, w: D.width + 8, h: D.height + 5.5 };
   const fitView = () => {
-    const wide = W >= 900, top = wide ? 10 : 125, low = wide ? 10 : 185, w = wide ? W - 255 : W, s = Math.min(w / world.w, (H - top - low) / world.h);
+    const wide = W >= 900 && !embed, top = embed ? 0 : wide ? 10 : 125, low = embed ? 0 : wide ? 10 : 185, w = wide ? W - 255 : W, s = Math.min(w / world.w, (H - top - low) / world.h);
     return { s, x: world.x + world.w / 2 - w / 2 / s, y: world.y + world.h / 2 - (top + (H - top - low) / 2) / s };
   };
   const see = (q) => { scale = q.s; ox = q.x; oy = q.y; dirty = true; };
@@ -129,7 +133,7 @@ const D = /*DATA*/;
   }
   function drawUnder() {
     ux.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ux.fillStyle = '#020617'; ux.fillRect(0, 0, W, H);
+    ux.fillStyle = embed ? '#000' : '#020617'; ux.fillRect(0, 0, W, H);
     ux.textBaseline = 'middle';
     for (const b of D.blocks) {
       ux.fillStyle = '#0b1328';
@@ -199,6 +203,7 @@ const D = /*DATA*/;
   const RATE = { slow: 1.5, mid: 30, full: 6000, off: 0 };
   function setSpeed(s) {
     speed = s; owed = 0;
+    $('key').hidden = s === 'full';   // at Snake speed everything changes, so nothing is outlined
     for (const k of ['slow', 'mid', 'full']) $(k).setAttribute('aria-pressed', String(k === s));
   }
   function doTick() {
@@ -300,6 +305,7 @@ const D = /*DATA*/;
   if (params.has('look')) { const [x, y, s] = params.get('look').split(',').map(Number); see({ s, x: x - W / 2 / s, y: y - H / 2 / s }); fitted = false; }
   if (params.has('gate')) pick(+params.get('gate'));
   if (params.has('run')) { level.set(v.subarray(pins)); }
+  if (embed) parent.postMessage({ nandPile: n }, '*');
   requestAnimationFrame(loop);
 })();
 </script>

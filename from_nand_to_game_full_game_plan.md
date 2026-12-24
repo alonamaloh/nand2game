@@ -235,3 +235,4 @@ The whole Mk II CPU, with its microcode, as 3,590 two-input NAND gates, laid out
 - `check.js` runs it next to the game's Mk II and compares all registers and flags after every tick: random programs (every instruction in every mode, every microcode line) and 350,000 ticks of Snake.
 - `place.js` puts the gates on the surface: 16 columns, one per bit, with control on the right.
 - Memory stays a plain array. At about 15 NANDs per bit it would be some 16 million more gates.
+- The game's ending shows it (`nand_pile.html?embed`) just before the final Snake game, then links to it ("Explore the gates"). If the page can't load, the ending moves on after 5 seconds.
