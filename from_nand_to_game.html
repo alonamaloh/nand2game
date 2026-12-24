@@ -252,14 +252,15 @@
 <body class="h-screen w-screen overflow-hidden flex flex-col">
 
   <!-- TOP NAVIGATION BAR -->
-  <header class="h-14 shrink-0 bg-slate-900 border-b border-slate-800 px-2.5 sm:px-4 flex items-center justify-between gap-2 z-30">
-    <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+  <header class="min-h-14 py-1.5 shrink-0 bg-slate-900 border-b border-slate-800 px-2.5 sm:px-4 flex flex-wrap md:flex-nowrap items-center justify-between gap-2 z-30">
+    <!-- On a phone, if less than 130px is left for this part, the buttons go to a second row -->
+    <div class="flex items-center gap-2 sm:gap-3 min-w-0 flex-[1_1_130px] md:flex-[0_1_auto]">
       <!-- Mobile Toolbox Drawer Toggle -->
       <button id="btn-mobile-toolbox" class="md:hidden p-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-mono" title="Toggle Component Toolbox">
         &#9776;
       </button>
 
-      <div class="flex items-center gap-2 shrink-0">
+      <div class="hidden sm:flex items-center gap-2 shrink-0">
         <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-emerald-500 flex items-center justify-center font-mono font-bold text-slate-950 text-xs shadow">
           N2G
         </div>
@@ -291,7 +292,7 @@
     </div>
 
     <!-- Action Buttons -->
-    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
       <button id="btn-load-ref" class="hidden px-2 sm:px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition" title="Load the game's own solution. Your work isn't lost: Undo or My Version brings it back.">
         <span id="ref-label" class="hidden sm:inline">See Solution</span>
         <span class="sm:hidden">Sol</span>
@@ -318,7 +319,7 @@
       <span id="level-badge" class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[10px] font-bold uppercase shrink-0">HW</span>
       <button id="btn-level-brief" class="min-w-0 flex items-center gap-1.5 text-left group" title="Read the full explanation"><span id="level-desc" class="text-slate-300 truncate group-hover:text-white"></span><span class="shrink-0 px-1.5 py-0.5 rounded bg-sky-600/30 border border-sky-500/50 text-sky-200 text-[10px] font-semibold group-hover:bg-sky-600/60">More&nbsp;&rsaquo;</span></button>
     </div>
-    <div id="wiring-hint" class="hidden sm:flex items-center gap-2 text-[11px] text-slate-400 shrink-0 font-mono">
+    <div id="wiring-hint" class="hidden lg:flex items-center gap-2 text-[11px] text-slate-400 shrink-0 font-mono">
       <span>Tap or drag any pin to wire</span>
       <span>&bull;</span>
       <span>Pinch / drag empty to pan</span>
@@ -5437,7 +5438,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const isMicro = level.mode === 'micro', isAsm = level.mode === 'asm', noBoard = isMicro || isAsm;
     document.getElementById('micro-section').classList.toggle('hidden', !isMicro);
     document.getElementById('asm-section').classList.toggle('hidden', !isAsm);
-    document.getElementById('wiring-hint').classList.toggle('sm:flex', !noBoard);
+    document.getElementById('wiring-hint').classList.toggle('lg:flex', !noBoard);
     document.getElementById('board-metrics').classList.toggle('xl:flex', !noBoard);
     if (noBoard) {
       for (const id of ['toolbox-panel', 'btn-mobile-toolbox', 'btn-clear', 'canvas-section', 'btn-watch']) document.getElementById(id).classList.add('hidden');
@@ -7811,13 +7812,20 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     if (i === 6) return 'SP';
     return !ir ? null : i === ((ir >> 5) & 7) ? 'Rs' : i === (ir & 7) ? 'Rd' : null;
   }
+  // IR is 0: was nothing fetched, or was an empty word fetched?
+  function handNoMov(m, text) {
+    if (!/MEM -> IR/.test(text)) return 'Fetch the instruction first.';
+    if (m.mem[m.MAR]) return 'It got an empty word, but MAR has moved since. Send MEM to IR again.';
+    return `It got an empty word, because MAR points at word ${m.MAR}. ` + (m.R[7] === 0 ? 'Put PC into MAR first, then send MEM to IR.'
+      : 'Undo that tick, and put PC into MAR before you send MEM to IR.');
+  }
   function handClick(part) {
     const m = mc.m, isReg = /^\d$/.test(part), name = isReg ? handReg(+part, m.IR) : part;
     const label = isReg ? MK2_REGNAME[+part] : part;
     hand.msg = '';
     if (isReg && !name) {
       hand.msg = m.IR ? `The switches can't reach ${label} now: IR says ${mk2Disasm(m.IR)}, and only the registers it names are connected.`
-        : `The switches can't reach ${label} yet: IR picks the register, and there's no MOV in IR yet. Fetch the instruction first.`;
+        : `The switches can't reach ${label} yet: IR picks the register, and there's no MOV in IR yet. ${handNoMov(m, mcEditor().value)}`;
     } else if (!hand.src) {
       if (part === 'ALU') hand.msg = 'First click the value to send, for example PC. Then the ALU can add 1 to it.';
       else if (part === 'IR' || part === 'MAR') hand.msg = `${part} can't be sent anywhere. Start from PC, MEM or another register.`;
@@ -9065,6 +9073,11 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     check('By Hand: the first PC -> MAR is needed too', () => {
       const L = levelById(41), r = runHand(L, L.micro.ref.replace('PC -> MAR ; ', ''));
       return !r.goals.every(g => g[1]) || 'passed';
+    });
+    check('By Hand: an empty word in IR is explained by where MAR points', () => {
+      const L = levelById(41), say = (t) => handNoMov(runHand(L, t).m, t);
+      return (/^Fetch/.test(say('')) && /word 9\. Put PC/.test(say('MEM -> IR')) && /Undo/.test(say('MEM -> IR\nPC + 1 -> PC'))
+        && /again/.test(say('MEM -> IR\nPC -> MAR'))) || say('MEM -> IR');
     });
     check('Memory: with only src1 and src2 written, the first two programs pass', () => {
       const L = levelById(30), half = L.micro.ref.replace(/(dst1|dst2|MOV\.m):.*/g, '$1:');
