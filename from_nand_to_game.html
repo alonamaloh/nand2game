@@ -4292,6 +4292,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>Add <code>; if Z</code> to a line and its writes only happen when Z = 1 (also <code>if NZ</code>, <code>if C</code>, <code>if NC</code>). It's like a gate on the "load" signal of the registers.</p>
       ${H('Functions')}
       <p><code>CALL #double</code> pushes the return address (PC, which already points at the next instruction) onto the stack, then jumps to <code>double</code>. The function ends with <code>MOV (SP)+, PC</code>: pop the return address into PC, which jumps back. That pop is often called <b>RET</b>.</p>
+      <p>So you don't have to write RET. It's only a short name for <code>MOV (SP)+, PC</code>, and your <code>src2</code> and <code>MOV.r</code> lines already run that!</p>
       ${H('Your job')}
       <p>Write the four jumps and <code>CALL.r</code>. Then CPU Mk II is complete.</p>
       ${hint(`<p>The source is already in T, as always. To jump, put it into PC.</p>
