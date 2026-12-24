@@ -2128,11 +2128,47 @@
       }
     },
     {
+      id: 44,
+      mode: 'micro',
+      unlocks: false,
+      title: 'A Bigger Datapath',
+      desc: 'Your datapath grows up: 16 bits wide, and joined to a memory. Copy a number from one word of memory to the next, by clicking the paths.',
+      inputs: [], outputs: [], primitives: [],
+      micro: {
+        hand: true,
+        noDispatch: true,
+        only: ['0', '1', 'T', 'ALU', 'MAR', 'MEM'],   // the rest of Mk II comes in By Hand
+        regNames: { Rs: 'R1', Rd: 'R0' },             // IR is fixed (and not shown), so these never change
+        start: '',
+        ref: 'Rs -> MAR ; Rs + 1 -> Rs\nMEM -> Rd\nRs -> MAR\nRd -> MEM\n',
+        best: 4,
+        said: 'You moved a number through memory yourself',
+        after: 'First the address into MAR, then the number: every trip to memory goes like that. In the next level the rest of the machine appears, and memory holds something new: instructions.',
+        tests: [{ name: 'Copy a word', R: [0, 20], view: 18, viewRows: 6 }],
+        setup(t) {
+          const m = mk2New();
+          t.R.forEach((v, i) => { m.R[i] = v; });
+          m.IR = mk2Word('MOV R1, R0');
+          m.mem[20] = 1234;
+          return m;
+        },
+        goals(m) {
+          let other = false;
+          for (let a = 0; a < 65536; a++) if (a !== 21 && m.mem[a] !== (a === 20 ? 1234 : 0)) other = true;
+          return [
+            ['R0 = 1234, copied from word 20', m.R[0] === 1234],
+            ['Word 21 = 1234, copied from R0', m.mem[21] === 1234],
+            ['The other words did not change', !other]
+          ];
+        }
+      }
+    },
+    {
       id: 41,
       mode: 'micro',
       unlocks: false,
       title: 'By Hand',
-      desc: 'Meet CPU Mk II, and be its control unit once more. Click the paths on the diagram and press Tick, until both MOVs are done.',
+      desc: 'Here is all of CPU Mk II. Be its control unit once more: click the paths and press Tick, until both MOVs are done.',
       inputs: [], outputs: [], primitives: [],
       micro: {
         hand: true,          // no editor: clicks on the diagram make the lines
@@ -4059,19 +4095,39 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ${hint(`<p>Writing: only one register may get LOAD = 1, the one at the address, and only when WE = 1. A DMUX sends its IN to A or B: send WE through DMUXes steered by A1, then by A0. That's a <b>decoder</b>.</p>
         <p>Reading: one PICK4, steered by A1 and A0, picks one of the four register outputs.</p>`)}
     `,
-    // ---- Fetch (CPU Mk II) ----
-    41: `
-      <p>Meet <b>CPU Mk II</b>. It's built from the parts you made: registers, an ALU, a memory. But every part is 16 bits wide (Widen did that), there are eight registers (R0 to R5, SP and PC), and the memory has 65,536 words.</p>
-      <p>Its program lives in that memory, as numbers. Each number is one <b>instruction</b>. Look at the Memory list. It holds two: <code>MOV R1, R0</code> ("copy R1 into R0") and <code>MOV R3, R2</code>.</p>
-      ${H('Your job')}
-      <p>The machine can't run them yet. Nobody presses its switches. So you do it, one tick at a time!</p>
-      <p>1. Click where a value comes <b>from</b>. It lights up.<br>
+    // ---- A Bigger Datapath, By Hand, Fetch (CPU Mk II) ----
+    44: `
+      <p>Here is <b>your datapath</b> again: R0, R1, T and the ALU. You know how it works. Two things are new.</p>
+      ${H('1. It is wider')}
+      <p>Every part is 16 bits wide now (that's what Widen did). So a register can hold any number from 0 to 65,535, not just 0 to 15.</p>
+      <p>That's a lot of switches. You don't set them one by one any more: you click where a value should go, and the right switches turn on.</p>
+      ${H('2. It has a memory')}
+      <p>It works like your RAM, but with 65,536 words. It needs an address, so there is a new register for that:</p>
+      <p>• <b>MAR</b> (memory address register) holds the address.<br>
+      • <b>MEM</b> is the word at that address. You can copy from it, and into it.</p>
+      ${H('Two shared roads')}
+      <p>A <b>bus</b> is a bundle of wires that many parts share.</p>
+      <p>• The <b>S bus</b> carries the value you picked to the ALU. (Your PICK4 did this job.)<br>
+      • The <b>R bus</b> carries the ALU's answer back to every place that can store it.</p>
+      <p>Each road carries one value per tick.</p>
+      ${H('How to move a value')}
+      <p>1. Click where it comes <b>from</b>.<br>
       2. To add 1 on the way, click the <b>ALU</b>.<br>
-      3. Click where the value should <b>go</b>.<br>
-      4. Press <b>Tick</b>. Only then does the value move.</p>
-      ${H('The parts')}
+      3. Click where it should <b>go</b>.<br>
+      4. Press <b>Tick</b>. Only then does it move.</p>
+      <p>Your ticks are written down like <code>R1 -> R0</code>: first where from, then where to. (The old tape said <code>R0 = R1</code>, the other way around. From now on it's always "from, to".)</p>
+      ${H('Your job')}
+      <p>Word 20 of the memory holds 1234, and R1 holds 20, its address. Copy the number into R0. Then copy it into the next word, number 21.</p>
+      ${hint(`<p>R1 is an <i>address</i>, so it goes to MAR. After that Tick, MEM shows the word you want.</p><p>To write, MAR needs the next address: that's R1 + 1.</p>`)}
+      ${hint(`<p>Tick 1: R1 to MAR. Tick 2: MEM to R0. Tick 3: R1, then the ALU (S + 1), then MAR. Tick 4: R0 to MEM.</p>`, 'A bigger hint')}
+    `,
+    41: `
+      <p>This is all of <b>CPU Mk II</b>. The parts from the last level are still in the same places. There are more registers now: R2 to R5, and some with special jobs. You can ignore SP and FLAGS for now.</p>
+      <p>The big news is in the memory. It holds the <b>program</b>, as numbers. Each number is one <b>instruction</b>. Look at the Memory list. It holds two: <code>MOV R1, R0</code> ("copy R1 into R0") and <code>MOV R3, R2</code>.</p>
+      ${H('Your job')}
+      <p>The machine can't run them yet. Nobody presses its switches. So you do it, one tick at a time, just like before: click <b>from</b>, click <b>to</b>, press <b>Tick</b>.</p>
+      ${H('The new parts')}
       <p>• <b>PC</b> (program counter) holds the address of the next instruction.<br>
-      • <b>MAR</b> (memory address register) picks a word in memory. The <b>MEM</b> box shows that word.<br>
       • <b>IR</b> (instruction register) holds the instruction you're working on. It also decides which of R0 to R5 you can use: only the ones the instruction names.</p>
       ${H('One instruction, step by step')}
       <p>• Put the instruction into IR. This is called <b>fetching</b> it.<br>
@@ -4523,7 +4579,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     17: [5], 18: [5],   // Zero Detector, Subtractor
     21: [6], 22: [21], 23: [18, 22], 7: [17, 23], 8: [7],   // First CPU
     42: [7], 19: [42], 27: [42, 15], 24: [19], 25: [24], 26: [25],   // PICK, ALU, RAM, Datapath, Control Unit, Player Piano
-    41: [8, 26, 27], 28: [41], 40: [28], 43: [40], 29: [43], 30: [29], 31: [30], 32: [31], 33: [32],   // microcode
+    44: [8, 26, 27], 41: [44], 28: [41], 40: [28], 43: [40], 29: [43], 30: [29], 31: [30], 32: [31], 33: [32],   // microcode
     34: [33], 35: [34], 36: [35], 37: [36], 38: [37], 39: [38]   // assembly
   };
   // Chapters: the headings in the level list, in the order of LEVELS.
@@ -4532,7 +4588,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     { name: 'Memory', why: 'Gates that remember.', ids: [10, 11, 12, 6] },
     { name: 'First CPU', why: 'It follows a list of commands.', ids: [21, 22, 23, 7, 8] },
     { name: 'CPU Mk II', why: 'The parts of a bigger computer.', ids: [42, 19, 24, 25, 26, 27] },
-    { name: 'Microcode', why: 'Teach it its instructions, one by one.', ids: [41, 28, 40, 43, 29, 30, 31, 32, 33] },
+    { name: 'Microcode', why: 'Teach it its instructions, one by one.', ids: [44, 41, 28, 40, 43, 29, 30, 31, 32, 33] },
     { name: 'Snake', why: 'Write the game.', ids: [34, 35, 36, 37, 38, 39] }
   ];
   const levelNeeds = (id) => LEVEL_GRAPH[id];
@@ -8046,6 +8102,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // ---- By Hand: clicks on the diagram make one line of microcode per tick. The lines are kept
   // in the (hidden) editor, so saving and See Solution work as in the other levels. ----
   const hand = { src: null, alu: '', picks: [], msg: '', seen: new Set() };
+  // How a line reads on screen: before IR is explained, Rs and Rd go by the registers they are
+  const handSay = (line) => line.replace(/\bR[sd]\b/g, n => getCurrentLevel().micro.regNames?.[n] || n);
   const handLines = (text) => text.split('\n').map(l => l.trim()).filter(Boolean);
   const handProg = (line) => microAssemble(`fetch: ${line} ; goto fetch`, { noDispatch: true });
   function runHand(level, text) {   // all the ticks so far, on a fresh machine
@@ -8090,8 +8148,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       hand.msg = m.IR ? `The switches can't reach ${label} now: IR says ${mk2Disasm(m.IR)}, and only the registers it names are connected.`
         : `The switches can't reach ${label} yet: IR picks the register, and there's no MOV in IR yet. ${handNoMov(m, mcEditor().value)}`;
     } else if (!hand.src) {
-      if (part === 'ALU') hand.msg = 'First click the value to send, for example PC. Then the ALU can add 1 to it.';
-      else if (part === 'IR' || part === 'MAR') hand.msg = `${part} can't be sent anywhere. Start from PC, MEM or another register.`;
+      if (part === 'ALU') hand.msg = `First click the value to send, for example ${getCurrentLevel().micro.only ? 'R1' : 'PC'}. Then the ALU can add 1 to it.`;
+      else if (part === 'IR' || part === 'MAR') hand.msg = `${part} can't be sent anywhere. Start from a register or MEM.`;
       else { hand.src = { name, label, part }; hand.alu = ''; }
     } else if (part === 'ALU') {
       if (hand.src.name === 'T') hand.msg = 'The ALU can only add 1 to a value from the S bus, not to T.';
@@ -8099,7 +8157,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     } else if (part === hand.src.part && !hand.alu) hand.src = null;   // clicked again: never mind
     else {
       const pick = `${hand.src.name}${hand.alu} -> ${name}`, p = handProg([...hand.picks, pick].join(' ; '));
-      if (p.error) hand.msg = p.error.replace('Split this over two lines.', 'Press Tick first, then do the other one.');
+      if (p.error) hand.msg = handSay(p.error).replace('Split this over two lines.', 'Press Tick first, then do the other one.');
       else hand.picks.push(pick);
       hand.src = null;
       hand.alu = '';
@@ -8115,11 +8173,12 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     handSave([...handLines(mcEditor().value), hand.picks.join(' ; ')]);
   }
   function handSave(lines) {
+    if (lines.length < 2 && state.peeked) delete state.peeked[getCurrentLevel().id];   // starting over: from here on it's the player's work
     mcEditor().value = lines.map(l => l + '\n').join('');
     mcEditor().dispatchEvent(new Event('input'));   // saves, and runs all the ticks again
   }
   function handDraw() {
-    const m = mc.m, svg = document.getElementById('mc-diagram');
+    const m = mc.m, svg = document.getElementById('mc-diagram'), only = getCurrentLevel().micro.only;
     const focus = document.activeElement?.dataset?.part;
     // Light up what the picks would do, on a copy of the machine.
     const now = hand.src ? [...hand.picks, hand.src.name + hand.alu] : hand.picks;
@@ -8128,17 +8187,17 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const info = p ? mk2Tick(mk2Clone(m), p) : mc.last;
     const spots = [...MK2_REGNAME.map((n, i) => [String(i), n, 44, 40 + i * 38, 100, 30]), ['ALU', 'ALU', 290, 110, 90, 110], ['T', 'T', 190, 180, 80, 30],
       ['IR', 'IR', 440, 30, 180, 52], ['MAR', 'MAR', 440, 245, 110, 30], ['MEM', 'MEM', 440, 300, 180, 40]];
-    svg.innerHTML = mcDiagramSvg(m, info) + spots.map(([part, name, x, y, w, h]) =>
+    svg.innerHTML = mcDiagramSvg(m, info, only) + spots.filter(p => !only || only.includes(p[0])).map(([part, name, x, y, w, h]) =>
       `<rect class="hand ${hand.src && hand.src.part === part ? 'from' : ''}" data-part="${part}" role="button" tabindex="0" aria-label="${name}" x="${x}" y="${y}" width="${w}" height="${h}" rx="5"/>`).join('');
     if (focus) svg.querySelector(`[data-part="${focus}"]`)?.focus({ preventScroll: true });
     const say = hand.src ? `Now click where ${hand.src.label}${hand.alu.replace('-', '−')} should go${hand.alu || hand.src.part === 'T' ? '' : ', or the ALU to add 1'}.`
       : hand.picks.length ? 'Press Tick to do it, or add another path to this tick.' : 'Click where a value comes from.';
     document.getElementById('mc-caption').innerHTML = `<span class="text-sky-200">${esc(say)}</span>`;
-    document.getElementById('hand-now').innerHTML = hand.picks.map(t => `<div>${esc(t)}</div>`).join('')
-      + (hand.src ? `<div class="text-pink-300">${esc(hand.src.name + hand.alu)} -> ?</div>` : hand.picks.length ? '' : '<div class="text-slate-500">nothing picked yet</div>');
+    document.getElementById('hand-now').innerHTML = hand.picks.map(t => `<div>${esc(handSay(t))}</div>`).join('')
+      + (hand.src ? `<div class="text-pink-300">${esc(handSay(hand.src.name + hand.alu))} -> ?</div>` : hand.picks.length ? '' : '<div class="text-slate-500">nothing picked yet</div>');
     document.getElementById('hand-msg').textContent = hand.msg;
     const lines = handLines(mcEditor().value);
-    document.getElementById('hand-log').innerHTML = lines.map((l, i) => `<li><span class="text-slate-500">${i + 1}.</span> ${esc(l)}</li>`).join('')
+    document.getElementById('hand-log').innerHTML = lines.map((l, i) => `<li><span class="text-slate-500">${i + 1}.</span> ${esc(handSay(l))}</li>`).join('')
       || '<li class="text-slate-500">none yet</li>';
     document.getElementById('hand-undo').disabled = !lines.length;
     mc.checks = getCurrentLevel().micro.goals(m, hand.seen).map(([left, ok]) => ({ left, st: ok ? 'pass' : 'todo' }));
@@ -8150,9 +8209,9 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     if (ok) {
       markSolved(level);
       showModal(`${level.title}: Done!`, `
-        <div class="text-emerald-300">You ran two instructions yourself, in ${m.ticks} ticks.${m.ticks > 6 ? ' (6 is enough.)' : ''}</div>
-        <div class="p-2.5 rounded-lg bg-slate-950 border border-emerald-700/70 text-slate-200 whitespace-pre-wrap">${esc(handLines(mcEditor().value).map((l, i) => `${i + 1}. ${l}`).join('\n'))}</div>
-        <div class="font-sans text-sm text-slate-200">These are your ticks, written as text. Both instructions needed the same ones! A big program would take you forever this way. In the next level you write such lines once, and the machine presses the switches.</div>`, true);
+        <div class="text-emerald-300">${level.micro.said || 'You ran two instructions yourself'}, in ${m.ticks} ticks.${m.ticks > (level.micro.best || 6) ? ` (${level.micro.best || 6} is enough.)` : ''}</div>
+        <div class="p-2.5 rounded-lg bg-slate-950 border border-emerald-700/70 text-slate-200 whitespace-pre-wrap">${esc(handLines(mcEditor().value).map((l, i) => `${i + 1}. ${handSay(l)}`).join('\n'))}</div>
+        <div class="font-sans text-sm text-slate-200">These are your ticks, written as text. ${level.micro.after || `Both instructions needed the same ones! A big program would take you forever this way. In the next level you write such lines once, and the machine presses the switches.`}</div>`, true);
     } else {
       tryFailed(level);
       showModal('Not Yet', `${error ? `<div class="text-rose-400">${esc(error)}</div>` : ''}<div class="font-sans text-sm text-slate-300">Some things aren't done yet. If a tick went wrong, use <b>Undo last tick</b> or <b>Reset</b>.</div><div class="space-y-1.5">${rows}</div>`, false);
@@ -8272,7 +8331,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     }).join('');
   }
 
-  function mcDiagramSvg(m, last) {
+  // only: the parts to show (all of them, if left out)
+  function mcDiagramSvg(m, last, only) {
     const w = last ? last.w : null;
     const ok = !!(last && last.ok);
     const sOn = !!(w && w.s);
@@ -8288,12 +8348,12 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       + `<text x="${x + wd - 8}" y="${y + 19}" font-size="14" text-anchor="end" fill="${cls === 'w' ? '#fde68a' : '#e2e8f0'}" font-weight="bold">${val}</text>` + extra;
     let g = '';
     // R bus: the ALU's answer goes around the outside, to every place that stores it.
-    g += ln('380,165 410,165 410,360', aluOn) + ln('24,40 24,360 636,360 636,55', aluOn);
+    g += ln('380,165 410,165 410,360', aluOn) + ln(only ? '24,55 24,360 636,360 636,260' : '24,40 24,360 636,360 636,55', aluOn);
     // S bus: one value per tick into the ALU (and maybe straight into MAR).
     g += ln('172,30 172,330', sOn);
     g += `<text x="172" y="20" font-size="11" text-anchor="middle" fill="${sOn ? '#34d399' : '#64748b'}">S bus${sOn ? ' = ' + last.s : ''}</text>`;
     g += `<text x="330" y="376" font-size="11" text-anchor="middle" fill="${aluOn ? '#34d399' : '#64748b'}">R bus${aluOn ? ' = ' + last.res : ''}</text>`;
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < (only ? 2 : 8); i++) {
       const y = 40 + i * 38, yc = y + 15;
       const rd = sOn && last.sReg === i, wt = wr.reg === i;
       g += ln(`144,${yc} 172,${yc}`, rd) + ln(`24,${yc} 44,${yc}`, wt);
@@ -8306,7 +8366,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     g += `<text x="333" y="170" font-size="13" text-anchor="middle" fill="${aluOn ? '#a7f3d0' : '#94a3b8'}" font-weight="bold">${aluTxt}</text>`;
     g += `<text x="296" y="131" font-size="9" fill="#64748b">A</text><text x="296" y="199" font-size="9" fill="#64748b">B</text>`;
     g += box(190, 180, 80, 30, 'T', m.T, wr.t ? 'w' : bOn ? 'r' : '');
-    // Flags
+    if (!only) {   // Flags
     g += ln('335,125 335,115 440,115', wr.flags);
     g += `<rect x="440" y="100" width="180" height="30" rx="5" class="mc-box ${wr.flags ? 'w' : ''}"/>`
       + `<text x="448" y="119" font-size="12" fill="#94a3b8">FLAGS</text>`
@@ -8315,8 +8375,9 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     g += ln('636,55 620,55', wr.ir);
     g += `<rect x="440" y="30" width="180" height="52" rx="5" class="mc-box ${wr.ir ? 'w' : ''}"/>`
       + `<text x="448" y="49" font-size="12" fill="#94a3b8">IR</text>`
-      + `<text x="612" y="49" font-size="13" text-anchor="end" fill="#94a3b8">${mcHex(m.IR)}</text>`
+      + `<text x="612" y="49" font-size="13" text-anchor="end" fill="#94a3b8">${getCurrentLevel().micro?.hand ? m.IR : mcHex(m.IR)}</text>`
       + `<text x="530" y="72" font-size="14" text-anchor="middle" fill="${wr.ir ? '#fde68a' : '#e2e8f0'}" font-weight="bold">${esc(mk2Disasm(m.IR))}</text>`;
+    }
     // MAR and memory
     g += ln('172,260 440,260', wr.marS) + ln('636,260 550,260', wr.marR);
     g += box(440, 245, 110, 30, 'MAR', m.MAR, wr.marR || wr.marS ? 'w' : '');
@@ -8329,6 +8390,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // next line, and the dispatch tables (small ROMs indexed by IR's bits).
   const MK2_MODENAME = ['R', '(R)', '(R)+', '-(R)'];
   function mcControlHtml(m, last, level) {
+    if (level.micro.only) return '<div class="font-sans text-sm text-slate-300">That\'s you! Each click sets the switches, like the ones on your old datapath.</div>';
     const ir = m.IR, w = last ? last.w : null;
     const bits = ir.toString(2).padStart(16, '0');
     const usesRs = !!(w && (w.s === 'Rs' || w.reg === 'Rs'));
@@ -8448,25 +8510,27 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const from = Math.max(0, Math.min(pc - 2, 65536 - 10));
     const readAt = last && last.w.s === 'MEM' ? last.memAddr : -1;
     const wroteAt = last && last.ok && last.w.mem ? last.memAddr : -1;
-    let html = '<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 text-[10px] text-slate-500 px-2 pb-0.5"><span></span><span>ADDR</span><span>HEX</span><span>AS AN INSTRUCTION</span></div>';
-    for (let a = from; a < from + 10; a++) {
+    // In the hand levels numbers look the same here as on the diagram; hex comes with the microcode.
+    const micro = getCurrentLevel().micro, num = (v) => micro.hand ? v : mcHex(v), numHead = micro.hand ? 'NUMBER' : 'HEX';
+    let html = micro.only ? '' : `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 text-[10px] text-slate-500 px-2 pb-0.5"><span></span><span>ADDR</span><span>${numHead}</span><span>AS AN INSTRUCTION</span></div>`;
+    if (!micro.only) for (let a = from; a < from + 10; a++) {
       const v = m.mem[a];
       const marks = [a === pc ? '<span class="text-sky-300">PC▸</span>' : '', a === m.MAR ? '<span class="text-amber-300">MAR▸</span>' : ''].join(' ');
       const cls = a === wroteAt ? 'text-amber-200 bg-amber-950/40' : a === readAt ? 'text-emerald-200 bg-emerald-950/40'
         : a === pc ? 'text-slate-100 bg-sky-950/40' : 'text-slate-400';
-      html += `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 px-2 py-0.5 rounded ${cls}"><span class="text-right">${marks}</span><span>${a}</span><span>${mcHex(v)}</span><span>${esc(mcWhat(m, a))}</span></div>`;
+      html += `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 px-2 py-0.5 rounded ${cls}"><span class="text-right">${marks}</span><span>${a}</span><span>${num(v)}</span><span>${esc(mcWhat(m, a))}</span></div>`;
     }
     // Data the test works on, with the registers that point into it
     const view = mc.test && mc.test.view;
     if (view === undefined) return html;
-    html += '<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 text-[10px] text-slate-500 px-2 pt-2 pb-0.5"><span></span><span>ADDR</span><span>HEX</span><span>AS A NUMBER</span></div>';
+    html += '<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 text-[10px] text-slate-500 px-2 pt-2 pb-0.5"><span></span><span>ADDR</span><span>' + numHead + '</span><span>' + (micro.hand ? '' : 'AS A NUMBER') + '</span></div>';
     for (let a = view; a < view + (mc.test.viewRows || 8); a++) {
       const v = m.mem[a];
       const ptrs = [0, 1, 2, 3, 4, 5, 6].filter(r => m.R[r] === a).map(r => MK2_REGNAME[r]);
       if (a === m.MAR) ptrs.push('MAR');
       const marks = ptrs.length ? `<span class="${a === m.MAR ? 'text-amber-300' : 'text-violet-300'}">${ptrs.slice(-2).join(' ')}▸</span>` : '';
       const cls = a === wroteAt ? 'text-amber-200 bg-amber-950/40' : a === readAt ? 'text-emerald-200 bg-emerald-950/40' : 'text-slate-400';
-      html += `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 px-2 py-0.5 rounded ${cls}"><span class="text-right whitespace-nowrap">${marks}</span><span>${a}</span><span>${mcHex(v)}</span><span>${v}</span></div>`;
+      html += `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 px-2 py-0.5 rounded ${cls}"><span class="text-right whitespace-nowrap">${marks}</span><span>${a}</span><span>${num(v)}</span><span>${micro.hand ? '' : v}</span></div>`;
     }
     return html;
   }
@@ -9542,6 +9606,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     check('Fetch: two values on the S bus is an error', () => /S bus/.test(runMicroTests(FETCH, 'fetch: PC -> MAR ; MEM -> IR ; fetch').error || '') || 'no error');
     check('Fetch: no "fetch" at the end never finishes', () => /past the last line/.test(failed(runMicroTests(FETCH, 'fetch: PC -> MAR ; PC + 1 -> PC\nMEM -> IR'))) || 'no error');
     check('Fetch: dispatch is not allowed yet', () => /dispatch/.test(runMicroTests(FETCH, 'fetch: PC -> MAR ; PC + 1 -> PC\nMEM -> IR ; dispatch src').error || '') || 'allowed');
+    const bridge = (t) => { const r = runHand(levelById(44), t); return !r.error && r.goals.every(g => g[1]); };
+    check('A Bigger Datapath: the answer passes, and so do other ways', () =>
+      (bridge(levelById(44).micro.ref) && bridge('Rs -> MAR\nMEM -> Rd\nRs + 1 -> MAR\nRd -> MEM\n') && bridge('Rs -> MAR\nMEM -> T\nT -> Rd\nRs + 1 -> Rs\nRs -> MAR\nT -> MEM\n')) || 'failed');
+    check('A Bigger Datapath: doing nothing, a missing step, and writing over word 20 or word 0 fail', () => {
+      const bad = ['', 'Rs -> MAR\nMEM -> Rd\n', 'MEM -> Rd\nRs + 1 -> MAR\nRd -> MEM\n', 'Rs -> Rd\nRd -> MEM\nRs -> MAR\nMEM -> Rd\nRs + 1 -> MAR\nRd -> MEM\n',
+        'Rs -> MAR\nMEM -> Rd\nRs + 1 -> MAR\nRd -> MEM\nRs -> MAR\nRs -> MEM\n'].filter(bridge);
+      return !bad.length || bad.join(' | ');
+    });
     check('By Hand: the first PC -> MAR is needed too', () => {
       const L = levelById(41), r = runHand(L, L.micro.ref.replace('PC -> MAR ; ', ''));
       return !r.goals.every(g => g[1]) || 'passed';
