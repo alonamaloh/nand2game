@@ -880,6 +880,17 @@
         const word = rom[inp.ADDR & 15] || 0;
         return { OP: (word >> 4) & 15, ARG: word & 15 };
       }
+    },
+    LIST4: {   // a tiny ROM with 4 slots; the player types its numbers on the part itself
+      name: 'LIST4',
+      desc: 'A tiny ROM: 4 numbers you type in',
+      nandCount: 0,
+      delay: 2,
+      sequential: false,
+      configurable: true,
+      inputs: [{ name: 'I1', bits: 1 }, { name: 'I0', bits: 1 }],
+      outputs: [{ name: 'OUT', bits: 4 }],
+      eval: (inp, _st, cfg) => ({ OUT: inp.I1 === null || inp.I0 === null ? null : ((cfg?.list || [])[inp.I1 * 2 + inp.I0] || 0) & 15 })
     }
   };
 
@@ -2217,6 +2228,71 @@
         said(m, k) { const r = this.program[k].match(/R(\d)$/)[1]; return `R${r} = ${m.R[r]}`; },
         count() { return this.program.length; },
         playDone(m) { return m.IR === 0 && m.ended > 0; }
+      }
+    },
+    {
+      id: 43,
+      mode: 'hardware',
+      chipName: 'WHERE_NEXT',
+      unlocks: false,
+      title: 'Where Next?',
+      desc: 'This tiny control unit only ever goes to the next line. Add a switch and a list, so each instruction runs its own lines. LINE shows which line is running.',
+      inputs: [{ name: 'I1', bits: 1 }, { name: 'I0', bits: 1 }],
+      outputs: [{ name: 'LINE', bits: 4 }],
+      primitives: ['NAND', 'GND', 'VCC', 'SPLIT4', 'JOIN4', 'CONST4', 'ROM16', 'LIST4'],
+      // A control word: OP = how to find the next line, ARG = where "goto" goes.
+      romNames: { 0: 'NEXT', 1: 'GOTO', 2: 'FETCH', 3: 'DISPATCH' },
+      romArgs: ['GOTO'],
+      listNames: ['COPY', 'LOAD', 'POP', 'HALT'],
+      get romTests() {
+        const rom = [0x00, 0x30, 0x20, 0x00, 0x20, 0x14, 0x16];
+        return this.listNames.map((name, i) => ({ name: `${name} (${i >> 1}${i & 1})`, rom, inputs: { I1: i >> 1, I0: i & 1 }, ticks: 9 }));
+      },
+      model: (rom, inp, ticks) => {
+        const exp = [];
+        let line = 0;
+        for (let k = 0; k <= ticks; k++) {
+          exp.push({ LINE: line });
+          const how = (rom[line] >> 4) & 3;
+          line = [(line + 1) & 15, rom[line] & 15, 0, [2, 3, 5, 6][inp.I1 * 2 + inp.I0]][how];
+        }
+        return exp;
+      },
+      passNote: 'That jump is called "dispatch": look at the instruction, look in a list, go to that line. The big machine does it the same way.',
+      // The machine as the player gets it: a line counter that can only add 1.
+      startBoard() {
+        const b = this.refSolution(), mine = ['pick', 'list', 'c0'];
+        b.nodes = b.nodes.filter(n => !mine.includes(n.id));
+        b.wires = b.wires.filter(q => !mine.includes(q.from) && !mine.includes(q.to));
+        b.wires.push({ from: 'add', fromPin: 'SUM', to: 'upc', toPin: 'D' });
+        return b;
+      },
+      refSolution: () => {
+        const n = (id, type, x, y, extra = {}) => ({ id, type, x, y, ...extra });
+        const w = (from, fromPin, to, toPin) => ({ from, fromPin, to, toPin });
+        return {
+          nodes: [
+            n('c1', 'CONST4', 40, 80, { config: { val: 1 } }), n('gnd', 'GND', 40, 200),
+            n('add', 'ADD4', 300, 60, { label: '+ 1' }),
+            n('c0', 'CONST4', 300, 260, { config: { val: 0 } }),
+            n('in_I1', 'INPUT', 40, 400, { pinName: 'I1', bits: 1 }), n('in_I0', 'INPUT', 40, 520, { pinName: 'I0', bits: 1 }),
+            n('list', 'LIST4', 300, 400, { config: { list: [2, 3, 5, 6] } }),
+            n('pick', 'PICK4', 580, 200),
+            n('vcc', 'VCC', 580, 460),
+            n('upc', 'REG4', 800, 220, { label: 'µPC' }),
+            n('rom', 'ROM16', 1040, 200, { label: 'LINES' }),
+            n('sp', 'SPLIT4', 1340, 120, { label: 'HOW' }),
+            n('out_LINE', 'OUTPUT', 1340, 420, { pinName: 'LINE', bits: 4 })
+          ],
+          wires: [
+            w('c1', 'OUT', 'add', 'B'), w('gnd', 'OUT', 'add', 'CIN'), w('upc', 'OUT', 'add', 'A'),
+            w('vcc', 'OUT', 'upc', 'LOAD'), w('upc', 'OUT', 'rom', 'ADDR'), w('rom', 'OP', 'sp', 'IN'),
+            w('upc', 'OUT', 'out_LINE', 'IN'),
+            w('in_I1', 'OUT', 'list', 'I1'), w('in_I0', 'OUT', 'list', 'I0'),
+            w('add', 'SUM', 'pick', 'D0'), w('rom', 'ARG', 'pick', 'D1'), w('c0', 'OUT', 'pick', 'D2'), w('list', 'OUT', 'pick', 'D3'),
+            w('sp', 'B1', 'pick', 'S1'), w('sp', 'B0', 'pick', 'S0'), w('pick', 'OUT', 'upc', 'D')
+          ]
+        };
       }
     },
     {
@@ -4014,14 +4090,43 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ${hint(`<p>Take <code>; fetch</code> off the <code>MEM -> IR</code> line, so the machine goes on to your new line.</p>
         <p>The new line is one copy, written like the others: <code>from -> to ; fetch</code>.</p>`)}
     `,
+    43: `
+      <p>Your microcode only does MOV. A real machine has many instructions, and each one needs its own lines. So who picks the right lines?</p>
+      <p>Let's open the control unit and build that part. It's small: <b>a switch and a list</b>.</p>
+      ${H('What you get')}
+      <p>A tiny control unit. The <b>µPC</b> is a register that holds the number of the line running now. The ROM called <b>LINES</b> holds the microcode. Right now the µPC only ever adds 1.</p>
+      <p>Here we only care about the order of the lines, so each line just says how to find the next one:</p>
+      <p>• <b>00 NEXT</b>: the line below (µPC + 1).<br>
+      • <b>01 GOTO</b>: the line number in ARG.<br>
+      • <b>10 FETCH</b>: back to line 0, for a new instruction.<br>
+      • <b>11 DISPATCH</b>: it depends on the instruction. Look it up in a list.</p>
+      <p>HOW splits up the ROM's OP half. Those two bits are its B1 and B0.</p>
+      ${H('The lines')}
+      <p><code>0&nbsp; fetch: &nbsp;NEXT</code><br>
+      <code>1&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; DISPATCH</code><br>
+      <code>2&nbsp; COPY: &nbsp; FETCH</code><br>
+      <code>3&nbsp; LOAD: &nbsp; NEXT</code><br>
+      <code>4&nbsp; &nbsp; &nbsp; &nbsp; &nbsp; FETCH</code><br>
+      <code>5&nbsp; POP: &nbsp; &nbsp;GOTO 4</code><br>
+      <code>6&nbsp; HALT: &nbsp; GOTO 6</code></p>
+      <p>The instruction is two bits, I1 I0: 00 is COPY, 01 is LOAD, 10 is POP, 11 is HALT.</p>
+      ${H('Your job')}
+      <p><b>1. The switch.</b> Put a PICK4 in front of the µPC, so it can choose between the four ways.</p>
+      <p><b>2. The list.</b> Add a <b>LIST4</b>, a tiny ROM with 4 slots. The instruction picks the slot. Type in each slot the line where that instruction starts.</p>
+      <p>Then press <b>Tick</b>, flip I1 and I0, and watch LINE take a different path.</p>
+      ${hint(`<p>Take the adder's wire off the µPC's D. Connect the PICK4's OUT there instead. The two HOW bits steer the PICK4: B1 to S1, B0 to S0.</p>
+        <p>D0 is the adder's SUM. D1 is the ROM's ARG. D2 is a CONST4 of 0. D3 is the list.</p>`)}
+      ${hint(`<p>COPY starts at line 2, LOAD at 3, POP at 5 and HALT at 6. So the list is 2, 3, 5, 6.</p>`, 'The list')}
+    `,
     29: `
       <p>Your machine does every MOV. But it does <i>only</i> MOV: it treats every word as one! Now programs end with <code>HALT</code>, which means "stop here". If you run your copy line for HALT too, the machine runs on past the end, and Verify tells you PC is wrong.</p>
       <p>So the machine must look at the instruction, and pick the lines that belong to it.</p>
       ${H('Dispatch')}
-      <p>A small counter, the <b>µPC</b>, says which line of microcode runs next. Usually that's the line below. <code>dispatch</code> makes it jump instead, to a line that depends on IR. Where to jump is written in a little ROM, the <b>dispatch table</b>.</p>
-      <p>There are two of them, because an instruction has two ends:</p>
+      <p>You just built this. <code>dispatch</code> looks at some bits of the instruction, looks in a list, and the µPC jumps to the line it finds there. The list is called a <b>dispatch table</b>.</p>
+      <p>You built one list. The big machine has three, and each looks at different bits. You need two of them now:</p>
       <p>• <code>dispatch src</code> looks at where the value comes <b>from</b>. A register? Go to <code>src0</code>.<br>
       • <code>dispatch dst</code> looks at where it <b>goes</b>, and at what to do. MOV into a register? Go to <code>MOV.r</code>. HALT? Go to <code>HALT.r</code>.</p>
+      <p>You don't type the line numbers this time. The machine fills in the lists from your labels: write <code>src0:</code> and its line number goes in the list.</p>
       ${H('MOV in two halves')}
       <p>Soon a value can also come from memory, or go there. If "get the value" and "put it away" are separate, you can mix and match them. The value waits in between in <b>T</b>, a spare register:</p>
       <p>• <code>src0</code> puts the source into T.<br>
@@ -4041,7 +4146,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>The 2 "mode" bits of each operand say which one it is: 00 is R, 01 is (R), 10 is (R)+. <code>dispatch src</code> already jumps to <code>src1</code> for mode 01 and <code>src2</code> for mode 10. You write the routines.</p>
       ${H('Your job, in two halves')}
       <p><b>1. Read memory.</b> <code>src1</code> and <code>src2</code> get the source value into T, then <code>dispatch dst</code>. Press Verify when you have these two: the first two test programs should pass already.</p>
-      <p><b>2. Write memory.</b> <code>dst1</code> and <code>dst2</code> put the destination <i>address</i> into MAR, then <code>dispatch op</code>. That jumps to <code>MOV.m</code>, which writes T into memory, at the address in MAR.</p>
+      <p><b>2. Write memory.</b> <code>dst1</code> and <code>dst2</code> put the destination <i>address</i> into MAR, then <code>dispatch op</code>. That is the third list: it looks only at what to do. For MOV it jumps to <code>MOV.m</code>, which writes T into memory, at the address in MAR.</p>
       <p>The rule from Fetch: MEM shows the word at the address MAR had <i>before</i> this tick. So reading memory takes two ticks: first the address, then the value.</p>
       ${H('Numbers in a program')}
       <p>In the tests you'll see <code>MOV #42, R0</code>. The <code>#</code> means "the number 42 itself". You don't have to do anything for it! The 42 sits in the program, right after the instruction, and it's really <code>MOV (PC)+, R0</code>: PC points at the 42, <code>src2</code> reads it, and PC moves past it.</p>
@@ -4395,7 +4500,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     17: [5], 18: [5],   // Zero Detector, Subtractor
     21: [6], 22: [21], 23: [18, 22], 7: [17, 23], 8: [7],   // First CPU
     42: [7], 19: [42], 27: [42, 15], 24: [19], 25: [24], 26: [25],   // PICK, ALU, RAM, Datapath, Control Unit, Player Piano
-    41: [8, 26, 27], 28: [41], 40: [28], 29: [40], 30: [29], 31: [30], 32: [31], 33: [32],   // microcode
+    41: [8, 26, 27], 28: [41], 40: [28], 43: [40], 29: [43], 30: [29], 31: [30], 32: [31], 33: [32],   // microcode
     34: [33], 35: [34], 36: [35], 37: [36], 38: [37], 39: [38]   // assembly
   };
   // Chapters: the headings in the level list, in the order of LEVELS.
@@ -4404,7 +4509,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     { name: 'Memory', why: 'Gates that remember.', ids: [10, 11, 12, 6] },
     { name: 'First CPU', why: 'It follows a list of commands.', ids: [21, 22, 23, 7, 8] },
     { name: 'CPU Mk II', why: 'The parts of a bigger computer.', ids: [42, 19, 24, 25, 26, 27] },
-    { name: 'Microcode', why: 'Teach it its instructions, one by one.', ids: [41, 28, 40, 29, 30, 31, 32, 33] },
+    { name: 'Microcode', why: 'Teach it its instructions, one by one.', ids: [41, 28, 40, 43, 29, 30, 31, 32, 33] },
     { name: 'Snake', why: 'Write the game.', ids: [34, 35, 36, 37, 38, 39] }
   ];
   const levelNeeds = (id) => LEVEL_GRAPH[id];
@@ -5302,7 +5407,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
           ${ctl
             ? `<span class="w-36 truncate font-mono text-[10px] ${word & 7 ? 'text-emerald-300' : 'text-slate-600'}" title="What this word makes the datapath do">${esc(tapeStepText(wordToStep(word)))}</span>`
             : `<span class="w-20 truncate font-mono text-[10px] ${names.has(word >> 4) ? 'text-emerald-300' : 'text-slate-600'}" title="Decoded with your opcodes">${
-            names.has(word >> 4) ? `${esc(names.get(word >> 4))} ${word & 15}` : (word === 0 ? '·' : '?')
+            names.has(word >> 4) ? (getCurrentLevel().romArgs?.includes(names.get(word >> 4)) === false ? esc(names.get(word >> 4)) : `${esc(names.get(word >> 4))} ${word & 15}`) : (word === 0 ? '·' : '?')
           }</span>`}
         </div>
       `;
@@ -5363,6 +5468,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // A new board for a level: empty, or (startFrom) the player's solved earlier circuit,
   // plus any input/output this level adds.
   function startBoardFor(level, force) {
+    if (level.startBoard) return level.startBoard();
     const prev = level.startFrom && (force || state.solved[level.startFrom]) && state.savedBoards[level.startFrom];
     if (!prev) return createEmptyBoardForLevel(level);
     const board = JSON.parse(JSON.stringify(prev));
@@ -5725,6 +5831,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const a = clientToWorld(r.left, r.top), b = clientToWorld(r.left + boardEl.clientWidth, r.top + boardEl.clientHeight);
     const node = { id, type, x: snap((a.x + b.x) / 2 - 60), y: snap((a.y + b.y) / 2 - 40) };
     if (type === 'CONST4') node.config = { val: 1 };
+    if (type === 'LIST4') node.config = { list: [0, 0, 0, 0] };
     state.board.nodes.push(node);
     rebuildSim();
     holdCheckpoint = true;   // one undo step: the part in its final place
@@ -5972,6 +6079,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
               <button data-const-step="${node.id}" data-step="1" class="${STEP_BTN}" title="One more">+</button>
             </div>
           `;
+        } else if (node.type === 'LIST4') {
+          const names = getCurrentLevel().listNames || [];
+          centerHtml = `<div class="flex flex-col gap-1 px-1 py-0.5">${[0, 1, 2, 3].map(k => `
+            <label data-list-row="${node.id}:${k}" class="flex items-center gap-1.5 px-1 rounded font-mono text-[10px] text-slate-400">
+              <span>${k >> 1}${k & 1}</span><span class="w-8">${esc(names[k] || '')}</span><span>&rarr;</span>
+              <input type="text" inputmode="numeric" autocomplete="off" spellcheck="false" value="${node.config?.list?.[k] ?? 0}" data-list-node="${node.id}" data-list-slot="${k}" ${readOnly ? 'readonly' : ''}
+                class="w-8 px-1 py-0.5 rounded text-center bg-slate-950 border border-amber-700/70 text-xs font-bold text-amber-300 focus:outline-none focus:border-amber-400" title="Click and type a line number (0 to 15)" />
+            </label>`).join('')}</div>`;
         } else if (node.type === 'ROM16') {
           centerHtml = `
             <div class="flex flex-col items-center justify-center px-1.5 py-1 gap-1.5">
@@ -6294,6 +6409,29 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       });
     });
 
+    // LIST4: type a number in each slot
+    layer.querySelectorAll('[data-list-node]').forEach(inp => {
+      const node = state.board.nodes.find(n => n.id === inp.dataset.listNode), slot = +inp.dataset.listSlot;
+      const now = () => node.config?.list?.[slot] ?? 0;
+      inp.addEventListener('pointerdown', (e) => e.stopPropagation());
+      inp.addEventListener('focus', () => inp.select());
+      inp.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') inp.blur();
+        else if (e.key === 'Escape') { inp.value = now(); inp.blur(); }
+      });
+      inp.addEventListener('change', () => {
+        const n = Number(inp.value.trim());
+        if (readOnly || inp.value.trim() === '' || !Number.isInteger(n)) { inp.value = now(); return; }
+        const list = [0, 1, 2, 3].map(k => node.config?.list?.[k] ?? 0);
+        list[slot] = Math.max(0, Math.min(15, n));
+        inp.value = list[slot];
+        node.config = { ...node.config, list };
+        rebuildSim();
+        evaluateAndRedraw();
+      });
+    });
+
     // Edit ROM button directly on ROM16 chip
     layer.querySelectorAll('[data-edit-rom]').forEach(btn => {
       btn.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -6462,6 +6600,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     layer.querySelectorAll('[data-step-input]').forEach(el => set(el, 'aria-label', `Input ${el.dataset.stepInput}: one ${el.dataset.step === '1' ? 'more' : 'less'}`));
     layer.querySelectorAll('[data-out-val]').forEach(el => { set(el, 'role', 'img'); set(el, 'aria-label', `Output ${el.dataset.outVal} is ${el.textContent === 'X' ? 'unknown (X)' : el.textContent}`); });
     layer.querySelectorAll('[data-const-node]').forEach(el => set(el, 'aria-label', `${parts[el.dataset.constNode]}, a number from 0 to 15`));
+    layer.querySelectorAll('[data-list-node]').forEach(el => set(el, 'aria-label', `${parts[el.dataset.listNode]}, slot ${el.dataset.listSlot >> 1}${el.dataset.listSlot & 1}, a number from 0 to 15`));
     layer.querySelectorAll('[data-const-step]').forEach(el => set(el, 'aria-label', `${parts[el.dataset.constStep]}: one ${el.dataset.step === '1' ? 'more' : 'less'}`));
     layer.querySelectorAll('[data-edit-rom]').forEach(el => set(el, 'aria-label', `Edit ${parts[el.dataset.editRom]}`));
   }
@@ -6589,6 +6728,16 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     layer.querySelectorAll('[data-pc-state]').forEach(el => {
       const st = state.sim.getTopNodeState(el.dataset.pcState);
       el.textContent = (st && st.pc !== null) ? (st.pc & 15) : 'X';
+    });
+
+    // LIST4: light up the slot being read
+    layer.querySelectorAll('[data-list-row]').forEach(el => {
+      const [id, k] = el.dataset.listRow.split(':');
+      const i1 = state.sim.getTopPinValue(id, 'IN', 'I1'), i0 = state.sim.getTopPinValue(id, 'IN', 'I0');
+      const on = i1 !== null && i0 !== null && i1 * 2 + i0 === +k;
+      el.classList.toggle('bg-emerald-950', on);
+      el.classList.toggle('text-emerald-300', on);
+      el.classList.toggle('text-slate-400', !on);
     });
 
     // ROM16 live readout on chip body
@@ -6871,7 +7020,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     if (!level.romNames) return words.map(w => w & 15).join(' ');
     return words.map(w => {
       const name = level.romNames[(w >> 4) & 15] || `OP${(w >> 4) & 15}`;
-      return ['PLAY', 'JUMP'].includes(name) ? `${name} ${w & 15}` : name;
+      return (level.romArgs || ['PLAY', 'JUMP']).includes(name) ? `${name} ${w & 15}` : name;
     }).join(', ');
   }
   function runRomTests(level, board) {
@@ -7735,6 +7884,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (state.solved[19] && !state.solved[42]) state.solved[42] = true;   // the Four-Way Switch came later, before the ALU
       if (state.solved[28] && !state.solved[41]) state.solved[41] = true;   // By Hand came later, before Fetch
       if (state.solved[29] && !state.solved[40]) state.solved[40] = true;   // First Instruction used to be part of Dispatch
+      if (state.solved[29] && !state.solved[43]) state.solved[43] = true;   // Where Next? came later, before Dispatch
       // Older versions opened Multiply with the answer already typed in.
       if (state.asmSource === REF_ASM && !(d.solved && d.solved[8])) state.asmSource = START_ASM;
       if (Array.isArray(d.romData) && d.romData.length === 16) state.romData = d.romData;
@@ -8118,7 +8268,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       return row(`${k.toString(2).padStart(2, '0')} ${MK2_MODENAME[k]}`, target, chosen === target && w.next === 'DISPATCH_DST' && k === dm);
     }).join('');
     h += `<div class="p-2 rounded-lg bg-slate-950/60 border border-slate-800">
-      <div class="text-[10px] text-slate-500 mb-1">Dispatch tables: small ROMs. IR's bits are the address; out comes a µPC.</div>
+      <div class="text-[10px] text-slate-500 mb-1">Dispatch tables: lists like the one you built. IR's bits pick the row; out comes a line number.</div>
       <div class="grid grid-cols-2 gap-2">
         <div><div class="text-sky-300 mb-0.5">dispatch src <span class="text-slate-500">(src mode)</span></div>${srcT}</div>
         <div><div class="text-emerald-300 mb-0.5">dispatch dst <span class="text-slate-500">(dst mode)</span></div>${dstT}
@@ -9124,6 +9274,17 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     check('First Instruction: the start text and a wrong copy fail', () =>
       (!runMicroTests(COPY, COPY.micro.start(FETCH.micro.ref)).allPass && !runMicroTests(COPY, COPY.micro.ref.replace('Rs -> Rd', 'Rd -> Rs')).allPass) || 'passed');
     check('Dispatch: the copy line alone fails on HALT', () => /HALT|PC/.test(failed(runMicroTests(levelById(29), COPY.micro.ref))) || 'passed');
+    check('Where Next?: the start board, a wrong list and swapped HOW bits all fail', () => {
+      const lvl = levelById(43), pass = (b) => runHardwareTests(lvl, b).allPass;
+      const list = lvl.refSolution(), how = lvl.refSolution();
+      list.nodes.find(n => n.id === 'list').config.list = [2, 3, 6, 5];
+      how.wires.filter(w => w.from === 'sp').forEach(w => { w.fromPin = w.fromPin === 'B1' ? 'B0' : 'B1'; });
+      return (!pass(lvl.startBoard()) && !pass(list) && !pass(how) && !pass(createEmptyBoardForLevel(lvl))) || 'passed';
+    });
+    check('Where Next?: the start board has no loose inputs', () => {
+      const f = compileNetlist(levelById(43).startBoard()).floatingInputs;
+      return !f.length || f.join();
+    });
     const MOV1 = levelById(29);
     check('Dispatch: reference passes in 4 ticks', () => {
       const r = runMicroTests(MOV1, MOV1.micro.ref);
@@ -9722,7 +9883,8 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
     document.getElementById('btn-clear').addEventListener('click', () => {
       const level = getCurrentLevel();
       if (boardLocked()) return;
-      state.board = createEmptyBoardForLevel(level);
+      state.board = level.startBoard ? level.startBoard() : createEmptyBoardForLevel(level);
+      for (const n of state.board.nodes) ensureChipType(n.type);
       clearSelectedPin();
       clearSelection();
       state.tickCount = 0;

@@ -141,6 +141,7 @@ The player builds a small **4-bit datapath** in Act II's manual-datapath level a
 1. **Player piano:** record the switch flips from the manual datapath into a control ROM. That is microcode, and the boring part is gone.
 2. **Fetch:** read the next instruction (`fetch`, 2 ticks).
 3. **First instruction:** `MOV R, R` plus dispatch: `src0` and `MOV.r`.
+   - *Built as three levels:* **First Instruction** (copy only) → **Where Next?** (a wiring level: the player puts a PICK4 and a 4-slot list, LIST4, in front of a tiny µPC, so `next` / `goto` / `fetch` / `dispatch` are things they built) → **Dispatch** (the same idea on Mk II, with one list each for src, dst and op).
 4. **Memory modes:** `(R)` and `(R)+`, and the "aha" that `#5` is just `(PC)+`.
 5. **The stack:** `-(R)`. `PUSH` and `POP` come free (they are `MOV`s).
 6. **Arithmetic and flags:** `ADD`, `SUB`, `CMP`, `AND`, on registers and memory.
