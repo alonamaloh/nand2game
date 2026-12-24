@@ -164,6 +164,14 @@
     .chip-node.wrong-out::after { content: attr(data-want); position: absolute; left: 0; top: calc(100% + 8px); white-space: nowrap; font: 700 12px ui-monospace, Menlo, monospace; color: #fda4af; }
     .wire-visible.wrong-wire { stroke: #f43f5e; stroke-width: 4.5px; }
 
+    /* With the instructions beside them, these views have room for one column */
+    main.docked #micro-section .xl\:flex-row, main.docked #asm-section .xl\:flex-row { flex-direction: column; }
+    main.docked #micro-section .xl\:flex-row > *, main.docked #asm-section .xl\:flex-row > * { flex: none; width: 100%; }
+    @media (min-width: 1700px) {
+      main.docked #micro-section .xl\:flex-row, main.docked #asm-section .xl\:flex-row { flex-direction: row; }
+      main.docked #micro-section .xl\:flex-row > *, main.docked #asm-section .xl\:flex-row > * { flex: 1; }
+    }
+
     #mc-diagram .hand { fill: transparent; cursor: pointer; }
     #mc-diagram .hand:hover { fill: rgba(56, 189, 248, 0.12); stroke: #38bdf8; stroke-width: 1.5; }
     #mc-diagram .hand:focus-visible { outline: none; stroke: #38bdf8; stroke-width: 2.5; }
@@ -319,7 +327,7 @@
   <div id="goal-banner" class="bg-slate-900/75 border-b border-slate-800/80 px-3 sm:px-4 py-1.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-3 gap-y-1.5 text-xs shrink-0">
     <div class="flex items-center gap-2 min-w-0 w-full sm:w-auto">
       <span id="level-badge" class="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[10px] font-bold uppercase shrink-0">HW</span>
-      <button id="btn-level-brief" class="min-w-0 flex items-center gap-1.5 text-left group" title="Read the full explanation"><span id="level-desc" class="text-slate-300 truncate group-hover:text-white"></span><span class="shrink-0 px-1.5 py-0.5 rounded bg-sky-600/30 border border-sky-500/50 text-sky-200 text-[10px] font-semibold group-hover:bg-sky-600/60">More&nbsp;&rsaquo;</span></button>
+      <button id="btn-level-brief" class="min-w-0 flex items-center gap-1.5 text-left group" title="Read the full explanation"><span id="level-desc" class="text-slate-300 truncate group-hover:text-white"></span><span class="shrink-0 px-1.5 py-0.5 rounded bg-sky-600/30 border border-sky-500/50 text-sky-200 text-[10px] font-semibold group-hover:bg-sky-600/60" id="brief-more">More&nbsp;&rsaquo;</span></button>
     </div>
     <div id="wiring-hint" class="hidden lg:flex items-center gap-2 text-[11px] text-slate-400 shrink-0 font-mono">
       <span>Tap or drag any pin to wire</span>
@@ -598,6 +606,15 @@
           Ready to assemble.
         </div>
       </div>
+    </aside>
+
+    <!-- The level's instructions, beside the work (wide windows) -->
+    <aside id="brief-dock" aria-label="Instructions" class="hidden w-[320px] shrink-0 bg-slate-900 border-l border-slate-800 flex flex-col overflow-hidden">
+      <div class="h-11 shrink-0 px-3 border-b border-slate-800 flex items-center justify-between">
+        <h2 class="text-[11px] font-mono font-bold uppercase tracking-wider text-sky-300">Instructions</h2>
+        <button id="btn-dock-close" aria-label="Hide the instructions" title="Hide the instructions" class="text-slate-400 hover:text-white text-xl leading-none px-1">&times;</button>
+      </div>
+      <div id="brief-dock-body" tabindex="0" class="flex-1 min-h-0 overflow-y-auto p-3 font-sans text-sm leading-relaxed text-slate-300 space-y-2"></div>
     </aside>
 
   </main>
@@ -5591,6 +5608,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     if (isSw && window.innerWidth < 768) {
       setMobileSwTab('circuit');
     }
+    drawDock();   // before the board is fitted to the room that's left
 
     state.manualInputs = {};
     level.inputs.forEach(inp => {
@@ -7777,13 +7795,51 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     });
   }
 
+  function briefHtml(level) {
+    return BRIEFS[level.id] || `<p>${esc((isArchitect() && level.descArchitect) || level.desc)}</p>`;
+  }
+  function drawGateIcons(el) {
+    el.querySelectorAll('[data-gate-icon]').forEach(i => { i.innerHTML = gateIconSvg(i.dataset.gateIcon); });
+  }
   function showBrief() {
-    const level = getCurrentLevel();
-    const oneLine = (isArchitect() && level.descArchitect) || level.desc;
-    const body = BRIEFS[level.id] || `<p>${esc(oneLine)}</p>`;
     showModal(levelLabel(state.currentLevelIdx),
-      `<div class="font-sans text-sm leading-relaxed text-slate-300 space-y-2">${body}</div>`, false);
-    document.querySelectorAll('#modal-body [data-gate-icon]').forEach(el => { el.innerHTML = gateIconSvg(el.dataset.gateIcon); });
+      `<div class="font-sans text-sm leading-relaxed text-slate-300 space-y-2">${briefHtml(getCurrentLevel())}</div>`, false);
+    drawGateIcons(document.getElementById('modal-body'));
+  }
+
+  // The same text, beside the work. It opens by itself where there is room for it;
+  // the player's choice is remembered for each kind of level.
+  const DOCK_MIN = 1024;   // narrower than this, "More" opens the window instead
+  const DOCK_ROOM = { hardware: 1180, micro: 1280, asm: 1280, software: 1500 };
+  function dockOpen() {
+    if (window.innerWidth < DOCK_MIN) return false;
+    const mode = getCurrentLevel().mode;
+    return state.dock?.[mode] ?? window.innerWidth >= DOCK_ROOM[mode];
+  }
+  function drawDock() {
+    const open = dockOpen(), level = getCurrentLevel(), dock = document.getElementById('brief-dock'), body = document.getElementById('brief-dock-body');
+    const moved = open === dock.classList.contains('hidden');
+    dock.classList.toggle('hidden', !open);
+    dock.parentElement.classList.toggle('docked', open);
+    const roomy = window.innerWidth >= DOCK_MIN;
+    document.getElementById('brief-more').innerHTML = open ? 'Hide' : 'More&nbsp;&rsaquo;';
+    document.getElementById('btn-level-brief').title = open ? 'Hide the instructions' : roomy ? 'Show the instructions beside your work' : 'Read the full explanation';
+    if (open && body.dataset.level !== String(level.id)) {
+      body.innerHTML = briefHtml(level);
+      body.dataset.level = level.id;
+      drawGateIcons(body);
+      body.scrollTop = 0;
+    }
+    return moved;
+  }
+  function setDock(open) {
+    state.dock = { ...state.dock, [getCurrentLevel().mode]: open };
+    persist();
+    drawDock();
+    if (!document.getElementById('canvas-section').classList.contains('hidden')) fitBoardToView();
+  }
+  function toggleBrief() {
+    if (window.innerWidth < DOCK_MIN) showBrief(); else setDock(!dockOpen());
   }
 
   function showModal(title, bodyHtml, showNext) {
@@ -7887,6 +7943,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       dffNands: state.dffNands || null,
       soundOn: state.soundOn !== false,
       snapOn: state.snapOn !== false,
+      dock: state.dock || {},
       seenBriefs: state.seenBriefs || {},
       architectUnlocked: state.architectUnlocked,
       architectMode: state.architectMode,
@@ -7929,6 +7986,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (Number.isInteger(d.dffNands)) state.dffNands = d.dffNands;
       if (d.soundOn === false) state.soundOn = false;
       if (d.snapOn === false) state.snapOn = false;
+      if (d.dock && typeof d.dock === 'object') state.dock = d.dock;
       if (d.seenBriefs && typeof d.seenBriefs === 'object') state.seenBriefs = d.seenBriefs;
       state.architectUnlocked = !!d.architectUnlocked || !!(d.solved && d.solved[8]); // older saves
       state.architectMode = state.architectUnlocked && !!d.architectMode;
@@ -10356,7 +10414,9 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
     });
 
     // Level brief: the fuller explanation behind the one-line goal.
-    document.getElementById('btn-level-brief').addEventListener('click', showBrief);
+    document.getElementById('btn-level-brief').addEventListener('click', toggleBrief);
+    document.getElementById('btn-dock-close').addEventListener('click', () => { setDock(false); document.getElementById('btn-level-brief').focus(); });
+    window.addEventListener('resize', drawDock);
 
     // Result Modal controls
     const closeModal = () => document.getElementById('result-modal').classList.add('hidden');
