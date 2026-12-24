@@ -781,7 +781,9 @@ function start(D) {
   function drawGame() {
     sc.clearRect(0, 0, 160, 160);
     for (let c = 0; c < 256; c++) { sc.fillStyle = CELL[m.mem[0x4000 + c]] || '#a78bfa'; sc.fillRect((c & 15) * 10, (c >> 4) * 10, 9.4, 9.4); }
-    const say = `Score ${m.mem[0x2101]}`;
+    let body = 0;
+    for (let c = 0; c < 256; c++) body += m.mem[0x4000 + c] === 1;
+    const say = `${body === 196 ? 'You win! ' : ''}Score ${m.mem[0x2101]}`;   // 14 x 14: the board is full
     if ($('score').textContent !== say) $('score').textContent = say;
   }
 

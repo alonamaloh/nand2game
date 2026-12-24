@@ -2553,6 +2553,7 @@ CALL.r:
       desc: 'Your computer gets a screen, and the screen is just memory. Write a program that puts a snake dot at x = 8, y = 8.',
       inputs: [], outputs: [], primitives: [],
       asm: {
+        admire: 'There it is: your first dot!',
         start: `; Light the dashed cell: x = 8, y = 8.
 ; Store SNAKE in that cell's word.
 
@@ -3328,17 +3329,18 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // A test's machine: registers, the program at "at", and data words (t.data = {address: [words]}).
   function mk2Setup(mc, t) {
     const m = mk2New();
+    m.numbers = new Set();   // the addresses that hold plain numbers, not instructions
     (t.R || []).forEach((v, i) => { m.R[i] = v; });
     const at = t.at || 0;
     m.R[7] = at;
-    mk2Program(t.program || mc.program, at).forEach((w, i) => { m.mem[(at + i) & 0xFFFF] = w; });
+    mk2Program(t.program || mc.program, at, m.numbers).forEach((w, i) => { m.mem[(at + i) & 0xFFFF] = w; });
     for (const [a, vals] of Object.entries(t.data || {})) vals.forEach((v, i) => { m.mem[(+a + i) & 0xFFFF] = v & 0xFFFF; });
     return m;
   }
 
   // Assembles a small test program into words. Lines may start with "label:", and "#n"
   // (a number or a label) becomes (PC)+ with n in the next word.
-  function mk2Program(lines, at) {
+  function mk2Program(lines, at, numbers = new Set()) {
     const labels = {}, body = [];
     let pc = at;
     for (let s of lines) {
@@ -3347,7 +3349,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         if (k) { labels[k[1]] = pc; s = k[2]; }
       }
       body.push(s);
-      pc += typeof s === 'number' ? 1 : 1 + (s.match(/#\w+/g) || []).length;
+      if (typeof s === 'number') numbers.add(pc++);
+      else { pc++; for (const _ of s.match(/#\w+/g) || []) numbers.add(pc++); }
     }
     const value = (n) => {
       if (/^\d+$/.test(n)) return +n;
@@ -3876,7 +3879,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>Its shape says the same thing. XOR ${gi('XOR')} is the OR shape ${gi('OR')} with an extra curve behind it.</p>
       <p>XOR will be very useful soon. It's the heart of adding numbers, and it's an easy way to check whether two bits are equal.</p>
       ${hint(`<p>Read the table in words: OUT is 1 when "A OR B" is true, AND "A AND B" is not true. You have chips for all those words.</p>
-        <p>Extra challenge: it can be done with just 4 NANDs. The NAND counter at the top keeps score.</p>`)}
+        <p>Extra challenge: it can be done with just 4 NANDs. When you pass, the game tells you how many you used.</p>`)}
     `,
     // ---- MUX ----
     14: `
@@ -4390,7 +4393,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>Example: the list PLAY 1, PLAY 2, PLAY 3, JUMP 0 plays 1, 2, 3, 1, 2, 3, … forever.</p>
       <p>While a JUMP is happening, OUT can show anything. The tests don't look at it.</p>
       <p>Picking out what an OP means is called <b>decoding</b>. It's the first piece of a CPU's brain.</p>
-      ${hint(`<p>Start from your Playback circuit. Look at the OP of JUMP: only one of its 4 bits is 1. Split OP, and that bit tells you "this is a JUMP".</p>
+      ${hint(`<p>First wire it up just like Playback. Then add the jump. Look at the OP of JUMP: only one of its 4 bits is 1. Split OP, and that bit tells you "this is a JUMP".</p>
         <p>PC4 already knows how to jump: LOAD = 1 makes it go to D on the next Tick. And where should it go? ARG.</p>`)}
     `,
     // ---- Adding Machine ----
@@ -7792,6 +7795,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     next.classList.toggle('hidden', !showNext);
     if (showNext) next.textContent = `Next: ${LEVELS[nextLevelIdx(state.currentLevelIdx)].title}`;
     document.getElementById('result-modal').classList.remove('hidden');
+    document.getElementById('modal-body').scrollTop = 0;   // not where the last text was left
   }
 
   function renderIsaTable() {
@@ -8376,6 +8380,11 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     return `<table class="border-separate border-spacing-y-0.5">${head}${rows}</table>`;
   }
 
+  // What a word of the program is: an instruction, or the number after one
+  function mcWhat(m, a) {
+    return m.numbers && m.numbers.has(a) ? `the number ${m.mem[a]}` : mk2Disasm(m.mem[a], m.mem[a + 1]);
+  }
+
   function mcMemoryHtml(m, last) {
     const pc = m.R[7];
     const from = Math.max(0, Math.min(pc - 2, 65536 - 10));
@@ -8387,7 +8396,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const marks = [a === pc ? '<span class="text-sky-300">PC▸</span>' : '', a === m.MAR ? '<span class="text-amber-300">MAR▸</span>' : ''].join(' ');
       const cls = a === wroteAt ? 'text-amber-200 bg-amber-950/40' : a === readAt ? 'text-emerald-200 bg-emerald-950/40'
         : a === pc ? 'text-slate-100 bg-sky-950/40' : 'text-slate-400';
-      html += `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 px-2 py-0.5 rounded ${cls}"><span class="text-right">${marks}</span><span>${a}</span><span>${mcHex(v)}</span><span>${esc(mk2Disasm(v, m.mem[a + 1]))}</span></div>`;
+      html += `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 px-2 py-0.5 rounded ${cls}"><span class="text-right">${marks}</span><span>${a}</span><span>${mcHex(v)}</span><span>${esc(mcWhat(m, a))}</span></div>`;
     }
     // Data the test works on, with the registers that point into it
     const view = mc.test && mc.test.view;
@@ -8452,7 +8461,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       markSolved(level);
       const tp = Math.round(res.ticksPer * 10) / 10, best = level.micro.best;
       const speed = tp <= best ? `That's as fast as it gets.` : `It works! It can be done in ${best}.`;
-      showModal(`${level.title} Works!`, `
+      showModal(`Solved: ${level.title}`, `
         <div class="text-emerald-300">${esc(level.micro.winText || 'After every instruction, your machine matched the model Mk II exactly.')}</div>
         <div class="p-2.5 rounded-lg bg-slate-950 border border-emerald-700/70 text-slate-200">Your routine takes <b class="text-sky-300">${tp} ticks</b> per instruction. ${speed}</div>
         ${rowsHtml}`, state.currentLevelIdx < LEVELS.length - 1);
@@ -8538,9 +8547,9 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     svg.innerHTML = `<g font-size="7" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace">${g}</g>`;
     svg.insertAdjacentHTML('beforeend', `<g id="as-over" display="none" text-anchor="middle" font-family="Inter, sans-serif" pointer-events="none">
       <rect x="44" y="96" width="180" height="84" rx="8" fill="#020617" fill-opacity="0.92" stroke="#fb7185" stroke-width="1.5"/>
-      <text x="134" y="124" font-size="22" font-weight="700" fill="#fda4af">Game over</text>
+      <text id="as-over-title" x="134" y="124" font-size="22" font-weight="700" fill="#fda4af">Game over</text>
       <text id="as-over-score" x="134" y="146" font-size="14" fill="#f8fafc"></text>
-      <text x="134" y="166" font-size="10.5" fill="#cbd5e1">Press an arrow key to play again</text></g>`);
+      <text id="as-over-next" x="134" y="166" font-size="10.5" fill="#cbd5e1">Press an arrow key to play again</text></g>`);
     as.cells = [...svg.querySelectorAll('[data-cell]')];
     document.getElementById('as-hover').textContent = '';
     asReset();
@@ -8555,6 +8564,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     as.error = p.error ? p : null;
     as.m = asmMachine(p.error ? { words: [] } : p, test);
     as.runError = null;
+    as.won = false;
     as.steps = 0;
     asDraw();
   }
@@ -8598,8 +8608,16 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         asFrame(as.m);
       }
       if (!asStep(1000)) { asStop(); asDraw(); }
+      else if (boardFull(as.m)) { asStop(); as.won = true; asDraw(); }
     }, 20);
     asDraw();
+  }
+
+  // The snake covers all 14 x 14 cells: you win. (place_food would look for an empty cell forever.)
+  function boardFull(m) {
+    let n = 0;
+    for (let c = 0; c < 256; c++) n += m.mem[MK2_SCREEN + c] === 1;
+    return n === 196;
   }
 
   // The next frame. A quick tap counts for one whole frame, even if the key is already up.
@@ -8642,10 +8660,18 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     hl.style.backgroundColor = bad ? 'rgba(244,63,94,0.18)' : 'rgba(14,165,233,0.15)';
     hl.style.borderColor = bad ? '#fb7185' : '#38bdf8';
     const st = document.getElementById('as-status'), over = !!(as.playing && as.prog && gameOver(m, as.prog.names));
-    document.getElementById('as-over')?.setAttribute('display', over ? 'inline' : 'none');
-    if (over) document.getElementById('as-over-score').textContent = `Score: ${m.mem[MK2_SCORE]}`;
+    document.getElementById('as-over')?.setAttribute('display', over || as.won ? 'inline' : 'none');
+    if (over || as.won) {
+      const title = document.getElementById('as-over-title');
+      title.textContent = as.won ? 'You win!' : 'Game over';
+      title.setAttribute('fill', as.won ? '#6ee7b7' : '#fda4af');
+      document.querySelector('#as-over rect').setAttribute('stroke', as.won ? '#34d399' : '#fb7185');
+      document.getElementById('as-over-score').textContent = as.won ? 'The board is full!' : `Score: ${m.mem[MK2_SCORE]}`;
+      document.getElementById('as-over-next').textContent = as.won ? 'Press Play for another game' : 'Press an arrow key to play again';
+    }
     st.textContent = as.error ? `Line ${as.error.line + 1}: ${as.error.error}`
       : as.runError ? as.runError
+      : as.won ? 'You win! The board is full. Press Play for another game.'
       : over ? `Game over! Score: ${m.mem[MK2_SCORE]}. Press a key to play again.`
       : as.playing ? `Playing. Steer with the arrow keys.${as.playNote}`
       : m.halted ? `Halted after ${as.steps} instructions.`
@@ -8732,7 +8758,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         }
       }
       asDraw();
-      await vSleep(350);
+      if (res.allPass && level.asm.admire && !verifyAnim.skip) {   // let the player see it before the window covers it
+        document.getElementById('as-status').textContent = level.asm.admire;
+        await vSleep(2200);
+      } else await vSleep(350);
     } finally {
       verifyAnim.running = false;
     }
@@ -8747,7 +8776,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
           return;
         }
       }
-      showModal(`${level.title} Works!`, `
+      showModal(`Solved: ${level.title}`, `
         <div class="text-emerald-300">${esc(level.asm.winText)}</div>
         ${level.asm.game && levelMissing(level.id).length ? `<div class="text-amber-200">One thing left before the ending: ${esc(levelMissing(level.id).map(n => levelById(n).title).join(', '))}. Then every part is yours.</div>` : ''}${rowsHtml}`, state.currentLevelIdx < LEVELS.length - 1);
     } else {
@@ -9518,6 +9547,11 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       !runMicroTests(MOV1, MOV1.micro.ref.replace('Rs -> T', 'Rd -> T')).allPass || 'passed');
     check('Dispatch: writing Rs instead of Rd fails', () =>
       !runMicroTests(MOV1, MOV1.micro.ref.replace('T -> Rd', 'T -> Rs')).allPass || 'passed');
+    check('Microcode memory list: numbers show as numbers, not instructions', () => {
+      const m = mk2Setup({}, { at: 10, program: ['MOV #5, R0', 'x: JNZ #x', 'HALT', 7] });
+      const got = [10, 11, 12, 13, 14, 15].map(a => mcWhat(m, a)).join(' | ');
+      return got === 'MOV #5, R0 | the number 5 | JNZ #12 | the number 12 | HALT | the number 7' || got;
+    });
     check('Test programs: labels and #n assemble to (PC)+ with the value after', () => {
       const w = mk2Program(['MOV #5, R0', 'x: JNZ #x', 7], 10);
       return JSON.stringify(w) === JSON.stringify([mk2Word('MOV (PC)+, R0'), 5, mk2Word('JNZ (PC)+'), 12, 7]) || JSON.stringify(w);
@@ -9674,6 +9708,15 @@ MOV #EMPTY, (R4)+\nJMP #db_next\ndb_wall: MOV #WALL, (R4)+\ndb_next: CMP #SCREEN
       const r = foo(`place_food: MOV #SEED, R5\nMOV (R5), R4\nADD R4, R4\nADD R4, R4\nADD (R5), R4\nADD #1, R4\nMOV R4, (R5)
 walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJNZ #walk\nMOV #FOOD, (R5)\nRET`);
       return r.allPass || failed(r);
+    });
+    check('Food: only a snake that fills the board is a win', () => {
+      const m = mk2New();
+      drawWalls(m);
+      const none = boardFull(m);
+      for (let c = 0; c < 256; c++) if (m.mem[MK2_SCREEN + c] === 0) m.mem[MK2_SCREEN + c] = 1;
+      const full = boardFull(m);
+      m.mem[MK2_SCREEN + 17] = 2;
+      return (!none && full && !boardFull(m)) || [none, full, boardFull(m)].join();
     });
     check('Food: the start text assembles but fails', () => { const r = foo(FOO.asm.start); return (!r.error && !r.allPass) || r.error || 'passed'; });
     check('Food: landing on the snake or a wall fails', () => fooBad('JNZ  #next', 'JNZ  #ok\nok:', /and now holds 2/));
