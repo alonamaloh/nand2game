@@ -543,6 +543,13 @@
           <span class="text-[11px] font-mono text-slate-400">Test</span>
           <select id="as-test" class="flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-[11px] font-mono text-slate-300" title="Which test Step and Run use"></select>
         </div>
+        <div id="as-free-row" class="hidden px-3 pt-2 flex items-center gap-1.5 text-[11px] font-mono">
+          <select id="as-from" aria-label="Start from a program" class="flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded px-1.5 py-1 text-slate-300">
+            <option value="">Start from…</option><option value="dot">The moving dot</option><option value="snake">My whole Snake</option>
+          </select>
+          <button id="as-copy" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">Copy</button>
+          <button id="as-save" class="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200">Save file</button>
+        </div>
         <div class="px-3 pt-2 flex items-baseline justify-between">
           <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400">Assembly</span>
           <span class="text-[10px] font-mono text-slate-500">source first, then destination</span>
@@ -579,6 +586,7 @@
               </div>
               <span id="as-keys" class="text-[11px] text-slate-400"></span>
               <button id="as-ending" class="hidden ml-auto px-2 py-1 rounded-md border border-slate-700 text-[11px] text-slate-400 hover:text-slate-100">Ending</button>
+              <button id="as-free" class="hidden px-2 py-1 rounded-md border border-violet-600 text-[11px] text-violet-200 hover:text-white">Playground</button>
             </div>
           </div>
           <div class="min-w-0 flex-1 max-w-[420px] font-mono text-xs">
@@ -3065,6 +3073,44 @@ RET`,
     }
   ];
 
+  // After Snake: the same editor, screen and keys, without a goal. It isn't one of LEVELS, so nothing waits for it.
+  const PLAYGROUND = {
+    id: 99,
+    mode: 'asm',
+    unlocks: false,
+    fixedBoard: true,
+    title: 'Playground',
+    desc: 'Your computer is finished. Write anything you like for it! Nothing is tested here.',
+    inputs: [], outputs: [], primitives: [],
+    asm: {
+      free: true,
+      speed: 50,
+      cheat: '<span class="text-slate-500">KEYS FRAME SEED SCORE</span> are words in memory: see the instructions',
+      start: `; A dot that you can steer. Press Play!
+; R0 is where the dot is.
+start:  MOV  #SCREEN + 8*16 + 8, R0
+loop:   MOV  #SNAKE, (R0)  ; draw it
+
+        MOV  #FRAME, R4    ; next frame?
+        MOV  (R4), R5
+wait:   CMP  (R4), R5
+        JZ   #wait
+
+        MOV  #KEYS, R4     ; which key?
+        MOV  (R4), R4
+        ADD  #steps, R4    ; find its step
+        MOV  #EMPTY, (R0)  ; wipe the dot
+        ADD  (R4), R0
+        AND  #255, R0      ; stay on screen
+        ADD  #SCREEN, R0
+        JMP  #loop
+
+steps:  .word 0, -16, 1, 16, -1
+`,
+      playSetup: (m) => { m.mem[MK2_SEED] = Math.floor(Math.random() * 65536); }
+    }
+  };
+
   // =========================================================================
   // 3a. CPU Mk II — the 16-bit microcoded machine of Act IV.
   // A port of sketches/mk2/mk2sim.py. Instruction word:
@@ -3633,6 +3679,26 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     return { before: [level.asm.play, ...libs].join('\n'), own, lent, mine };
   }
 
+  // The player's whole Snake as one program: the main loop, their functions, and the game's two.
+  // null if one of the functions isn't theirs.
+  function wholeSnake(saved, passed, micro) {
+    const L = levelById(39), main = passed?.[39] ?? saved?.[39], { lent, mine } = asmPlayBefore(L, saved, micro, passed);
+    if (main === undefined || lent.length) return null;
+    const part = (title, text, prefix, keep) => {
+      const code = prefix ? asmRename(text, prefix, keep).split('\n') : null;   // drops the comments, so put them back
+      return `\n; ---- ${title} ----\n` + text.split('\n').map((l, i) => {
+        if (!code) return l;
+        const [, lab, op, rest] = code[i].match(/^\s*(\w+\s*:)?\s*(\S*)\s*(.*)$/), at = l.indexOf(';');
+        const c = op ? `${(lab || '').padEnd(8)}${lab && lab.length > 7 ? ' ' : ''}${rest ? `${op.padEnd(4)} ${rest.trimEnd()}` : op}` : (lab || '');
+        return `${c}${at < 0 ? '' : `${c ? '  ' : ''}${l.slice(at)}`}`;
+      }).join('\n').trim() + '\n';
+    };
+    const [first, ...given] = L.asm.play.split('\n');
+    return `; Your whole Snake. Change anything!\n        ${first}\n${part('the main loop', main)}`
+      + L.asm.uses.map(id => { const l = levelById(id); return part(l.title, mine[id], `_${id}_`, l.asm.gives || [l.asm.fn]); }).join('')
+      + part('from the game', given.join('\n'), '_', given.join('\n').match(/\w+(?=:)/g));
+  }
+
   function drawWalls(m) {
     for (let c = 0; c < 256; c++) if (c < 16 || c >= 240 || c % 16 === 0 || c % 16 === 15) m.mem[MK2_SCREEN + c] = 3;
   }
@@ -3896,6 +3962,29 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   const gi = (type) => `<span data-gate-icon="${type}" class="inline-block align-middle mx-0.5"></span>`;
 
   const BRIEFS = {
+    // ---- Playground (not a level) ----
+    99: `
+      <p>You built this computer, from the NAND gates up. Now it's yours. Make a game, draw a picture, try an idea. There are no tests.</p>
+      <p>Your program runs on your own microcode. It starts at its first line, and it is saved as you type.</p>
+      ${H('Buttons')}
+      <p>• <b>Play</b> runs at full speed, with the arrow keys and the frame clock.<br>
+      • <b>Step</b> and <b>Run</b> go slowly, so you can watch. There, a new frame comes every 50 instructions.<br>
+      • <b>Start from</b> puts a program in the editor: the moving dot, or your whole Snake, ready to change. Ctrl+Z brings the old text back.<br>
+      • <b>Copy</b> and <b>Save file</b> take your program out of the game. To bring one in, paste it.</p>
+      ${H('Special words in memory')}
+      ${tt(['Name', 'Address', 'What it is'], [['SCREEN', '16384', '256 cells, 16 in each row'], ['KEYS', '24576', 'the key held down: 0 none, 1 up, 2 right, 3 down, 4 left'], ['FRAME', '24577', 'goes up by 1 about 7 times a second'], ['SEED', '8448', 'a new random number each time you start'], ['SCORE', '8449', 'shown under the screen'], ['STACK_TOP', '32768', 'put it in SP before you use CALL or PUSH']], 2)}
+      <p>A cell shows 0 as dark, 1 as green, 2 as red, 3 as gray, and any other number as purple.</p>
+      <p>Your program can be 8192 words long. Addresses 8450 to 16383 are free for your own data.</p>
+      ${H('Instructions')}
+      <p><code>MOV a, b</code> copies a into b.<br><code>ADD a, b</code> and <code>SUB a, b</code> change b.<br><code>AND a, b</code> keeps the bits that are 1 in both.<br><code>CMP a, b</code> works out b - a, only for the flags.</p>
+      <p><code>JMP</code> always jumps. <code>JZ</code> and <code>JNZ</code> look at Z (was it 0?). <code>JC</code> and <code>JNC</code> look at C: after <code>CMP a, b</code>, C = 1 means b is smaller than a.</p>
+      <p><code>CALL</code>, <code>RET</code>, <code>PUSH</code>, <code>POP</code>, <code>HALT</code>.</p>
+      ${H('Operands')}
+      <p><code>#5</code> a number, <code>R0</code> a register, <code>(R0)</code> the memory it points at, <code>(R0)+</code> then add 1, <code>-(R0)</code> take 1 off first.</p>
+      <p><code>.word 1, 2, 3</code> puts numbers in memory. <code>.equ SIZE 14</code> gives a number a name.</p>
+      ${H('Ideas')}
+      <p>• Leave a trail, and make a drawing program.<br>• Pong for one player: a ball and a paddle.<br>• Change your Snake: more walls, two pieces of food, or no walls at all.</p>
+    `,
     // ---- NOT ----
     1: `
       <p>Welcome! Inside a computer, every wire carries a <b>bit</b>: a 0 (off) or a 1 (on). Bits move through tiny switches called <b>gates</b>.</p>
@@ -4586,9 +4675,12 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     return { board: levelById(CPU_LEVEL_ID).refSolution(), encoding: { ...REF_ENCODING }, own: false };
   }
 
-  function getCurrentLevel() { return LEVELS[state.currentLevelIdx]; }
+  function getCurrentLevel() { return state.free ? PLAYGROUND : LEVELS[state.currentLevelIdx]; }
   const levelById = (id) => LEVELS.find(l => l.id === id);
   const levelIdx = (id) => LEVELS.findIndex(l => l.id === id);
+  const levelName = () => (state.free ? PLAYGROUND.title : levelLabel(state.currentLevelIdx));
+  const playgroundOpen = () => !!state.solved[39] && !levelMissing(39).length;
+  const openPlayground = () => loadLevel(levelIdx(39), true);
   const levelLabel = (idx) => `Level ${idx + 1}: ${LEVELS[idx].title}`;
   const CPU_LEVEL_ID = 7;
 
@@ -4645,7 +4737,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const fresh = LEVELS.filter(l => state.solved[now] && !state.solved[l.id] && levelNeeds(l.id).includes(now) && levelOpen(l.id));
     const count = LEVELS.filter(l => state.solved[l.id]).length;
     const row = (id) => {
-      const l = levelById(id), i = levelIdx(id), done = state.solved[id], open = levelOpen(id), here = i === state.currentLevelIdx;
+      const l = levelById(id), i = levelIdx(id), done = state.solved[id], open = levelOpen(id), here = !state.free && i === state.currentLevelIdx;
       const look = done ? 'border-transparent text-emerald-200 hover:bg-emerald-950'
         : open ? 'bg-sky-900 border-sky-400 text-white font-bold hover:bg-sky-800' : 'border-transparent text-slate-500';
       const n = yourNands(l), goal = NAND_GOAL[id];
@@ -4661,9 +4753,13 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         <span class="font-mono text-xs text-slate-400">${done}/${c.ids.length}</span> <span class="text-slate-400">${esc(c.why)}</span></h3>
         <div class="space-y-1">${c.ids.map(row).join('')}</div></section>`;
     }).join('');
+    const canPlay = playgroundOpen();
+    const free = `<section aria-label="Playground"><h3 class="font-sans text-sm mb-1 mt-3"><b class="text-slate-100">After Snake</b> <span class="text-slate-400">Your own programs, on your own computer.</span></h3>
+      <button id="btn-list-free" ${canPlay ? '' : 'aria-disabled="true"'} ${state.free ? 'aria-current="true"' : ''} class="w-full flex items-center gap-2 text-left px-2.5 py-1.5 rounded-lg border font-sans text-sm ${canPlay ? 'bg-violet-950 border-violet-500 text-white font-bold hover:bg-violet-900' : 'border-transparent text-slate-500'} ${state.free ? 'ring-2 ring-pink-400' : ''}">
+        <span class="w-6"></span><span class="flex-1">Playground</span><span class="text-xs">${canPlay ? '' : '🔒'}</span></button></section>`;
     showModal('Levels', `<p class="font-sans text-sm text-emerald-300">${count} of ${LEVELS.length} solved.${fresh.length ? ` <span class="text-amber-300">${esc(levelById(now).title)} opened: ${esc(fresh.map(l => l.title).join(', '))}.</span>` : ''}
         <button id="btn-list-intro" class="ml-1 text-slate-400 underline hover:text-slate-200">Watch the opening</button></p>
-        ${LEVELS.some(l => yourNands(l) !== null) ? '<p class="font-sans text-xs text-slate-400 mt-1">The numbers count the NANDs in your chips. Smaller chips make a smaller computer in the end. <span class="text-amber-300">★</span> is the smallest the game knows.</p>' : ''}${chapters}`, false);
+        ${LEVELS.some(l => yourNands(l) !== null) ? '<p class="font-sans text-xs text-slate-400 mt-1">The numbers count the NANDs in your chips. Smaller chips make a smaller computer in the end. <span class="text-amber-300">★</span> is the smallest the game knows.</p>' : ''}${chapters}${free}`, false);
     document.querySelectorAll('[data-list-level]').forEach(b => b.addEventListener('click', () => {
       const i = +b.dataset.listLevel, missing = levelMissing(LEVELS[i].id);
       if (!levelOpen(LEVELS[i].id)) {   // show the level to solve first
@@ -4675,11 +4771,16 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         return;
       }
       document.getElementById('result-modal').classList.add('hidden');
-      if (i !== state.currentLevelIdx) loadLevel(i);
+      if (state.free || i !== state.currentLevelIdx) loadLevel(i);
     }));
+    document.getElementById('btn-list-free').addEventListener('click', () => {
+      if (!playgroundOpen()) { showToast('Locked. It opens after Snake, the last level.', 'info'); return; }
+      document.getElementById('result-modal').classList.add('hidden');
+      if (!state.free) openPlayground();
+    });
     document.getElementById('btn-list-intro').addEventListener('click', playIntro);
     // Start at the level just opened, else at the current one.
-    const go = document.querySelector('.level-fresh') || document.querySelector('[data-list-level][aria-current]');
+    const go = document.querySelector('.level-fresh') || document.querySelector('#modal-body [aria-current]');
     go?.scrollIntoView({ block: 'center' });
     go?.focus({ preventScroll: true });
   }
@@ -5674,7 +5775,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       : startBoardFor(level);
   }
 
-  function loadLevel(idx) {
+  // free: open the Playground, which comes after the level idx.
+  function loadLevel(idx, free = false) {
     stopRunLoop();
     mcStop();
     asStop();
@@ -5684,6 +5786,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     }
 
     state.currentLevelIdx = idx;
+    state.free = free;
     const level = getCurrentLevel();
     state.queuedInputs = {};
     clearSelectedPin();
@@ -5713,6 +5816,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('sw-mobile-tabs').classList.toggle('hidden', !isSw);
     document.getElementById('encoding-panel').classList.toggle('hidden', !level.isCpuDesignLevel);
     document.getElementById('btn-clear').classList.toggle('hidden', isSw || !!level.fixedBoard);
+    document.getElementById('btn-verify').classList.toggle('hidden', state.free);
     document.getElementById('btn-clock-run').classList.toggle('hidden', !runsPrograms);
     document.getElementById('speed-control').classList.toggle('hidden', !runsPrograms);
     document.getElementById('speed-control').classList.toggle('flex', runsPrograms);
@@ -5974,7 +6078,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
   function refreshLevelName() {
     const i = state.currentLevelIdx;
-    document.getElementById('level-name').textContent = `${state.solved[LEVELS[i].id] ? '✓ ' : ''}${levelLabel(i)}`;
+    document.getElementById('level-name').textContent = `${!state.free && state.solved[LEVELS[i].id] ? '✓ ' : ''}${levelName()}`;
     refreshRefButton();
   }
 
@@ -7646,6 +7750,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
   async function runVerification(opts = {}) {
     if (verifyAnim.running) { verifyAnim.skip = true; return; }   // a second press skips
+    if (state.free) return;
     if (persistEnabled && isGameAnswer(getCurrentLevel())) {
       const lvl = getCurrentLevel();
       showModal('That One Is Mine', `<div class="font-sans text-sm text-slate-200 space-y-2"><p>This is the game's solution. It works, but it doesn't count as yours.</p>
@@ -7930,7 +8035,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     el.querySelectorAll('[data-gate-icon]').forEach(i => { i.innerHTML = gateIconSvg(i.dataset.gateIcon); });
   }
   function showBrief() {
-    showModal(levelLabel(state.currentLevelIdx),
+    showModal(levelName(),
       `<div class="font-sans text-sm leading-relaxed text-slate-300 space-y-2">${briefHtml(getCurrentLevel())}</div>`, false);
     drawGateIcons(document.getElementById('modal-body'));
   }
@@ -8134,6 +8239,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         : (Number.isInteger(d.currentLevelIdx) ? d.currentLevelIdx + 1 : null);
       const REMOVED = { 9: 10, 20: 10 };   // Ring Oscillator and Go Wide were removed: continue at the SR Latch
       const id = REMOVED[savedId] || savedId;
+      if (id === PLAYGROUND.id) { state.currentLevelIdx = levelIdx(39); state.free = true; }
       if (id !== null && levelIdx(id) >= 0) state.currentLevelIdx = levelIdx(id);
       lastSaved = raw;
       return true;
@@ -8862,12 +8968,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('as-test-row').classList.toggle('hidden', tests.length < 2 || !!level.asm.game);
     document.getElementById('as-test').innerHTML = tests.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('');
     document.getElementById('as-speed').value = String(level.asm.speed || 2);
-    document.getElementById('as-cheat-jumps').classList.toggle('hidden', !level.asm.fn && !level.asm.game);
-    document.getElementById('as-cheat-regs').classList.toggle('hidden', !level.asm.fn && !level.asm.game);
+    document.getElementById('as-cheat-jumps').classList.toggle('hidden', !level.asm.fn && !level.asm.game && !level.asm.free);
+    document.getElementById('as-cheat-regs').classList.toggle('hidden', !level.asm.fn && !level.asm.game && !level.asm.free);
     document.getElementById('as-ending').classList.toggle('hidden', !(level.asm.game && state.solved[level.id]));
+    document.getElementById('as-free').classList.toggle('hidden', !(level.asm.game && playgroundOpen()));
+    document.getElementById('as-free-row').classList.toggle('hidden', !level.asm.free);
     document.getElementById('as-cheat-extra').innerHTML = level.asm.cheat || '';
     document.getElementById('as-body-box').classList.toggle('hidden', !level.asm.showBody);
-    document.getElementById('as-play-row').classList.toggle('hidden', !level.asm.play);
+    document.getElementById('as-play-row').classList.toggle('hidden', !level.asm.play && !level.asm.free);
     document.getElementById('as-machine').textContent = as.own
       ? 'Running on the microcode you wrote.'
       : "Running on the game's Mk II microcode. Finish Jumps to run on your own.";
@@ -8894,7 +9002,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   function asReset() {
     asStop();
     const level = getCurrentLevel();
-    const test = level.asm.game ? { setup: level.asm.playSetup } : asmTests(level)[as.testIdx];
+    const test = level.asm.game || level.asm.free ? { setup: level.asm.playSetup } : asmTests(level)[as.testIdx];
     const p = asmAssemble(asEditor().value, level.asm.game ? as.game.before : asmBefore(level, test));
     as.prog = p.error ? null : p;
     as.error = p.error ? p : null;
@@ -8907,12 +9015,13 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
   function asStep(count = 1) {
     if (verifyAnim.running || !as.prog || as.runError || as.m.halted) return false;
-    const game = getCurrentLevel().asm.game && !as.playing;
+    const { game, free } = as.playing ? {} : getCurrentLevel().asm;
     for (let k = 0; k < count && !as.runError && !as.m.halted; k++) {
       // Stepping through the game: when it waits, let the next frame come.
       if (game && gameIdle(as.m, as.prog.names)) asFrame(as.m);
       as.runError = asmStepInstr(as.m, as.micro);
       as.steps++;
+      if (free && as.steps % 50 === 0) asFrame(as.m);   // Step and Run: the clock goes slowly too
     }
     asDraw();
     return !as.runError && !as.m.halted;
@@ -8944,7 +9053,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         asFrame(as.m);
       }
       if (!asStep(1000)) { asStop(); asDraw(); }
-      else if (boardFull(as.m)) { asStop(); as.won = true; asDraw(); }
+      else if (!level.asm.free && boardFull(as.m)) { asStop(); as.won = true; asDraw(); }
     }, 20);
     asDraw();
   }
@@ -8995,7 +9104,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     if (line !== undefined) hl.style.top = `${8 + line * 20 - ed.scrollTop}px`;
     hl.style.backgroundColor = bad ? 'rgba(244,63,94,0.18)' : 'rgba(14,165,233,0.15)';
     hl.style.borderColor = bad ? '#fb7185' : '#38bdf8';
-    const st = document.getElementById('as-status'), over = !!(as.playing && as.prog && gameOver(m, as.prog.names));
+    const st = document.getElementById('as-status'), over = !!(as.playing && !state.free && as.prog && gameOver(m, as.prog.names));
     document.getElementById('as-over')?.setAttribute('display', over || as.won ? 'inline' : 'none');
     if (over || as.won) {
       const title = document.getElementById('as-over-title');
@@ -9021,7 +9130,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       + `<div class="col-span-4 text-slate-400">Z ${+m.z} &nbsp; C ${+m.c}</div>`;
 
     if (getCurrentLevel().asm?.showBody) document.getElementById('as-body').innerHTML = asBodyHtml(m);
-    document.getElementById('as-keys').textContent = `KEYS = ${m.mem[MK2_KEYS]} (${MK2_KEYNAME[m.mem[MK2_KEYS]] || '?'})${getCurrentLevel().asm?.game ? `   SCORE = ${m.mem[MK2_SCORE]}` : ''}`;
+    document.getElementById('as-keys').textContent = `KEYS = ${m.mem[MK2_KEYS]} (${MK2_KEYNAME[m.mem[MK2_KEYS]] || '?'})${getCurrentLevel().asm?.game || state.free ? `   SCORE = ${m.mem[MK2_SCORE]}` : ''}`;
 
     let html = '';
     if (as.prog) {
@@ -9106,6 +9215,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       markSolved(level);
       if (level.asm.game) {
         document.getElementById('as-ending').classList.remove('hidden');
+        document.getElementById('as-free').classList.toggle('hidden', !playgroundOpen());
         if (!opts.instant && !levelMissing(level.id).length) {   // straight into the ending
           asReset();
           setTimeout(playEnding, 1500);
@@ -9130,12 +9240,42 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('as-speed').addEventListener('change', () => { if (as.timer) { asStop(); asRun(); } });
     document.getElementById('as-play').addEventListener('click', asPlay);
     document.getElementById('as-ending').addEventListener('click', playEnding);
+    document.getElementById('as-free').addEventListener('click', openPlayground);
+    document.getElementById('as-from').addEventListener('change', (e) => {
+      const what = e.target.value;
+      e.target.value = '';
+      const text = what === 'dot' ? PLAYGROUND.asm.start : what === 'snake' ? wholeSnake(state.asmSaved, state.passed, as.micro) : null;
+      if (text === null) { if (what) showToast('One of your Snake functions does not pass any more. Fix it first.', 'info', 5000); return; }
+      const ed = asEditor();   // typed in, so that Ctrl+Z works
+      ed.focus();
+      ed.select();
+      if (!document.execCommand('insertText', false, text) || ed.value !== text) { ed.value = text; ed.dispatchEvent(new Event('input')); }
+      ed.setSelectionRange(0, 0);
+      ed.scrollTop = 0;
+      asDraw();
+      showToast('Loaded. Ctrl+Z in the editor brings your old text back.', 'info', 4000);
+    });
+    document.getElementById('as-copy').addEventListener('click', async () => {
+      const ed = asEditor();
+      let ok = false;
+      try { await navigator.clipboard.writeText(ed.value); ok = true; } catch (e) { ed.focus(); ed.select(); try { ok = document.execCommand('copy'); } catch (e2) { /* the browser said no */ } }
+      showToast(ok ? 'Copied your program.' : 'The browser said no. Press Ctrl+C to copy.', ok ? 'success' : 'info');
+    });
+    document.getElementById('as-save').addEventListener('click', () => {
+      const a = document.createElement('a'), url = URL.createObjectURL(new Blob([asEditor().value], { type: 'text/plain' }));
+      a.href = url;
+      a.download = 'my-program.asm';
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    });
     bindEndingUi();
     const ARROWS = { ArrowUp: 1, ArrowRight: 2, ArrowDown: 3, ArrowLeft: 4 };
     for (const type of ['keydown', 'keyup']) {
       document.addEventListener(type, (e) => {
         const key = ARROWS[e.key];
-        if (!as.playing || !key || e.target === asEditor()) return;
+        if (!(as.playing || (state.free && as.timer)) || !key || e.target === asEditor()) return;
         e.preventDefault();
         e.stopPropagation();
         if (!e.repeat) asKey(key, type === 'keydown');
@@ -9571,6 +9711,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     as.tapped = 0;
     document.getElementById('ending').classList.add('hidden');
     document.getElementById('ending-stage').innerHTML = '';
+    if (playgroundOpen()) showToast('The Playground is open: write your own programs! Find it under the screen, or at the end of the level list.', 'success', 7000);
   }
 
   function endingKey(key, down) {
@@ -9645,7 +9786,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       });
     }
     check('Every level has a brief', () => LEVELS.every(l => typeof BRIEFS[l.id] === 'string' && BRIEFS[l.id].length > 100));
-    check('Every brief is for a real level', () => Object.keys(BRIEFS).every(id => levelById(Number(id))));
+    check('Every brief is for a real level', () => Object.keys(BRIEFS).every(id => levelById(Number(id)) || Number(id) === PLAYGROUND.id));
     check('L1 empty board fails with OUT=X', () => {
       const r = runHardwareTests(LEVELS[0], createEmptyBoardForLevel(LEVELS[0]));
       return (!r.allPass && /OUT=X/.test(r.rows[0].right)) || r.rows[0].right;
@@ -10226,6 +10367,44 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
         const ok = yourNands(and) === 4 && yourNands(user) === before + 2 * uses && yourNands(levelById(5)) === null;
         return ok || `${user.title}: ${before} to ${yourNands(user)}, AND ${yourNands(and)}`;
       } finally { Object.assign(state, { solved: keep.solved, unlockedChips: keep.chips }); refreshChipSizes(); }
+    });
+    check('Playground: the moving dot runs, wraps around and follows the keys', () => {
+      const p = asmAssemble(PLAYGROUND.asm.start), micro = microAssemble(MK2_FULL_MICROCODE);
+      if (p.error) return p.error;
+      const m = asmMachine(p, null), at = [];
+      for (const key of [0, 2, 2, 1, 4, ...Array(12).fill(3)]) {
+        m.mem[MK2_KEYS] = key;
+        m.mem[MK2_FRAME]++;
+        for (let k = 0; k < 60; k++) { const bad = asmStepInstr(m, micro); if (bad) return bad; }
+        const on = [];
+        for (let c = 0; c < 256; c++) if (m.mem[MK2_SCREEN + c]) on.push(c);
+        at.push(on.join('+'));
+      }
+      return at.slice(0, 5).join() === '136,137,138,122,121' && at[16] === '57' || at.join();
+    });
+    check('Playground: the whole Snake is one program that plays, and needs your own functions', () => {
+      const micro = microAssemble(MK2_FULL_MICROCODE), saved = Object.fromEntries([35, 36, 37, 38, 39].map(id => [id, levelById(id).asm.ref]));
+      const text = wholeSnake(saved, {}, micro), p = text ? asmAssemble(text) : { error: 'null' };
+      if (p.error) return `Line ${p.line + 1}: ${p.error}`;
+      const m = asmMachine(p, levelById(39).asm.playSetup ? { setup: levelById(39).asm.playSetup } : null);
+      let best = 0;
+      for (let f = 0; f < 400 && best < 3; f++) {
+        m.mem[MK2_KEYS] = snakeBot(m);
+        m.mem[MK2_FRAME]++;
+        for (let k = 0; k < 1500; k++) { const bad = asmStepInstr(m, micro); if (bad) return bad; }
+        best = Math.max(best, m.mem[MK2_SCORE]);
+      }
+      return (best >= 3 && wholeSnake({ ...saved, 38: 'RET' }, {}, micro) === null) || `score ${best}`;
+    });
+    check('Playground: opens after Snake, and is not a level', () => {
+      const keep = state.solved;
+      try {
+        state.solved = Object.fromEntries(LEVELS.map(l => [l.id, true]));
+        const all = playgroundOpen();
+        state.solved = { ...state.solved, 5: false };
+        const gap = playgroundOpen();
+        return (all && !gap && !LEVELS.some(l => l.id === PLAYGROUND.id)) || `${all} ${gap}`;
+      } finally { state.solved = keep; }
     });
     // Small versions made only of NANDs, to back up the numbers in NAND_GOAL.
     const nandBoard = (id, gates, outs) => {
@@ -10958,7 +11137,7 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
       if (!state.architectUnlocked) return;
       state.architectMode = !state.architectMode;
       refreshArchitectButton();
-      loadLevel(state.currentLevelIdx);
+      loadLevel(state.currentLevelIdx, state.free);
       persist();
       showToast(state.architectMode ? 'Architect mode ON: opcodes and names are yours to choose.' : 'Architect mode OFF: back to the fixed opcodes.', 'info');
     });
@@ -10987,7 +11166,7 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
     const lp = parseInt(params.get('level'), 10);
     if (lp >= 1 && lp <= LEVELS.length) startIdx = lp - 1;   // with ?nosave (for tests) it opens locked levels too
     if (persistEnabled && !levelOpen(LEVELS[startIdx].id)) startIdx = nextLevelIdx(-1);
-    loadLevel(startIdx);
+    loadLevel(startIdx, !!state.free && !(lp >= 1) && playgroundOpen());
     if (!persistEnabled && params.has('ref')) document.getElementById('btn-load-ref').click();
     if (!persistEnabled && params.has('prev')) document.getElementById('btn-load-prev').click();   // test hook
     if (params.has('hoverwire')) {   // test hook: fake a mouse hover over wire N
