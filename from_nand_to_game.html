@@ -4626,7 +4626,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const status = done ? 'solved' : open ? 'open' : `locked, needs ${levelMissing(id).map(n => levelById(n).title).join(' and ')}`;
       return `<button data-list-level="${i}" ${open ? '' : 'aria-disabled="true"'} ${here ? 'aria-current="true"' : ''} title="${esc(status)}" aria-label="${esc(`${levelLabel(i)}: ${status}`)}"
         class="w-full flex items-center gap-2 text-left px-2.5 py-1.5 rounded-lg border font-sans text-sm ${look} ${here ? 'ring-2 ring-pink-400' : ''} ${fresh.includes(l) ? 'level-fresh' : ''}">
-        <span class="w-6 text-right font-mono text-xs opacity-60">${i + 1}</span><span class="flex-1">${esc(l.title)}</span><span class="text-xs">${done ? '✓' : open ? '' : '🔒'}</span></button>`;
+        <span class="w-6 text-right font-mono text-xs opacity-60">${i + 1}</span><span class="flex-1">${esc(l.title)}${!open && levelNeeds(id).every(n => state.solved[n] || levelIdx(n) < levelIdx(id) - 1 || levelOpen(n)) ? `<span class="block text-xs text-amber-300">First solve: ${esc(levelMissing(id).map(n => `${levelIdx(n) + 1} ${levelById(n).title}`).join(', '))}</span>` : ''}</span><span class="text-xs">${done ? '✓' : open ? '' : '🔒'}</span></button>`;
     };
     const chapters = CHAPTERS.map(c => {
       const done = c.ids.filter(id => state.solved[id]).length, all = done === c.ids.length;
@@ -4638,7 +4638,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         <button id="btn-list-intro" class="ml-1 text-slate-400 underline hover:text-slate-200">Watch the opening</button></p>${chapters}`, false);
     document.querySelectorAll('[data-list-level]').forEach(b => b.addEventListener('click', () => {
       const i = +b.dataset.listLevel, missing = levelMissing(LEVELS[i].id);
-      if (!levelOpen(LEVELS[i].id)) { showToast(`Locked. First solve: ${missing.map(n => levelById(n).title).join(', ')}.`, 'info'); return; }
+      if (!levelOpen(LEVELS[i].id)) {   // show the level to solve first
+        const row = document.querySelector(`[data-list-level="${levelIdx(missing[0])}"]`);
+        document.querySelectorAll('.level-fresh').forEach(el => el.classList.remove('level-fresh'));
+        row.classList.add('level-fresh');
+        row.scrollIntoView({ block: 'center' });
+        showToast(`Locked. First solve: ${missing.map(n => `Level ${levelIdx(n) + 1} (${levelById(n).title})`).join(', ')}.`, 'info');
+        return;
+      }
       document.getElementById('result-modal').classList.add('hidden');
       if (i !== state.currentLevelIdx) loadLevel(i);
     }));
@@ -4920,10 +4927,15 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (l.mode === 'asm') return state.asmSaved?.[l.id] !== undefined;
       if (l.manual) return !!state.savedTape;
       if (l.unlocks !== false) return !!state.unlockedChips[l.chipName] && !state.unlockedChips[l.chipName].fromRef;
-      return !!state.savedBoards[l.id] && !isUntouched(state.savedBoards[l.id]);
+      return [state.passed?.[l.id], state.savedBoards[l.id]].some(b => b && !isUntouched(b));   // clearing the board later doesn't undo it
     };
     const gone = LEVELS.filter(l => state.solved[l.id] && !did(l));
     for (const l of gone) delete state.solved[l.id];
+    // Older saves: remember the board of a solved level now, in case it is cleared later.
+    for (const l of LEVELS) {
+      const b = state.savedBoards[l.id];
+      if (l.mode === 'hardware' && l.unlocks === false && !l.manual && !l.isCpuDesignLevel && state.solved[l.id] && b && !isUntouched(b) && !state.passed?.[l.id]) state.passed = { ...state.passed, [l.id]: clone(b) };
+    }
     // A wide chip can't work without the small one it copies. The game lends what is missing until it is built.
     const orphans = Object.keys(state.unlockedChips).filter(k => state.unlockedChips[k].widenOf && !state.unlockedChips[state.unlockedChips[k].widenOf]);
     for (const k of orphans) delete state.unlockedChips[k];
@@ -7530,7 +7542,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     state.solved[level.id] = true;
     // Keep what passed: later levels fall back on it if the player changes the original and breaks it.
     state.passed = state.passed || {};
-    if (level.id === 12) state.passed[12] = clone(state.board);
+    if (level.id === 12 || (level.mode === 'hardware' && level.unlocks === false && !level.manual)) state.passed[level.id] = clone(state.board);
     else if (level.mode === 'micro' || level.mode === 'asm') state.passed[level.id] = myText(level);
     setTimeout(celebrate, 0);   // after the result window opens
     refreshLevelName();
@@ -10041,6 +10053,21 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
     check('Ending: with nothing saved, the game\'s functions are counted too', () => {
       const L = levelById(39), r = asmPlayBefore(L, {}, microAssemble(MK2_FULL_MICROCODE));
       return r.lent.join() === L.asm.uses.join() || r.lent.join();
+    });
+    check('Clearing the board of a solved level does not undo it', () => {
+      const keep = { solved: state.solved, boards: state.savedBoards, passed: state.passed };
+      const l = levelById(21);
+      state.solved = { 21: true };
+      state.savedBoards = { 21: createEmptyBoardForLevel(l) };
+      state.passed = {};
+      dropUnearned();
+      const without = !!state.solved[21];
+      state.solved = { 21: true };
+      state.passed = { 21: l.refSolution() };
+      dropUnearned();
+      const kept = !!state.solved[21];
+      Object.assign(state, { solved: keep.solved, savedBoards: keep.boards, passed: keep.passed });
+      return (!without && kept) || `${without} ${kept}`;
     });
     check('Multiply does not start solved', () => {
       const r = runProgramTests(levelById(8), levelById(CPU_LEVEL_ID).refSolution(), CPU_BEHAVIORS.map(b => ({ mnemonic: b.key, bin: REF_ENCODING[b.key] })), START_ASM);
