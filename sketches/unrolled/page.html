@@ -106,6 +106,13 @@ function start(D) {
     cv.setAttribute('aria-label', `${total} NAND gates, laid out like a chip, running a game of Snake`);
     document.querySelector('#top p').textContent = `This is your whole CPU, running your Snake. ${[...say('mine', 'gates come from your chips'), ...say('micro', 'from your microcode'), ...say('lent', 'from parts the game lent you'), ...say('glue', 'are wiring the game added')].join(', ')}. Every shape is one NAND. Green means it says 1. Only the memory chip is left out.`;
   }
+  else {
+    const note = document.createElement('p');
+    note.style.color = '#fde68a';
+    note.textContent = params.has('mine') ? 'This is the game\'s own CPU, not yours: yours could not be loaded. Open this page from the ending, and keep the game open.'
+      : 'This is the game\'s own CPU. To see the one you built, press "Explore the gates" in the ending.';
+    document.getElementById('top').append(note);
+  }
   D.program.forEach((w, i) => { m.mem[i] = w; });
   m.mem[0x2100] = Math.floor(Math.random() * 65536);
   m.reset();

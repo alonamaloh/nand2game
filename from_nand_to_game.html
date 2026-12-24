@@ -655,7 +655,7 @@
         <button data-key="2" aria-label="Right" class="w-11 h-9 rounded-md bg-slate-900 border border-slate-700">&rarr;</button>
       </div>
     </div>
-    <a id="ending-pile" href="nand_pile.html" target="_blank" rel="noopener" class="hidden absolute top-3 left-4 px-3 py-1.5 rounded-md text-sm text-slate-500 hover:text-slate-200">Explore the gates</a>
+    <a id="ending-pile" href="nand_pile.html?mine" target="_blank" class="hidden absolute top-3 left-4 px-3 py-1.5 rounded-md text-sm text-slate-500 hover:text-slate-200">Explore the gates</a>
     <button id="ending-skip" class="absolute top-3 right-4 px-3 py-1.5 rounded-md text-sm text-slate-500 hover:text-slate-200">Skip</button>
   </div>
 
@@ -3819,13 +3819,16 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     }
     const rows = new Set(food.map(c => c >> 4)).size, cols = new Set(food.map(c => c & 15)).size;
     const spread = need === 1 || (rows >= 6 && cols >= 6);
+    const jumps = (m.placed || []).slice(1).map((c, i) => (c - m.placed[i]) & 255), same = Math.max(0, ...jumps.map(j => jumps.filter(k => k === j).length));
+    const wild = need === 1 || same <= jumps.length / 2;
     const kept = [0, 1, 2, 3].find(r => m.R[r] !== was.R[r]);
     const right = harm >= 0 ? `${where(harm)} held ${was.mem[MK2_SCREEN + harm]} and now holds ${m.mem[MK2_SCREEN + harm]}`
       : food.length !== need ? `${food.length} new, want ${need}`
       : !spread ? `easy to guess: all in ${rows} rows and ${cols} columns`
+      : !wild ? `easy to guess: ${same} of ${jumps.length} jumps are the same`
       : need === 1 ? `at ${where(food[0])}` : `${need}, in ${rows} rows and ${cols} columns`;
     return [
-      { left: 'food', right, pass: harm < 0 && food.length === need && spread },
+      { left: 'food', right, pass: harm < 0 && food.length === need && spread && wild },
       { left: 'R0 to R3', right: kept === undefined ? 'unchanged' : `R${kept} changed`, pass: kept === undefined }
     ];
   }
@@ -3852,7 +3855,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const prog = progs[ti];
       const m = asmMachine(prog, t), mem0 = fn ? new Uint16Array(m.mem) : null;
       let steps = 0, bad = null;
-      while (!m.halted && !bad && steps < limit) { bad = asmStepInstr(m, micro); steps++; }
+      const placed = [];   // where new food appears, in order
+      while (!m.halted && !bad && steps < limit) {
+        const w = m.memWrites;
+        bad = asmStepInstr(m, micro);
+        steps++;
+        if (t.calls && level.asm.fn === 'place_food' && m.memWrites !== w) for (let c = 0; c < 256; c++) if (m.mem[MK2_SCREEN + c] === 2 && !placed.includes(c)) placed.push(c);
+      }
+      m.placed = placed;
       const ran = m.halted && !bad;
       const out = [];
       if (fn) {
@@ -4398,7 +4408,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>• Take the number from SEED and scramble it.<br>
       • Use it to pick one of the 256 screen cells. If that cell isn't EMPTY, scramble again.<br>
       • Put FOOD there, and store the number back in SEED for next time.</p>
-      <p>There is always at least one empty cell. Leave R0 to R3 alone; R4 and R5 are yours. You may scramble in your own way, as long as the food ends up all over the board.</p>
+      <p>In the tests there is always at least one empty cell. (If your snake ever fills the whole board, the game sees it and you win!) Leave R0 to R3 alone; R4 and R5 are yours. You may scramble in your own way, as long as the food ends up all over the board and doesn't always jump the same way.</p>
       ${H('Try it')}
       <p>Press <b>Play</b>: drive to the food and eat it. This is almost Snake!</p>
       ${hint(`<p>There is no multiply instruction. But <code>ADD R4, R4</code> doubles R4. Double it twice to get 4 times the number, then add the old number once more.</p>
@@ -4417,6 +4427,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>After <code>read_keys</code>, look at the cell the snake is about to enter:</p>
       ${tt(['Next cell', 'What to do'], [['EMPTY', 'add_head, then cut_tail'], ['FOOD', 'add_head, add 1 to SCORE, then place_food'], ['anything else', 'crash! game_over, then jump to start']], 1)}
       <p>Then go back to <code>loop</code> for the next frame.</p>
+      <p>Winning needs no code: when the snake fills the whole board, the game stops and says so. Good luck!</p>
       <p>Careful: at the beginning R1 is 0, so the snake stands still. The "next cell" is then its own head. That's not a crash!</p>
       <p>The functions may change R4 and R5, so don't keep anything there across a <code>CALL</code>.</p>
       ${H('Play your game')}
@@ -7377,9 +7388,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   function markWrong(expected) {
     const out = state.sim.outputs();
     const names = Object.keys(expected || {}).filter(k => out[k] !== expected[k]);
+    const wired = names.some(k => state.board.nodes.some(n => n.type === 'OUTPUT' && n.pinName === k && state.board.wires.some(w => w.to === n.id)));
     state.wrong = names.length ? { want: Object.fromEntries(names.map(k => [k, expected[k]])), at: boardNow() } : null;
     drawWrong();
-    if (names.length) showToast(`${names.map(k => `${k} should be ${expected[k]}, but it's ${out[k] === null ? 'X (unknown)' : out[k]}`).join('. ')}. Follow the red wire back to find out why.`, 'error', 7000);
+    if (names.length) showToast(`${names.map(k => `${k} should be ${expected[k]}, but it's ${out[k] === null ? 'X (unknown)' : out[k]}`).join('. ')}. ${wired ? 'Follow the red wire back to find out why.' : `Nothing is connected to ${names.length > 1 ? 'them' : 'it'} yet.`}`, 'error', 7000);
   }
   function drawWrong() {
     if (state.wrong && state.wrong.at !== boardNow()) state.wrong = null;   // something changed: the mark is old news
@@ -9453,7 +9465,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   function endingGame() {
     const level = getCurrentLevel(), m = asmMachine(as.prog, { setup: level.asm.playSetup });
     const names = as.prog.names, svg = document.getElementById('ending-screen');
-    const draw = snakeScreen(svg), g = ending.game = { bot: true, best: 0, m, start: performance.now() };
+    const draw = snakeScreen(svg), g = ending.game = { bot: true, mine: false, best: 0, m, start: performance.now() };
     as.held = [];
     as.tapped = 0;
     document.getElementById('ending-skip').textContent = 'Close';
@@ -9471,13 +9483,16 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       for (let k = 0; k < 1000 && !error && !m.halted; k++) error = asmStepInstr(m, as.micro);
       draw(m);
       const score = m.mem[MK2_SCORE], over = gameOver(m, names);
-      if (!g.bot) g.best = Math.max(g.best, score);
+      // A game taken over from the bot isn't all yours. The next one is.
+      if (!g.bot && g.over && !over) g.mine = true;
+      g.over = over;
+      if (g.mine) g.best = Math.max(g.best, score);
       const t = now - g.start;
       if (g.bot) {
         endingText(t < 3500 ? 'And now it plays Snake.' : 'It has been playing by itself. Take over!',
           t < 3500 ? `${m.ticks.toLocaleString('en')} ticks of ${as.own ? 'your' : 'the'} microcode so far` : 'Press an arrow key.');
       } else {
-        endingText(over ? `Game over: ${score}` : `Score ${score}`, over ? 'Press an arrow key to play again.' : `Best ${g.best}. You built this.`);
+        endingText(over ? `Game over: ${score}` : `Score ${score}`, over ? 'Press an arrow key to play again.' : g.mine ? `Best ${g.best}. You built this.` : 'You built this.');
       }
     }, 20);
     setTimeout(() => {
@@ -9516,6 +9531,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     window.addEventListener('message', endingPileReady);
     window.addEventListener('message', pileMessage);
     document.getElementById('ending-pile').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); window.open('nand_pile.html?mine', '_blank'); });
+    document.getElementById('ending-pile').addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); e.stopPropagation(); window.open('nand_pile.html?mine', '_blank'); } });
     const box = document.getElementById('ending'), last = () => ending.scenes.length - 1;
     document.getElementById('ending-skip').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -10018,6 +10034,10 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
     check('Food: the start text assembles but fails', () => { const r = foo(FOO.asm.start); return (!r.error && !r.allPass) || r.error || 'passed'; });
     check('Food: landing on the snake or a wall fails', () => fooBad('JNZ  #next', 'JNZ  #ok\nok:', /and now holds 2/));
     check('Food: counting up by 1 is too easy to guess', () => fooBad(/ADD  R4, R4[^]*ADD  R5, R4\n/, '', /easy to guess/));
+    check('Food: adding the same number each time is too easy to guess', () => {
+      const r = foo('place_food: MOV #SEED, R4\nMOV (R4), R5\nn: ADD #17, R5\nMOV R5, (R4)\nAND #255, R5\nADD #SCREEN, R5\nCMP #EMPTY, (R5)\nJZ #ok\nMOV (R4), R5\nJMP #n\nok: MOV #FOOD, (R5)\nRET');
+      return (!r.error && !r.allPass && /jumps are the same/.test(failed(r))) || failed(r) || 'passed';
+    });
     const TIMES9 = (r) => `place_food: MOV #SEED, R4\nagain: MOV (R4), R5\nADD R5, R5\nADD R5, R5\nADD R5, R5\nADD (R4), R5\nADD #193, R5\nAND #255, R5\nMOV R5, (R4)\n${r === 'R5' ? '' : `MOV R5, ${r}\n`}ADD #SCREEN, ${r}\nCMP #EMPTY, (${r})\nJNZ #again\nMOV #FOOD, (${r})\nRET`;
     check('Food: scrambling with x9 + 193 passes too', () => { const r = foo(TIMES9('R5')); return r.allPass || failed(r); });
     check('Food: using R6 as a spare register fails, and says why', () => { const r = foo(TIMES9('R6')); return (!r.allPass && /R6 is SP/.test(failed(r))) || failed(r); });
@@ -10830,6 +10850,16 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
         return;
       }
       if (state.selectedEntity) clearSelection();
+    });
+
+    // Tab to a part that is out of sight, and the browser scrolls the board. Move the view there instead.
+    board.addEventListener('scroll', () => {
+      const dx = board.scrollLeft, dy = board.scrollTop;
+      if (!dx && !dy) return;
+      board.scrollLeft = board.scrollTop = 0;
+      state.view.x -= dx;
+      state.view.y -= dy;
+      applyViewTransform();
     });
 
     // Mouse wheel zoom
