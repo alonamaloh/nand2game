@@ -2576,7 +2576,7 @@ HALT.r: PC - 1 -> PC ; halt
       mode: 'micro',
       unlocks: false,
       title: 'Jumps',
-      desc: 'Finish Mk II: jumps that depend on the flags (JZ, JNZ, JC, JNC) and CALL, which remembers where to come back to.',
+      desc: 'Jumps that depend on the flags: JZ, JNZ, JC and JNC. With them a program can loop and decide.',
       inputs: [], outputs: [], primitives: [],
       micro: {
         startFrom: 32,
@@ -2588,19 +2588,43 @@ HALT.r: PC - 1 -> PC ; halt
 JNZ.r:  ;; NEW
 JC.r:   ;; NEW
 JNC.r:  ;; NEW
-CALL.r: ;; NEW
 `,
         start(prev) { return mcNextText(prev, this.notes, this.stubs); },
-        get ref() { return MK2_FULL_MICROCODE; },
-        best: 5,
-        winText: 'CPU Mk II is complete! Every instruction works, all in one page of microcode. Next it runs real programs.',
+        get ref() { return MK2_FULL_MICROCODE.replace(/CALL\.r:[^]*?(?=\n\n)/, '').replace(/\n{3,}/g, '\n\n'); },
+        best: 4.9,
+        winText: 'Your machine can loop and decide. One instruction is left!',
         program: ['MOV #4, R0', 'MOV #0, R1', 'loop: ADD #3, R1', 'SUB #1, R0', 'JNZ #loop', 'HALT'],
         tests: [
           { name: 'Multiply 3 × 4', R: [0, 0, 0, 0, 0, 0, 0] },
           { name: 'Every jump', R: [0, 0, 0, 0, 0, 0, 0],
-            program: ['MOV #1, R0', 'JZ #99', 'JNZ #a', 'HALT', 'a: SUB #2, R0', 'JNC #99', 'JC #b', 'HALT', 'b: ADD #1, R0', 'JC #c', 'HALT', 'c: JNZ #99', 'JZ #d', 'HALT', 'd: HALT'] },
-          { name: 'Call and return', at: 10, R: [5, 0, 0, 0, 0, 0, 200], data: { 196: [0, 0, 0, 0] }, view: 196, viewRows: 5,
-            program: ['CALL #double', 'CALL #double', 'HALT', 'double: ADD R0, R0', 'MOV (SP)+, PC'] }
+            program: ['MOV #1, R0', 'JZ #99', 'JNZ #a', 'HALT', 'a: SUB #2, R0', 'JNC #99', 'JC #b', 'HALT', 'b: ADD #1, R0', 'JC #c', 'HALT', 'c: JNZ #99', 'JZ #d', 'HALT', 'd: HALT'] }
+        ]
+      }
+    },
+    {
+      id: 45,
+      mode: 'micro',
+      unlocks: false,
+      title: 'Call and Return',
+      desc: 'Finish Mk II: CALL jumps to a function and remembers where to come back to.',
+      inputs: [], outputs: [], primitives: [],
+      micro: {
+        startFrom: 33,
+        flags: true,
+        notes: `;; CALL.r: remember where to come back to,
+;; then jump.
+`,
+        stubs: `CALL.r: ;; NEW
+`,
+        start(prev) { return mcNextText(prev, this.notes, this.stubs); },
+        get ref() { return MK2_FULL_MICROCODE; },
+        best: 5.3,
+        winText: 'CPU Mk II is complete! Every instruction works, all in one page of microcode. Next it runs real programs.',
+        program: ['CALL #double', 'CALL #double', 'HALT', 'double: ADD R0, R0', 'MOV (SP)+, PC'],
+        tests: [
+          { name: 'Call and return', at: 10, R: [5, 0, 0, 0, 0, 0, 200], data: { 196: [0, 0, 0, 0] }, view: 196, viewRows: 5 },
+          { name: 'A function that calls a function', at: 10, R: [3, 0, 0, 0, 0, 0, 200], data: { 196: [0, 0, 0, 0] }, view: 196, viewRows: 5,
+            program: ['CALL #four', 'HALT', 'four: CALL #double', 'CALL #double', 'MOV (SP)+, PC', 'double: ADD R0, R0', 'MOV (SP)+, PC'] }
         ]
       }
     },
@@ -3682,7 +3706,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // The player's whole Snake as one program: the main loop, their functions, and the game's two.
   // null if one of the functions isn't theirs.
   function wholeSnake(saved, passed, micro) {
-    const L = levelById(39), main = passed?.[39] ?? saved?.[39], { lent, mine } = asmPlayBefore(L, saved, micro, passed);
+    const L = levelById(39), main = [passed, saved].map(t => (t || {})[39]).find(t => t !== undefined), { lent, mine } = asmPlayBefore(L, saved, micro, passed);
     if (main === undefined || lent.length) return null;
     const part = (title, text, prefix, keep) => {
       const code = prefix ? asmRename(text, prefix, keep).split('\n') : null;   // drops the comments, so put them back
@@ -4331,8 +4355,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ${H('Your job, in two halves')}
       <p><b>1. Read memory.</b> <code>src1</code> and <code>src2</code> get the source value into T, then <code>dispatch dst</code>. Press Verify when you have these two: the first two test programs should pass already.</p>
       <p><b>2. Write memory.</b> <code>dst1</code> and <code>dst2</code> put the destination <i>address</i> into MAR, then <code>dispatch op</code>. That is the third list: it looks only at what to do. For MOV it jumps to <code>MOV.m</code>, which writes T into memory, at the address in MAR. It sets Z too, just like <code>MOV.r</code>.</p>
-      ${H('Numbers in a program')}
-      <p>In the tests you'll see <code>MOV #42, R0</code>. The <code>#</code> means "the number 42 itself". You don't have to do anything for it! The 42 sits in the program, right after the instruction, and it's really <code>MOV (PC)+, R0</code>: PC points at the 42, <code>src2</code> reads it, and PC moves past it.</p>
+      ${H('The # trick')}
+      <p>In the tests you'll see <code>MOV #42, R0</code>. The <code>#</code> means "the number 42 itself". But there is no mode for that! How can it work?</p>
+      <p>The 42 sits in the program, right after the instruction. And who points there? <b>PC</b>! PC is register 7, so you can use it like any other. <code>MOV #42, R0</code> is really <code>MOV (PC)+, R0</code>. Say it's at address 0:</p>
+      ${tt(['Address', 'Holds'], [['0', 'MOV (PC)+, R0'], ['1', '42'], ['2', 'the next instruction']], 1)}
+      <p>1. The fetch reads address 0. Now PC = 1: it points at the 42.<br>
+      2. <code>(PC)+</code> reads the word at PC, which is the 42. Then PC goes up to 2.<br>
+      3. The 42 goes into R0, and the next fetch reads address 2. The machine never tries to run the 42.</p>
+      <p>So once <code>src2</code> works, numbers work too, for free.</p>
       <p>Use the <b>Program</b> menu at the top to step through each test program. The memory panel now also shows the test's data, with arrows for the registers that point into it.</p>
       ${hint(`<p>The rule from Fetch: MEM shows the word at the address MAR had <i>before</i> this tick. So how many ticks does reading memory take?</p>
         <p>The first tick has a road to spare. Your fetch line used it to move PC on.</p>`)}
@@ -4373,21 +4403,38 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         <p>A line doesn't have to write anywhere: <code>Rd - T ; flags ZC</code> only sets the flags. (For AND, the ALU already makes C = 0.)</p>`, 'A bigger hint')}
     `,
     33: `
-      <p>The last piece: <b>jumps</b>. Without them a program runs straight down and stops. With them it can loop and make decisions.</p>
+      <p>Now <b>jumps</b>. Without them a program runs straight down and stops. With them it can loop and make decisions.</p>
       ${H('The jumps')}
       <p>• <code>JZ #loop</code>: jump to <code>loop</code> if Z = 1. Otherwise, go on to the next instruction.<br>
       • <code>JNZ</code> jumps if Z = 0, <code>JC</code> if C = 1, <code>JNC</code> if C = 0.</p>
       <p>What <i>is</i> a jump, inside the machine? The next instruction always comes from the address in PC. And the target, like <code>#loop</code>, is the source of the instruction.</p>
       <p>Add <code>; if Z</code> to a line and its writes only happen when Z = 1 (also <code>if NZ</code>, <code>if C</code>, <code>if NC</code>). It's like a gate on the "load" signal of the registers.</p>
-      ${H('Functions')}
-      <p><code>CALL #double</code> pushes the return address (PC, which already points at the next instruction) onto the stack, then jumps to <code>double</code>. The function ends with <code>MOV (SP)+, PC</code>: pop the return address into PC, which jumps back. That pop is often called <b>RET</b>.</p>
-      <p>So you don't have to write RET. It's only a short name for <code>MOV (SP)+, PC</code>, and your <code>src2</code> and <code>MOV.r</code> lines already run that!</p>
       ${H('Your job')}
-      <p>Write the four jumps and <code>CALL.r</code>. Then CPU Mk II is complete.</p>
-      ${hint(`<p>The source is already in T, as always. To jump, put it into PC.</p>
-        <p>CALL is a push, like in Stack, and then a jump. But mind the order: which value has to be saved before PC changes?</p>`)}
-      ${hint(`<p><code>JZ.r:   T -> PC ; if Z ; fetch</code></p>
-        <p>CALL is a push, like dst3, followed by a jump: <code>SP - 1 -> SP, MAR</code>, then <code>PC -> MEM</code>, then <code>T -> PC ; fetch</code>.</p>`, 'A bigger hint')}
+      <p>Write the four jumps. A jump that always happens needs no routine: <code>MOV #loop, PC</code> already does it! Later you'll write it as <code>JMP #loop</code>.</p>
+      ${hint(`<p>The source is already in T, as always. To jump, put it into PC.</p>`)}
+      ${hint(`<p><code>JZ.r:   T -> PC ; if Z ; fetch</code></p>`, 'A bigger hint')}
+    `,
+    // ---- Call and Return ----
+    45: `
+      <p>A <b>function</b> is a piece of program that you can use from many places. Jumping there is easy. But how does it get back? Each time, it has to return to a different place.</p>
+      ${H('CALL')}
+      <p>So <code>CALL #double</code> does two things:</p>
+      <p>1. It <b>pushes the return address</b> onto the stack. That's the address of the next instruction, and PC already points there.<br>
+      2. It jumps to <code>double</code>.</p>
+      ${H('RET: you already have it!')}
+      <p>To return, the function pops that address back into PC:</p>
+      <p><code>MOV (SP)+, PC</code></p>
+      <p>That's only a MOV. Your <code>src2</code> reads the stack, and your <code>MOV.r</code> writes PC. So there is nothing new to write. People call it <b>RET</b>, and soon you can too: it's just a short name.</p>
+      ${H('Why a stack?')}
+      <p>A function can call another function. Then two return addresses are waiting, and the last one pushed is the first one needed. That's exactly what a stack does. The second test program tries it.</p>
+      ${H('PC is just a register')}
+      <p>That's the trick behind a lot of this machine. PC is register 7, so any MOV can use it:</p>
+      ${tt(['You write', 'It really is'], [['#5', '(PC)+ and then the number 5'], ['JMP #loop', 'MOV #loop, PC'], ['RET', 'MOV (SP)+, PC']], 1)}
+      ${H('Your job')}
+      <p>Write <code>CALL.r</code>. Then CPU Mk II is complete.</p>
+      ${hint(`<p>CALL is a push, like in Stack, and then a jump. The target is already in T.</p>
+        <p>But mind the order: which value has to be saved before PC changes?</p>`)}
+      ${hint(`<p>It takes three ticks. Make room on the stack, like <code>dst3</code>: <code>SP - 1 -> SP, MAR</code>. Then save PC: <code>PC -> MEM</code>. Then jump: <code>T -> PC ; fetch</code>.</p>`, 'A bigger hint')}
     `,
     // ---- First Dot ----
     34: `
@@ -4696,8 +4743,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     17: [5], 18: [5],   // Zero Detector, Subtractor
     21: [6], 22: [21], 23: [18, 22], 7: [17, 23], 8: [7],   // First CPU
     42: [7], 19: [42], 27: [42, 15], 24: [19], 25: [24], 26: [25],   // PICK, ALU, RAM, Datapath, Control Unit, Player Piano
-    44: [8, 26, 27], 41: [44], 28: [41], 40: [28], 43: [40], 29: [43], 30: [29], 31: [30], 32: [31], 33: [32],   // microcode
-    34: [33], 35: [34], 36: [35], 37: [36], 38: [37], 39: [38]   // assembly
+    44: [8, 26, 27], 41: [44], 28: [41], 40: [28], 43: [40], 29: [43], 30: [29], 31: [30], 32: [31], 33: [32], 45: [33],   // microcode
+    34: [45], 35: [34], 36: [35], 37: [36], 38: [37], 39: [38]   // assembly
   };
   // Chapters: the headings in the level list, in the order of LEVELS.
   const CHAPTERS = [
@@ -4705,7 +4752,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     { name: 'Memory', why: 'Gates that remember.', ids: [10, 11, 12, 6] },
     { name: 'First CPU', why: 'It follows a list of commands.', ids: [21, 22, 23, 7, 8] },
     { name: 'CPU Mk II', why: 'The parts of a bigger computer.', ids: [42, 19, 24, 25, 26, 27] },
-    { name: 'Microcode', why: 'Teach it its instructions, one by one.', ids: [44, 41, 28, 40, 43, 29, 30, 31, 32, 33] },
+    { name: 'Microcode', why: 'Teach it its instructions, one by one.', ids: [44, 41, 28, 40, 43, 29, 30, 31, 32, 33, 45] },
     { name: 'Snake', why: 'Write the game.', ids: [34, 35, 36, 37, 38, 39] }
   ];
   const levelNeeds = (id) => LEVEL_GRAPH[id];
@@ -5048,7 +5095,20 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
   // A level is only solved if the player's own work for it is there. Anything else (levels added
   // since, or skipped in an older version) opens again. Returns those levels.
+  // CALL used to be part of Jumps. Whoever wrote it there has solved Call and Return.
+  function splitCall() {
+    const saved = state.microSaved || {}, L = levelById(45);
+    if (!state.solved[33] && saved[33]) saved[33] = saved[33].replace(/^CALL\.r:\s*;; NEW.*\n?/m, '');
+    if (!state.solved[33] || state.solved[45] || saved[45] !== undefined) return;
+    const text = [saved[33], state.passed?.[33]].find(t => t && runMicroTests(L, t).allPass);
+    if (text === undefined) return;
+    state.microSaved = { ...saved, 45: text };
+    state.passed = { ...state.passed, 45: text };
+    state.solved[45] = true;
+  }
+
   function dropUnearned() {
+    splitCall();
     const did = (l) => {
       if (l.isCpuDesignLevel) return !!state.cpu;
       if (l.mode === 'software' || l.micro?.hand) return true;   // these leave nothing to look at
@@ -8952,14 +9012,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
   // Programs run on the player's own microcode, if it passes every CPU level. Otherwise on the game's.
   function asmMicrocode(...tries) {   // the player's text now, then the text that passed
-    for (const saved of tries) if (saved !== undefined && [30, 31, 32, 33].every(id => runMicroTests(levelById(id), saved).allPass)) {
+    for (const saved of tries) if (saved !== undefined && [30, 31, 32, 33, 45].every(id => runMicroTests(levelById(id), saved).allPass)) {
       return { micro: microAssemble(saved), own: true, microText: saved };
     }
     return { micro: microAssemble(MK2_FULL_MICROCODE), own: false, microText: null };
   }
 
   function enterAsmLevel(level) {
-    Object.assign(as, asmMicrocode((state.microSaved || {})[33], state.passed?.[33]));
+    Object.assign(as, asmMicrocode((state.microSaved || {})[45], state.passed?.[45]));
     asEditor().value = (state.asmSaved || {})[level.id] ?? level.asm.start;
     asEditor().scrollTop = 0;
     if (level.asm.game) as.game = asmPlayBefore(level, state.asmSaved, as.micro, state.passed);
@@ -8978,7 +9038,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('as-play-row').classList.toggle('hidden', !level.asm.play && !level.asm.free);
     document.getElementById('as-machine').textContent = as.own
       ? 'Running on the microcode you wrote.'
-      : "Running on the game's Mk II microcode. Finish Jumps to run on your own.";
+      : "Running on the game's Mk II microcode. Finish Call and Return to run on your own.";
     // The screen: 16 x 16 cells with x along the top and y down the side
     const target = new Set(level.asm.target || []);
     let g = '';
@@ -10039,7 +10099,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       let text = levelById(28).micro.start + '        PC -> MAR ; PC + 1 -> PC ;; mine\n        MEM -> IR\n        Rs -> Rd ; fetch\n';
       const bad = [];
       const order = (t) => [...t.matchAll(/^([\w.]+):/gm)].map(k => k[1]).join(' ');
-      for (const id of [40, 29, 30, 31, 32, 33]) {
+      for (const id of [40, 29, 30, 31, 32, 33, 45]) {
         text = levelById(id).micro.start(text);
         if (text.split('New in this level').length !== 2 || !text.startsWith(';; ---- New') || !text.includes(';; mine')) bad.push(id);
         const want = [...mcPieces(levelById(id).micro.stubs)].length;
@@ -10047,7 +10107,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         text = text.replace(/^([\w.]+:.*);; NEW.*$/gm, '$1T -> T ; fetch');
       }
       const got = order(text), all = order(MK2_FULL_MICROCODE);
-      const again = mcNextText(MK2_FULL_MICROCODE, '', levelById(33).micro.stubs);
+      const again = mcNextText(MK2_FULL_MICROCODE, '', levelById(45).micro.stubs);
       return (!bad.length && got === all && order(again) === all && again.includes(';; push the return address...') && !/NEW/.test(again)) || `${bad} | ${got}`;
     });
     check('Microcode: routines that run into each other stay together, and old notes go', () => {
@@ -10072,7 +10132,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     });
     // Act IV levels after First Instruction: each one's answer passes at its best speed, the
     // whole Mk II microcode passes too, and its start text asks for the first new routine.
-    [[30, 'src1'], [31, 'src3'], [32, 'ADD.r'], [33, 'JZ.r']].forEach(([id, first]) => {
+    [[30, 'src1'], [31, 'src3'], [32, 'ADD.r'], [33, 'JZ.r'], [45, 'CALL.r']].forEach(([id, first]) => {
       const L = levelById(id), prev = levelById(L.micro.startFrom);
       check(`${L.title}: reference passes in ${L.micro.best} ticks`, () => {
         const r = runMicroTests(L, L.micro.ref);
@@ -10084,7 +10144,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         return failed(r).includes(`Write the ticks of`) && failed(r).includes(first) || failed(r) || 'no error';
       });
     });
-    const MEM = levelById(30), STK = levelById(31), ARI = levelById(32), JMP = levelById(33);
+    const MEM = levelById(30), STK = levelById(31), ARI = levelById(32), JMP = levelById(33), CAL = levelById(45);
     // Each dst routine in turn writes to memory itself and never reaches the .m routine.
     [[MEM, 1], [MEM, 2], [STK, 2], [STK, 3], [ARI, 1]].forEach(([L, n]) =>
       check(`${L.title}: dst${n} without "dispatch op" fails and says so`, () => {
@@ -10104,8 +10164,23 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       !runMicroTests(ARI, ARI.micro.ref.replace('CMP.r:  Rd - T ;', 'CMP.r:  Rd - T -> Rd ;')).allPass || 'passed');
     check('Jumps: JZ that always jumps fails', () =>
       !runMicroTests(JMP, MK2_FULL_MICROCODE.replace('T -> PC ; if Z ;', 'T -> PC ;')).allPass || 'passed');
-    check('Jumps: CALL that pushes without moving SP fails', () =>
-      !runMicroTests(JMP, MK2_FULL_MICROCODE.replace('SP - 1 -> SP, MAR', 'SP -> MAR')).allPass || 'passed');
+    check('Call and Return: CALL that pushes without moving SP fails', () =>
+      !runMicroTests(CAL, MK2_FULL_MICROCODE.replace('SP - 1 -> SP, MAR', 'SP -> MAR')).allPass || 'passed');
+    check('Call and Return: jumping before saving PC fails', () =>
+      !runMicroTests(CAL, MK2_FULL_MICROCODE.replace(/PC -> MEM\n\s*T -> PC ; fetch/, 'T -> PC\n PC -> MEM ; fetch')).allPass || 'passed');
+    check('Old saves: CALL written in Jumps counts for Call and Return, and nothing else does', () => {
+      const keep = { solved: state.solved, micro: state.microSaved, passed: state.passed };
+      const got = [MK2_FULL_MICROCODE, JMP.micro.ref].map(t => {
+        Object.assign(state, { solved: { 33: true }, microSaved: { 33: t }, passed: {} });
+        splitCall();
+        return !!state.solved[45] && state.microSaved[45] === t;
+      });
+      Object.assign(state, { solved: {}, microSaved: { 33: 'JZ.r: ;; NEW\nCALL.r: ;; NEW\nHALT.r: x' } });
+      splitCall();
+      got.push(state.microSaved[33] === 'JZ.r: ;; NEW\nHALT.r: x' && !state.solved[45]);
+      Object.assign(state, { solved: keep.solved, microSaved: keep.micro, passed: keep.passed });
+      return got.join() === 'true,false,true' || got.join();
+    });
     check('Mk II reference step: MOV (R1)+, -(SP) moves memory and both registers', () => {
       const m = mk2New();
       m.R[1] = 100; m.R[6] = 50; m.mem[100] = 7; m.mem[0] = mk2Word('MOV (R1)+, -(SP)');
