@@ -2262,9 +2262,8 @@
       micro: {
         noDispatch: true,
         startFrom: 28,
-        notes: `;; Don't start over yet: take "fetch" off the
-;; last line, and add one more line that copies
-;; Rs into Rd and ends with "fetch".
+        notes: `;; Don't start over after the fetch. First do
+;; the MOV: one more line, for the copy.
 `,
         stubs: `
 `,
@@ -2374,13 +2373,10 @@
       micro: {
         startFrom: 40,
         flags: true,
-        notes: `;; 1. After "MEM -> IR", add "; dispatch src".
-;;    Your old copy line can go: src0 and
-;;    MOV.r do its job, in two halves.
-;; 2. src0: put the source (Rs) into T,
-;;    then "dispatch dst".
-;; 3. MOV.r: copy T into the destination
-;;    (Rd), with "flags Z", then "fetch".
+        notes: `;; Two instructions now, so fetch can't just
+;; run on into the copy. It should dispatch.
+;; src0:  get the source ready, in T.
+;; MOV.r: store it, and keep Z.
 ;; HALT.r is already written.
 `,
         stubs: `src0:   ;; NEW
@@ -2411,16 +2407,13 @@ HALT.r: PC - 1 -> PC ; halt
         startFrom: 29,
         flags: true,
         partial: true,       // five routines: the sources can be tried first
-        notes: `;; src1, src2: the source is in memory. Get
-;;    the value into T, then "dispatch dst".
+        notes: `;; src1, src2: the source is in memory.
 ;; dst1, dst2: the destination is in memory.
-;;    Put its address in MAR, then
-;;    "dispatch op".
-;; MOV.m: write T into memory at MAR, and
-;;    set Z, like MOV.r does.
+;; MOV.m: MOV's last step, when it goes to
+;;    memory. (It keeps Z too.)
 `,
-        stubs: `src1:   ;; NEW (R): the word at address Rs
-src2:   ;; NEW (R)+: same, and Rs goes up by 1
+        stubs: `src1:   ;; NEW (R)
+src2:   ;; NEW (R)+
 dst1:   ;; NEW (R)
 dst2:   ;; NEW (R)+
 MOV.m:  ;; NEW
@@ -2466,11 +2459,7 @@ HALT.r: PC - 1 -> PC ; halt
       micro: {
         startFrom: 30,
         flags: true,
-        notes: `;; -(R): Rs (or Rd) goes DOWN by 1 first,
-;; and the new value is the address.
-;; src3: get the value into T.
-;; dst3: put the address in MAR, then
-;;    "dispatch op".
+        notes: `;; src3, dst3: the last mode, -(R).
 `,
         stubs: `src3:   ;; NEW -(R)
 dst3:   ;; NEW -(R)
@@ -2518,19 +2507,17 @@ HALT.r: PC - 1 -> PC ; halt
       micro: {
         startFrom: 31,
         flags: true,
-        notes: `;; Add "; flags ZC" to a line to set Z and C
-;; from its ALU result.
-;; The value from the source is in T. The
-;; destination is Rd (in .r) or MEM (in .m).
-;; Rd - T means "Rd minus T".
+        notes: `;; .r: the destination is a register.
+;; .m: the destination is in memory.
+;; "; flags ZC" on a line keeps Z and C.
 `,
-        stubs: `ADD.r:  ;; NEW Rd + T -> Rd
-ADD.m:  ;; NEW MEM + T -> MEM
+        stubs: `ADD.r:  ;; NEW
+ADD.m:  ;; NEW
 SUB.r:  ;; NEW
 SUB.m:  ;; NEW
-CMP.r:  ;; NEW like SUB, but keep only the flags
+CMP.r:  ;; NEW
 CMP.m:  ;; NEW
-AND.r:  ;; NEW AND always clears C
+AND.r:  ;; NEW
 AND.m:  ;; NEW
 `,
         start(prev) { return mcNextText(prev, this.notes, this.stubs); },
@@ -2586,17 +2573,13 @@ HALT.r: PC - 1 -> PC ; halt
       micro: {
         startFrom: 32,
         flags: true,
-        notes: `;; A jump's target is its source, so it is
-;; already in T. To jump, put T into PC.
-;; "; if Z" makes a line's writes happen only
+        notes: `;; "; if Z" makes a line's writes happen only
 ;; when Z = 1 (also: if NZ, if C, if NC).
-;; CALL: push PC (the return address) with
-;; SP going down first, like -(SP). Then jump.
 `,
-        stubs: `JZ.r:   ;; NEW jump if Z = 1
-JNZ.r:  ;; NEW jump if Z = 0
-JC.r:   ;; NEW jump if C = 1
-JNC.r:  ;; NEW jump if C = 0
+        stubs: `JZ.r:   ;; NEW
+JNZ.r:  ;; NEW
+JC.r:   ;; NEW
+JNC.r:  ;; NEW
 CALL.r: ;; NEW
 `,
         start(prev) { return mcNextText(prev, this.notes, this.stubs); },
@@ -4259,12 +4242,13 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ${H('Your job, in two halves')}
       <p><b>1. Read memory.</b> <code>src1</code> and <code>src2</code> get the source value into T, then <code>dispatch dst</code>. Press Verify when you have these two: the first two test programs should pass already.</p>
       <p><b>2. Write memory.</b> <code>dst1</code> and <code>dst2</code> put the destination <i>address</i> into MAR, then <code>dispatch op</code>. That is the third list: it looks only at what to do. For MOV it jumps to <code>MOV.m</code>, which writes T into memory, at the address in MAR. It sets Z too, just like <code>MOV.r</code>.</p>
-      <p>The rule from Fetch: MEM shows the word at the address MAR had <i>before</i> this tick. So reading memory takes two ticks: first the address, then the value.</p>
       ${H('Numbers in a program')}
       <p>In the tests you'll see <code>MOV #42, R0</code>. The <code>#</code> means "the number 42 itself". You don't have to do anything for it! The 42 sits in the program, right after the instruction, and it's really <code>MOV (PC)+, R0</code>: PC points at the 42, <code>src2</code> reads it, and PC moves past it.</p>
       <p>Use the <b>Program</b> menu at the top to step through each test program. The memory panel now also shows the test's data, with arrows for the registers that point into it.</p>
+      ${hint(`<p>The rule from Fetch: MEM shows the word at the address MAR had <i>before</i> this tick. So how many ticks does reading memory take?</p>
+        <p>The first tick has a road to spare. Your fetch line used it to move PC on.</p>`)}
       ${hint(`<p><code>src1:   Rs -> MAR</code><br><code>        MEM -> T ; dispatch dst</code></p>
-        <p>For (R)+, the first tick can do two things at once: send Rs to MAR on the S bus, and send Rs + 1 back into Rs on the R bus.</p>`)}
+        <p>For (R)+, the first tick can do two things at once: send Rs to MAR on the S bus, and send Rs + 1 back into Rs on the R bus.</p>`, 'A bigger hint')}
     `,
     31: `
       <p>One mode is left: <code>-(R)</code>. It is (R)+ backwards: <b>first</b> R goes down by 1, <b>then</b> the new R is the address.</p>
@@ -4276,7 +4260,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>Why does it grow <i>down</i>? Programs and their data start at low addresses and grow up. The stack starts high and grows down. They share the free space in the middle, and neither needs a fixed size. And since SP points right at the top plate, <code>(SP)</code> reads it without popping.</p>
       ${H('Your job')}
       <p>Write <code>src3</code> and <code>dst3</code>.</p>
-      ${hint(`<p>The ALU can compute Rs - 1, and the R bus can carry it to more than one place in the same tick: <code>Rs - 1 -> Rs, MAR</code>.</p>`)}
+      ${hint(`<p>They are a lot like <code>src2</code> and <code>dst2</code>. But this time MAR needs the <i>new</i> value of R, the one that comes out of the ALU. How many places can the R bus bring it to?</p>`)}
+      ${hint(`<p>The ALU can compute Rs - 1, and the R bus can carry it to more than one place in the same tick: <code>Rs - 1 -> Rs, MAR</code>.</p>`, 'A bigger hint')}
     `,
     32: `
       <p>Time to compute. Four new instructions, each with a register version (<code>.r</code>) and a memory version (<code>.m</code>):</p>
@@ -4290,25 +4275,29 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       • <b>C</b> (carry): ADD went past 65,535 and wrapped around, or SUB had to borrow because it took away more than there was. After CMP, C = 1 means R0 is smaller than R1.</p>
       <p>Add <code>; flags ZC</code> to a line to save Z and C from that line's ALU result. <code>; flags Z</code> saves only Z. Next level, jumps will read them.</p>
       ${H('Your job')}
-      <p>The source is already in T when your routine starts. The destination is Rd in a <code>.r</code> routine, and MEM in a <code>.m</code> routine (dst1, dst2 and dst3 already put its address in MAR). AND always clears C. Your MOV already sets Z, and leaves C alone.</p>
+      <p>Write the eight routines. When one of them starts, your <code>src</code> and <code>dst</code> lines have already run. So ask yourself: where are the two numbers now? AND always clears C. Your MOV already sets Z, and leaves C alone.</p>
       <p>Verify checks Z and C after every instruction.</p>
+      ${hint(`<p>The source is already in T. The destination is Rd in a <code>.r</code> routine, and MEM in a <code>.m</code> routine: your dst lines put its address in MAR.</p>
+        <p>The ALU can take MEM as its first number, and the answer can go straight back into MEM. So each routine needs just one tick.</p>`)}
       ${hint(`<p><code>ADD.r:  Rd + T -> Rd ; flags ZC ; fetch</code><br>
         <code>ADD.m:  MEM + T -> MEM ; flags ZC ; fetch</code></p>
-        <p>A line doesn't have to write anywhere: <code>Rd - T ; flags ZC</code> only sets the flags. (For AND, the ALU already makes C = 0.)</p>`)}
+        <p>A line doesn't have to write anywhere: <code>Rd - T ; flags ZC</code> only sets the flags. (For AND, the ALU already makes C = 0.)</p>`, 'A bigger hint')}
     `,
     33: `
       <p>The last piece: <b>jumps</b>. Without them a program runs straight down and stops. With them it can loop and make decisions.</p>
       ${H('The jumps')}
       <p>• <code>JZ #loop</code>: jump to <code>loop</code> if Z = 1. Otherwise, go on to the next instruction.<br>
       • <code>JNZ</code> jumps if Z = 0, <code>JC</code> if C = 1, <code>JNC</code> if C = 0.</p>
-      <p>A jump's target is its source operand, so when your routine starts the address is already in T. "Jumping" just means putting T into PC.</p>
+      <p>What <i>is</i> a jump, inside the machine? The next instruction always comes from the address in PC. And the target, like <code>#loop</code>, is the source of the instruction.</p>
       <p>Add <code>; if Z</code> to a line and its writes only happen when Z = 1 (also <code>if NZ</code>, <code>if C</code>, <code>if NC</code>). It's like a gate on the "load" signal of the registers.</p>
       ${H('Functions')}
       <p><code>CALL #double</code> pushes the return address (PC, which already points at the next instruction) onto the stack, then jumps to <code>double</code>. The function ends with <code>MOV (SP)+, PC</code>: pop the return address into PC, which jumps back. That pop is often called <b>RET</b>.</p>
       ${H('Your job')}
       <p>Write the four jumps and <code>CALL.r</code>. Then CPU Mk II is complete.</p>
+      ${hint(`<p>The source is already in T, as always. To jump, put it into PC.</p>
+        <p>CALL is a push, like in Stack, and then a jump. But mind the order: which value has to be saved before PC changes?</p>`)}
       ${hint(`<p><code>JZ.r:   T -> PC ; if Z ; fetch</code></p>
-        <p>CALL is a push, like dst3, followed by a jump: <code>SP - 1 -> SP, MAR</code>, then <code>PC -> MEM</code>, then <code>T -> PC ; fetch</code>.</p>`)}
+        <p>CALL is a push, like dst3, followed by a jump: <code>SP - 1 -> SP, MAR</code>, then <code>PC -> MEM</code>, then <code>T -> PC ; fetch</code>.</p>`, 'A bigger hint')}
     `,
     // ---- First Dot ----
     34: `
@@ -8146,6 +8135,45 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   const MC_KEEP_NOTE = 'halt = fetch, and stop the clock';   // stays for good
   const MC_MOV_NOTE = 'MOV sets Z now: add "; flags Z" to its lines.';
   const MC_OLD_NOTES = [   // notes of earlier versions of the game, still in saved microcode
+    "Don't start over yet: take \"fetch\" off the",
+    "last line, and add one more line that copies",
+    "Rs into Rd and ends with \"fetch\".",
+    "1. After \"MEM -> IR\", add \"; dispatch src\".",
+    "Your old copy line can go: src0 and",
+    "MOV.r do its job, in two halves.",
+    "2. src0: put the source (Rs) into T,",
+    "then \"dispatch dst\".",
+    "(Rd), with \"flags Z\", then \"fetch\".",
+    "src1, src2: the source is in memory. Get",
+    "the value into T, then \"dispatch dst\".",
+    "Put its address in MAR, then",
+    "\"dispatch op\".",
+    "MOV.m: write T into memory at MAR, and",
+    "set Z, like MOV.r does.",
+    "NEW (R): the word at address Rs",
+    "NEW (R)+: same, and Rs goes up by 1",
+    "-(R): Rs (or Rd) goes DOWN by 1 first,",
+    "and the new value is the address.",
+    "src3: get the value into T.",
+    "dst3: put the address in MAR, then",
+    "NEW -(R)",
+    "Add \"; flags ZC\" to a line to set Z and C",
+    "from its ALU result.",
+    "The value from the source is in T. The",
+    "destination is Rd (in .r) or MEM (in .m).",
+    "Rd - T means \"Rd minus T\".",
+    "NEW Rd + T -> Rd",
+    "NEW MEM + T -> MEM",
+    "NEW like SUB, but keep only the flags",
+    "NEW AND always clears C",
+    "A jump's target is its source, so it is",
+    "already in T. To jump, put T into PC.",
+    "CALL: push PC (the return address) with",
+    "SP going down first, like -(SP). Then jump.",
+    "NEW jump if Z = 1",
+    "NEW jump if Z = 0",
+    "NEW jump if C = 1",
+    "NEW jump if C = 0",
     "---- New in this level ----",
     "Your old copy line can go: its job moves",
     "down here, in two halves.",
