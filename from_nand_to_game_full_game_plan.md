@@ -226,3 +226,12 @@ Each with a suggested answer, to be decided:
 4. **Phase 4 — Act IV:** microcoded Mk II, 16-bit addressing, stack and functions. *(Datapath and microcode prototyped in `sketches/mk2/`.)*
 5. **Phase 5 — Act V:** Mk III, I/O, Snake function levels, the final level.
 6. **Phase 6 — Post-game and polish:** Architect challenges, macros / stack machine, achievements, sharing.
+
+## The unrolled computer (`nand_pile.html`)
+
+The whole Mk II CPU, with its microcode, as 3,590 two-input NAND gates, laid out like a chip and playing Snake live. Made by `node sketches/unrolled/build.js`, which reads the microcode and Snake from the game's page:
+
+- `netlist.js` builds the pile from the levels' own circuits (9-NAND flip-flop, 12-NAND register bit, MUX tree, ripple-carry ALU). The microcode is frozen into gates.
+- `check.js` runs it next to the game's Mk II and compares all registers and flags after every tick: random programs (every instruction in every mode, every microcode line) and 350,000 ticks of Snake.
+- `place.js` puts the gates on the surface: 16 columns, one per bit, with control on the right.
+- Memory stays a plain array. At about 15 NANDs per bit it would be some 16 million more gates.
