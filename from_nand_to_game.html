@@ -172,6 +172,21 @@
       main.docked #micro-section .xl\:flex-row > *, main.docked #asm-section .xl\:flex-row > * { flex: 1; }
     }
 
+    @media (min-width: 768px) and (max-width: 1279px) { /* a narrow window: the side columns give way, not the diagram */
+      main.docked #brief-dock { width: 280px; }
+      main.docked #micro-section > :first-child, main.docked #asm-section > :first-child { width: 350px; }
+      main.docked #micro-section.hand-mode > :first-child { width: 270px; }
+    }
+    @media (max-width: 1699px) {
+      main.docked #settle-readout { display: none; }
+      main.docked #software-panel { width: 400px; }
+    }
+    /* A win that belongs on the screen: the window stands beside it, and nothing is dimmed */
+    @media (min-width: 1024px) {
+      #result-modal.aside { background: none; backdrop-filter: none; justify-content: flex-start; align-items: flex-end; pointer-events: none; }
+      #result-modal.aside > div { width: 410px; pointer-events: auto; }
+    }
+
     #mc-diagram .hand { fill: transparent; cursor: pointer; }
     #mc-diagram .hand:hover { fill: rgba(56, 189, 248, 0.12); stroke: #38bdf8; stroke-width: 1.5; }
     #mc-diagram .hand:focus-visible { outline: none; stroke: #38bdf8; stroke-width: 2.5; }
@@ -3875,7 +3890,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const split = (r) => Array.isArray(r) ? r : r.split('');
     const k = outFrom === undefined ? head.length - 1 : outFrom;
     // Short values are centred; words and phrases read better left-aligned.
-    const cell = (v, i) => `<td class="px-2.5 py-0.5 ${String(v).length > 8 ? 'text-left' : 'text-center'} ${i >= k ? 'text-amber-300 font-bold' : 'text-slate-200'}">${v}</td>`;
+    const cell = (v, i) => `<td class="px-2.5 py-0.5 ${String(v).length > 8 ? 'text-left' : 'text-center'}${String(v).length < 14 ? ' whitespace-nowrap' : ''} ${i >= k ? 'text-amber-300 font-bold' : 'text-slate-200'}">${v}</td>`;
     return `<table class="font-mono text-xs my-2 border border-slate-700 rounded">
       <tr class="bg-slate-800">${head.map((h, i) => `<th class="px-2.5 py-0.5 ${i >= k ? 'text-amber-300' : 'text-slate-300'}">${h}</th>`).join('')}</tr>
       ${rows.map(r => `<tr class="border-t border-slate-800">${split(r).map(cell).join('')}</tr>`).join('')}
@@ -4035,9 +4050,11 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       • <b>C</b> = 1 when the answer didn't fit: a carry for the + jobs, a borrow for the − jobs (so 15 + 1 and 0 − 1 both give C = 1). For the last four jobs, C is 0.</p>
       <p>Programs use the flags to make decisions, like "jump if the result was zero".</p>
       <p><b>Tip:</b> this board gets busy. Click a part and type in the <b>name it…</b> box to give it a name, like ADD or MINUS 1.</p>
-      ${hint(`<p>Don't try to be clever: build all eight answers at once, then pick one. One <b>PICK4</b> picks among the first four answers and another among the last four, both steered by OP1 and OP0. Then a MUX4 steered by OP2 picks between those two.</p>
-        <p>A + 1 is an adder with B = 0 and CIN = 1. CONST4 makes a fixed 4-bit number. A − 1 is your subtractor with B = 1.</p>
-        <p>Z is your zero detector. For C, one PICK chooses the right carry or borrow among the four arithmetic jobs. Then force it to 0 when OP2 = 1.</p>`)}
+      ${hint(`<p>Don't try to be clever. Build <i>all</i> the answers at once, every time. Then pick the one OP asks for, and let the others go to waste. Real ALUs do that too.</p>
+        <p>You already have a chip for almost every row of the table. For the rest: which of your chips can add or take away a fixed 1?</p>`)}
+      ${hint(`<p>One <b>PICK4</b> picks among the first four answers and another among the last four, both steered by OP1 and OP0. Then a MUX4 steered by OP2 picks between those two.</p>
+        <p>A + 1 is an adder with B = 0 and CIN = 1. CONST4 makes a fixed 4-bit number. A − 1 is your subtractor with B = 1.</p>`, 'More help: the answers')}
+      ${hint(`<p>Z is your zero detector. For C, one PICK chooses the right carry or borrow among the four arithmetic jobs. Then force it to 0 when OP2 = 1.</p>`, 'More help: the flags')}
     `,
     // ---- Datapath ----
     24: `
@@ -4110,7 +4127,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>A <b>bus</b> is a bundle of wires that many parts share.</p>
       <p>• The <b>S bus</b> carries the value you picked to the ALU. (Your PICK4 did this job.)<br>
       • The <b>R bus</b> carries the ALU's answer back to every place that can store it.</p>
-      <p>Each road carries one value per tick.</p>
+      <p>Each road carries one value per tick. MAR has a shortcut: it can also take a value straight off the S bus, without the ALU.</p>
       ${H('How to move a value')}
       <p>1. Click where it comes <b>from</b>.<br>
       2. To add 1 on the way, click the <b>ALU</b>.<br>
@@ -5570,13 +5587,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   function showToast(msg, tone = 'info', ms = 2600) {
     const el = document.getElementById('toast');
     el.textContent = msg;
-    el.className = `fixed bottom-16 right-4 z-50 px-3.5 py-2 rounded-lg text-xs font-mono shadow-xl border max-w-xs ${
+    el.className = `fixed bottom-16 right-4 z-50 pointer-events-none px-3.5 py-2 rounded-lg text-xs font-mono shadow-xl border max-w-xs ${
       tone === 'error' ? 'bg-rose-950 border-rose-700 text-rose-200' :
       tone === 'success' ? 'bg-emerald-950 border-emerald-700 text-emerald-200' :
       'bg-slate-800 border-slate-700 text-slate-100'
     }`;
     clearTimeout(el._t);
     el._t = setTimeout(() => el.classList.add('hidden'), ms);
+    if (ms > 5000) setTimeout(() => document.addEventListener('pointerdown', () => { if (el.textContent === msg) el.classList.add('hidden'); }, { once: true }), 500);   // a long one goes at the next click
   }
 
   function createEmptyBoardForLevel(level) {
@@ -7336,9 +7354,9 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     queueMicrotask(() => {   // once the result window is there
       const n = state.fails[level.id], row = [...document.querySelectorAll('#modal-body [data-load-test]')].pop();
       const show = row && level.mode === 'hardware';
-      const text = state.solved[level.id] ? '' : level.fixedBoard ? (n >= 3 ? 'Stuck? The hints are at the end of the level text: press More.' : '')
+      const text = state.solved[level.id] ? '' : level.fixedBoard ? (n >= 3 ? 'Stuck? The hints are at the end of the level text.' : '')
         : n >= PEEK_AFTER ? "You've given this a good try. It's fine to look at a solution and learn from it."
-        : n >= 2 ? `Stuck? The hints are at the end of the level text: press More. After ${PEEK_AFTER} tries you can look at a solution (this was try ${n}).` : '';
+        : n >= 2 ? `Stuck? The hints are at the end of the level text. After ${PEEK_AFTER} tries you can look at a solution (this was try ${n}).` : '';
       if (!show && !text) return;
       const box = document.createElement('div');
       box.className = 'p-2.5 rounded-lg bg-sky-950/40 border border-sky-800 font-sans text-sm text-slate-200 space-y-2';
@@ -7758,6 +7776,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
           </div>
         </div>
       ` : '';
+      const zero = res.rows.find(r => r.inputs.IN_B === 0);
+      const zeroNote = res.allPass && zero && zero.ticks > 16 ? `<div class="mt-2 font-sans text-sm text-slate-200">A puzzle for you: why did ${zero.inputs.IN_A} × 0 take ${zero.ticks} ticks, and still come out right?</div>` : '';
       let unlockNote = '';
       if (res.allPass && !state.architectUnlocked) {
         state.architectUnlocked = true;
@@ -7772,7 +7792,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const cpuNote = activeCpu().own ? 'your CPU Mk I' : 'the reference CPU Mk I (beat the CPU Mk I level to use your own)';
       showModal(res.allPass ? 'Multiply Verified!' : 'Some Tests Failed', `
         <div class="text-[11px] text-slate-400">Running on ${cpuNote}. Click a test case to load its inputs:</div>
-        <div class="space-y-1.5">${testRowsHtml(res.rows)}</div>${scorecard}${unlockNote}`, res.allPass);
+        <div class="space-y-1.5">${testRowsHtml(res.rows)}</div>${zeroNote}${scorecard}${unlockNote}`, res.allPass);
       bindModalTestRows(level);
       return;
     }
@@ -7925,7 +7945,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const next = document.getElementById('btn-modal-next');
     next.classList.toggle('hidden', !showNext);
     if (showNext) next.textContent = `Next: ${LEVELS[nextLevelIdx(state.currentLevelIdx)].title}`;
-    document.getElementById('result-modal').classList.remove('hidden');
+    document.getElementById('result-modal').classList.remove('hidden', 'aside');
     document.getElementById('modal-body').scrollTop = 0;   // not where the last text was left
   }
 
@@ -8356,7 +8376,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ['Also', 'flags Z   flags ZC   if Z / NZ / C / NC']
     ];
     document.getElementById('mc-cheat').innerHTML = cheat.map(([k, v]) =>
-      `<div class="flex gap-2"><span class="w-11 shrink-0 text-slate-500">${k}</span><span class="text-slate-300 whitespace-pre">${v}</span></div>`).join('')
+      `<div class="flex gap-2"><span class="w-11 shrink-0 text-slate-500">${k}</span><span class="text-slate-300 whitespace-pre-wrap">${v}</span></div>`).join('')
       + '<div class="text-slate-500 mt-0.5">MEM = memory at MAR. Rs, Rd = registers named in IR. ;; starts a comment. Esc then Tab leaves the editor.</div>';
     const tests = level.micro.tests;
     mc.testIdx = 0;
@@ -8412,7 +8432,6 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('mc-run').textContent = 'Stop';
   }
 
-  const mcHex = (v) => v.toString(16).toUpperCase().padStart(4, '0');
 
   function mcDraw() {
     const m = mc.m;
@@ -8499,7 +8518,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     g += ln('636,55 620,55', wr.ir);
     g += `<rect x="440" y="30" width="180" height="52" rx="5" class="mc-box ${wr.ir ? 'w' : ''}"/>`
       + `<text x="448" y="49" font-size="12" fill="#94a3b8">IR</text>`
-      + `<text x="612" y="49" font-size="13" text-anchor="end" fill="#94a3b8">${getCurrentLevel().micro?.hand ? m.IR : mcHex(m.IR)}</text>`
+      + `<text x="612" y="49" font-size="13" text-anchor="end" fill="#94a3b8">${m.IR}</text>`
       + `<text x="530" y="72" font-size="14" text-anchor="middle" fill="${wr.ir ? '#fde68a' : '#e2e8f0'}" font-weight="bold">${esc(mk2Disasm(m.IR))}</text>`;
     }
     // MAR and memory
@@ -8514,7 +8533,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   // next line, and the dispatch tables (small ROMs indexed by IR's bits).
   const MK2_MODENAME = ['R', '(R)', '(R)+', '-(R)'];
   function mcControlHtml(m, last, level) {
-    if (level.micro.only) return '<div class="font-sans text-sm text-slate-300">That\'s you! Each click sets the switches, like the ones on your old datapath.</div>';
+    if (level.micro.hand) return '<div class="font-sans text-sm text-slate-300">That\'s you! Each click sets the switches, like the ones on your old datapath.</div>';
     const ir = m.IR, w = last ? last.w : null;
     const bits = ir.toString(2).padStart(16, '0');
     const usesRs = !!(w && (w.s === 'Rs' || w.reg === 'Rs'));
@@ -8527,7 +8546,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         <div class="text-[9px] text-slate-500 mt-0.5">${label}</div>
         <div class="text-[10px] ${lit ? 'text-amber-200' : 'text-slate-300'}">${meaning}</div>
       </div>`;
-    let h = `<div class="p-2 rounded-lg bg-slate-950/60 border border-slate-800">
+    // IR's fields are explained in First Instruction
+    let h = level.id === 28 ? '' : `<div class="p-2 rounded-lg bg-slate-950/60 border border-slate-800">
       <div class="text-[10px] text-slate-500 mb-1">IR, split into its fields${usesRs || usesRd ? ' <span class="text-amber-300">(yellow: wired to the register picker)</span>' : ''}</div>
       <div class="flex gap-1 justify-between">
         ${field(0, 6, 'opcode', opName, 'border-violet-700/70 text-violet-200')}
@@ -8536,7 +8556,6 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         ${field(11, 13, 'dst mode', MK2_MODENAME[dm], 'border-emerald-700/70 text-emerald-200')}
         ${field(13, 16, 'dst reg = Rd', MK2_REGNAME[ir & 7], 'border-emerald-700/70 text-emerald-200', usesRd)}
       </div></div>`;
-    if (level.micro.hand) return h;   // you are the control unit
     // µPC and the next-line switch
     const prog = mc.prog;
     const upc = prog ? (m.upc ?? prog.labels.fetch) : null;
@@ -8634,27 +8653,26 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const from = Math.max(0, Math.min(pc - 2, 65536 - 10));
     const readAt = last && last.w.s === 'MEM' ? last.memAddr : -1;
     const wroteAt = last && last.ok && last.w.mem ? last.memAddr : -1;
-    // In the hand levels numbers look the same here as on the diagram; hex comes with the microcode.
-    const micro = getCurrentLevel().micro, num = (v) => micro.hand ? v : mcHex(v), numHead = micro.hand ? 'NUMBER' : 'HEX';
-    let html = micro.only ? '' : `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 text-[10px] text-slate-500 px-2 pb-0.5"><span></span><span>ADDR</span><span>${numHead}</span><span>AS AN INSTRUCTION</span></div>`;
+    const micro = getCurrentLevel().micro;
+    let html = micro.only ? '' : `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 text-[10px] text-slate-500 px-2 pb-0.5"><span></span><span>ADDR</span><span>NUMBER</span><span>AS AN INSTRUCTION</span></div>`;
     if (!micro.only) for (let a = from; a < from + 10; a++) {
       const v = m.mem[a];
       const marks = [a === pc ? '<span class="text-sky-300">PC▸</span>' : '', a === m.MAR ? '<span class="text-amber-300">MAR▸</span>' : ''].join(' ');
       const cls = a === wroteAt ? 'text-amber-200 bg-amber-950/40' : a === readAt ? 'text-emerald-200 bg-emerald-950/40'
         : a === pc ? 'text-slate-100 bg-sky-950/40' : 'text-slate-400';
-      html += `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 px-2 py-0.5 rounded ${cls}"><span class="text-right">${marks}</span><span>${a}</span><span>${num(v)}</span><span>${esc(mcWhat(m, a))}</span></div>`;
+      html += `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 px-2 py-0.5 rounded ${cls}"><span class="text-right">${marks}</span><span>${a}</span><span>${v}</span><span>${esc(mcWhat(m, a))}</span></div>`;
     }
     // Data the test works on, with the registers that point into it
     const view = mc.test && mc.test.view;
     if (view === undefined) return html;
-    html += '<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 text-[10px] text-slate-500 px-2 pt-2 pb-0.5"><span></span><span>ADDR</span><span>' + numHead + '</span><span>' + (micro.hand ? '' : 'AS A NUMBER') + '</span></div>';
+    html += '<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 text-[10px] text-slate-500 px-2 pt-2 pb-0.5"><span></span><span>ADDR</span><span>NUMBER</span><span></span></div>';
     for (let a = view; a < view + (mc.test.viewRows || 8); a++) {
       const v = m.mem[a];
       const ptrs = [0, 1, 2, 3, 4, 5, 6].filter(r => m.R[r] === a).map(r => MK2_REGNAME[r]);
       if (a === m.MAR) ptrs.push('MAR');
       const marks = ptrs.length ? `<span class="${a === m.MAR ? 'text-amber-300' : 'text-violet-300'}">${ptrs.slice(-2).join(' ')}▸</span>` : '';
       const cls = a === wroteAt ? 'text-amber-200 bg-amber-950/40' : a === readAt ? 'text-emerald-200 bg-emerald-950/40' : 'text-slate-400';
-      html += `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 px-2 py-0.5 rounded ${cls}"><span class="text-right whitespace-nowrap">${marks}</span><span>${a}</span><span>${num(v)}</span><span>${micro.hand ? '' : v}</span></div>`;
+      html += `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 px-2 py-0.5 rounded ${cls}"><span class="text-right whitespace-nowrap">${marks}</span><span>${a}</span><span>${v}</span><span></span></div>`;
     }
     return html;
   }
@@ -8938,7 +8956,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const n = as.prog.words.length, from = Math.max(0, Math.min(pc - 5, n - 14));
       for (let a = from; a < Math.min(n, from + 14); a++) {
         const what = as.prog.isNumber[a] ? `the number ${m.mem[a]}` : mk2Disasm(m.mem[a]);
-        html += `<div class="grid grid-cols-[32px_40px_48px_1fr] gap-x-2 px-1 py-0.5 rounded ${a === pc ? 'text-slate-100 bg-sky-950/40' : 'text-slate-400'}"><span class="text-sky-300">${a === pc ? 'PC▸' : ''}</span><span>${a}</span><span>${mcHex(m.mem[a])}</span><span>${esc(what)}</span></div>`;
+        html += `<div class="grid grid-cols-[32px_40px_48px_1fr] gap-x-2 px-1 py-0.5 rounded ${a === pc ? 'text-slate-100 bg-sky-950/40' : 'text-slate-400'}"><span class="text-sky-300">${a === pc ? 'PC▸' : ''}</span><span>${a}</span><span>${m.mem[a]}</span><span>${esc(what)}</span></div>`;
       }
     }
     document.getElementById('as-memory').innerHTML = html || '<div class="text-slate-500">Fix the red line first.</div>';
@@ -9006,7 +9024,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       asDraw();
       if (res.allPass && level.asm.admire && !verifyAnim.skip) {   // let the player see it before the window covers it
         document.getElementById('as-status').textContent = level.asm.admire;
-        await vSleep(2200);
+        await vSleep(1200);
       } else await vSleep(350);
     } finally {
       verifyAnim.running = false;
@@ -9025,6 +9043,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       showModal(`Solved: ${level.title}`, `
         <div class="text-emerald-300">${esc(level.asm.winText)}</div>
         ${level.asm.game && levelMissing(level.id).length ? `<div class="text-amber-200">One thing left before the ending: ${esc(levelMissing(level.id).map(n => levelById(n).title).join(', '))}. Then every part is yours.</div>` : ''}${rowsHtml}`, state.currentLevelIdx < LEVELS.length - 1);
+      if (level.asm.admire) document.getElementById('result-modal').classList.add('aside');
     } else {
       tryFailed(level);
       showModal('Not Yet', rowsHtml, false);
@@ -10871,7 +10890,7 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
     if (params.has('brief')) showBrief();          // test hook
     const redo = [...new Set([...outdated, ...unearned])];
     if (redo.length) {
-      showToast(`Still to build: ${redo.map(l => `Level ${levelIdx(l.id) + 1} (${l.title})`).join(', ')}. New, changed or skipped before. The rest of your progress is safe.`, 'info', 12000);
+      showToast(`Still to build: ${redo.map(l => `Level ${levelIdx(l.id) + 1} (${l.title})`).join(', ')}. New, changed or skipped before. The rest of your progress is safe.`, 'info', 8000);
     } else if (restored) showToast('Progress restored.', 'info');
 
     if (params.has('intro') || (!restored && !SELFTEST && !params.has('level'))) playIntro();

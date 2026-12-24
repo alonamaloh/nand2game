@@ -253,3 +253,6 @@ Progress is earned: a level only counts with the player's own work saved, `?leve
 - **A Bigger Datapath** comes before By Hand. Same clicking, but only R0, R1, T, the ALU, MAR and MEM are shown. It teaches 16 bits, the two buses, and "address first, then the word". By Hand then only adds PC, IR and instructions. Hand levels show plain numbers; hex starts with the microcode.
 - **Instructions stay on screen** in a panel on the right (windows from 1024 px; opens by itself where there is room). Narrow windows keep the pop-up.
 - Kept on purpose: the free layout of the boards, the Multiply program that loops 16 times for × 0 (its answer is right), Fetch and First Instruction as two levels, "it can be done with N", and no preview of the ending.
+- **Microcode text** is rebuilt for each new level (`mcNextText`): notes of earlier levels go, the new notes sit on top, and new labels join their own kind (src, dst, operations, HALT). The player's own comments stay. An emptied editor starts over when the level is opened again.
+- **MOV sets Z from Dispatch on**, so no later level turns a passed MOV into a bug.
+- Numbers are decimal everywhere except in the microcode ROM table.
