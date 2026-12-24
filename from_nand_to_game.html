@@ -4647,10 +4647,12 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const l = levelById(id), i = levelIdx(id), done = state.solved[id], open = levelOpen(id), here = i === state.currentLevelIdx;
       const look = done ? 'border-transparent text-emerald-200 hover:bg-emerald-950'
         : open ? 'bg-sky-900 border-sky-400 text-white font-bold hover:bg-sky-800' : 'border-transparent text-slate-500';
-      const status = done ? 'solved' : open ? 'open' : `locked, needs ${levelMissing(id).map(n => levelById(n).title).join(' and ')}`;
+      const n = yourNands(l), goal = NAND_GOAL[id];
+      const size = n === null ? '' : `${n} NAND${n === 1 ? '' : 's'}${n > goal ? `, can be ${goal}` : ' ★'}`;
+      const status = done ? `solved${n === null ? '' : `, ${n} NANDs, ${n > goal ? `can be ${goal}` : 'the fewest the game knows'}`}` : open ? 'open' : `locked, needs ${levelMissing(id).map(n => levelById(n).title).join(' and ')}`;
       return `<button data-list-level="${i}" ${open ? '' : 'aria-disabled="true"'} ${here ? 'aria-current="true"' : ''} title="${esc(status)}" aria-label="${esc(`${levelLabel(i)}: ${status}`)}"
         class="w-full flex items-center gap-2 text-left px-2.5 py-1.5 rounded-lg border font-sans text-sm ${look} ${here ? 'ring-2 ring-pink-400' : ''} ${fresh.includes(l) ? 'level-fresh' : ''}">
-        <span class="w-6 text-right font-mono text-xs opacity-60">${i + 1}</span><span class="flex-1">${esc(l.title)}${!open && levelNeeds(id).every(n => state.solved[n] || levelIdx(n) < levelIdx(id) - 1 || levelOpen(n)) ? `<span class="block text-xs text-amber-300">First solve: ${esc(levelMissing(id).map(n => `${levelIdx(n) + 1} ${levelById(n).title}`).join(', '))}</span>` : ''}</span><span class="text-xs">${done ? '✓' : open ? '' : '🔒'}</span></button>`;
+        <span class="w-6 text-right font-mono text-xs opacity-60">${i + 1}</span><span class="flex-1">${esc(l.title)}${!open && levelNeeds(id).every(n => state.solved[n] || levelIdx(n) < levelIdx(id) - 1 || levelOpen(n)) ? `<span class="block text-xs text-amber-300">First solve: ${esc(levelMissing(id).map(n => `${levelIdx(n) + 1} ${levelById(n).title}`).join(', '))}</span>` : ''}</span>${size ? `<span class="font-mono text-xs whitespace-nowrap ${n > goal ? 'text-slate-400' : 'text-amber-300'}">${size}</span>` : ''}<span class="text-xs">${done ? '✓' : open ? '' : '🔒'}</span></button>`;
     };
     const chapters = CHAPTERS.map(c => {
       const done = c.ids.filter(id => state.solved[id]).length, all = done === c.ids.length;
@@ -4659,7 +4661,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         <div class="space-y-1">${c.ids.map(row).join('')}</div></section>`;
     }).join('');
     showModal('Levels', `<p class="font-sans text-sm text-emerald-300">${count} of ${LEVELS.length} solved.${fresh.length ? ` <span class="text-amber-300">${esc(levelById(now).title)} opened: ${esc(fresh.map(l => l.title).join(', '))}.</span>` : ''}
-        <button id="btn-list-intro" class="ml-1 text-slate-400 underline hover:text-slate-200">Watch the opening</button></p>${chapters}`, false);
+        <button id="btn-list-intro" class="ml-1 text-slate-400 underline hover:text-slate-200">Watch the opening</button></p>
+        ${LEVELS.some(l => yourNands(l) !== null) ? '<p class="font-sans text-xs text-slate-400 mt-1">The numbers count the NANDs in your chips. Smaller chips make a smaller computer in the end. <span class="text-amber-300">★</span> is the smallest the game knows.</p>' : ''}${chapters}`, false);
     document.querySelectorAll('[data-list-level]').forEach(b => b.addEventListener('click', () => {
       const i = +b.dataset.listLevel, missing = levelMissing(LEVELS[i].id);
       if (!levelOpen(LEVELS[i].id)) {   // show the level to solve first
@@ -4979,6 +4982,33 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       rec.nands = m.nandCount;
       rec.delay = m.criticalPath;
     }
+    refreshChipSizes();
+  }
+
+  // A chip is as big as the parts inside it are now. (LEVELS goes from small chips to big ones.)
+  function refreshChipSizes() {
+    const set = (rec, nands, delay) => { rec.nands = nands; rec.delay = delay; fastPrimCache.delete(rec); };
+    for (const lvl of LEVELS) {
+      const rec = state.unlockedChips[lvl.chipName];
+      if (!rec?.nodes) continue;
+      try {
+        const m = compileNetlist({ nodes: rec.nodes, wires: rec.wires }).metrics;
+        set(rec, m.nandCount, m.criticalPath);
+        for (const [w, name] of Object.entries(lvl.widen?.names || {})) {
+          const wide = state.unlockedChips[name]?.widenOf && widenedRecord(lvl, Number(w));
+          if (wide) set(state.unlockedChips[name], wide.nands, wide.delay);
+        }
+      } catch (e) { /* a part is missing in an old save: keep the old number */ }
+    }
+  }
+
+  // How many NANDs the player's own solution of a level takes. null: none, or the level isn't about that.
+  function yourNands(level) {
+    if (!NAND_GOAL[level.id] || !state.solved[level.id]) return null;
+    const rec = level.unlocks !== false && state.unlockedChips[level.chipName];
+    if (rec) return rec.fromRef ? null : rec.nands;
+    const b = state.passed?.[level.id] || state.savedBoards[level.id];
+    try { return b && !isUntouched(b) ? compileNetlist(b).metrics.nandCount : null; } catch (e) { return null; }
   }
 
   // =========================================================================
@@ -7570,6 +7600,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     state.passed = state.passed || {};
     if (level.id === 12 || (level.mode === 'hardware' && level.unlocks === false && !level.manual)) state.passed[level.id] = clone(state.board);
     else if (level.mode === 'micro' || level.mode === 'asm') state.passed[level.id] = myText(level);
+    refreshChipSizes();
     setTimeout(celebrate, 0);   // after the result window opens
     refreshLevelName();
     persist();
@@ -10170,6 +10201,31 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
     });
     check('Chapters: they list every level once, in order', () =>
       CHAPTERS.flatMap(c => c.ids).join() === LEVELS.map(l => l.id).join() || 'wrong order');
+    check('Level list: your sizes, and a smaller part makes the chips around it smaller', () => {
+      const keep = { solved: state.solved, chips: state.unlockedChips };
+      try {
+        const users = LEVELS.filter(l => l.mode === 'hardware' && !l.isCpuDesignLevel && l.unlocks !== false && l.refSolution && l.refSolution().nodes.some(n => n.type === 'AND'));
+        const user = users[0], and = levelById(LEVELS.find(l => l.chipName === 'AND').id);
+        state.solved = { [and.id]: true, [user.id]: true };
+        state.unlockedChips = { ...keep.chips };
+        state.unlockedChips[and.chipName] = makeChipRecord(and, and.refSolution());
+        refreshChipSizes();
+        state.unlockedChips[user.chipName] = makeChipRecord(user, user.refSolution());
+        const before = yourNands(user);
+        // an AND with two more NOTs behind it, all from NANDs
+        const big = clone(and.refSolution()), last = big.wires.find(w => big.nodes.some(n => n.id === w.to && n.type === 'OUTPUT'));
+        const from = { id: last.from, pin: last.fromPin }, out = { id: last.to, pin: last.toPin };
+        big.wires = big.wires.filter(w => w !== last);
+        big.nodes.push({ id: 'x1', type: 'NAND', x: 0, y: 0 }, { id: 'x2', type: 'NAND', x: 0, y: 0 });
+        const wire = (a, ap, b, bp, i) => big.wires.push({ ...last, id: `xw${i}`, from: a, fromPin: ap, to: b, toPin: bp });
+        wire(from.id, from.pin, 'x1', 'A', 1); wire(from.id, from.pin, 'x1', 'B', 2); wire('x1', 'OUT', 'x2', 'A', 3); wire('x1', 'OUT', 'x2', 'B', 4); wire('x2', 'OUT', out.id, out.pin, 5);
+        state.unlockedChips[and.chipName] = makeChipRecord(and, big);
+        refreshChipSizes();
+        const uses = user.refSolution().nodes.filter(n => n.type === 'AND').length;
+        const ok = yourNands(and) === 4 && yourNands(user) === before + 2 * uses && yourNands(levelById(5)) === null;
+        return ok || `${user.title}: ${before} to ${yourNands(user)}, AND ${yourNands(and)}`;
+      } finally { Object.assign(state, { solved: keep.solved, unlockedChips: keep.chips }); refreshChipSizes(); }
+    });
     // Small versions made only of NANDs, to back up the numbers in NAND_GOAL.
     const nandBoard = (id, gates, outs) => {
       const b = createEmptyBoardForLevel(levelById(id)), src = (n) => b.nodes.some(q => q.id === n) ? n : `in_${n}`;
