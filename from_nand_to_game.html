@@ -176,6 +176,7 @@
       main.docked #brief-dock { width: 280px; }
       main.docked #micro-section > :first-child, main.docked #asm-section > :first-child { width: 350px; }
       main.docked #micro-section.hand-mode > :first-child { width: 270px; }
+      main.docked #micro-section.code-mode > :first-child { width: 410px; }
     }
     @media (max-width: 1699px) {
       main.docked #settle-readout { display: none; }
@@ -501,6 +502,7 @@
             <ol id="hand-log" class="space-y-0.5"></ol>
           </div>
         </div>
+        <div id="mc-code" class="hidden flex-1 min-h-[200px] m-2 mb-1 p-3 rounded-lg bg-slate-950 border border-slate-800 overflow-auto text-slate-200"></div>
         <div id="mc-status" class="px-3 text-[11px] font-mono text-slate-400 min-h-[18px]"></div>
         <div id="mc-cheat" class="mx-2 my-1.5 p-2 rounded-lg bg-slate-950/60 border border-slate-800 text-[11px] font-mono text-slate-400 leading-relaxed"></div>
         <div id="mc-checks" class="mx-2 mb-2 space-y-1 font-mono text-[11px] max-h-40 overflow-y-auto"></div>
@@ -2445,15 +2447,14 @@ MOV.m:  T -> MEM ; flags Z ; fetch
 HALT.r: PC - 1 -> PC ; halt
 `,
         best: 5.1,
-        winText: 'Your MOV can read and write memory, step through lists, and even take numbers from inside the program.',
+        winText: 'Your MOV can read and write memory, and step through lists.',
         program: ['MOV (R1), R0', 'MOV (R1)+, R2', 'MOV (R1)+, R3', 'HALT'],
         tests: [
           { name: 'Read memory', R: [0, 100], data: { 100: [42, 7] }, view: 100, viewRows: 4 },
-          { name: 'Numbers in the program', program: ['MOV #42, R0', 'MOV #1000, R5', 'HALT'] },
-          { name: 'Write memory', R: [5, 101], data: { 100: [0, 0, 0, 0] }, view: 100, viewRows: 5,
-            program: ['MOV R0, (R1)', 'MOV #9, (R1)+', 'MOV R1, (R1)+', 'MOV (R1), (R1)', 'HALT'] },
-          { name: 'Copy a list', at: 20, data: { 100: [3, 1, 4, 0, 0, 0, 0, 0] }, view: 100,
-            program: ['MOV #100, R0', 'MOV #104, R1', 'MOV (R0)+, (R1)+', 'MOV (R0)+, (R1)+', 'MOV (R0)+, (R1)+', 'HALT'] }
+          { name: 'Write memory', R: [5, 101, 9], data: { 100: [0, 0, 0, 0] }, view: 100, viewRows: 5,
+            program: ['MOV R0, (R1)', 'MOV R2, (R1)+', 'MOV R1, (R1)+', 'MOV (R1), (R1)', 'HALT'] },
+          { name: 'Copy a list', at: 20, R: [100, 104], data: { 100: [3, 1, 4, 0, 0, 0, 0, 0] }, view: 100,
+            program: ['MOV (R0)+, (R1)+', 'MOV (R0)+, (R1)+', 'MOV (R0)+, (R1)+', 'HALT'] }
         ]
       }
     },
@@ -2498,8 +2499,8 @@ HALT.r: PC - 1 -> PC ; halt
         program: ['MOV R0, -(SP)', 'MOV R1, -(SP)', 'MOV R2, -(SP)', 'MOV (SP)+, R0', 'MOV (SP)+, R1', 'MOV (SP)+, R2', 'HALT'],
         tests: [
           { name: 'Push 3, pop 3', R: [1, 2, 3, 0, 0, 0, 104], data: { 100: [0, 0, 0, 0] }, view: 100, viewRows: 5 },
-          { name: 'A list backwards', at: 20, R: [0, 0, 0, 0, 0, 0, 0], data: { 100: [5, 6, 7, 0, 0, 0] }, view: 100, viewRows: 6,
-            program: ['MOV #103, R0', 'MOV #103, R1', 'MOV -(R0), (R1)+', 'MOV -(R0), (R1)+', 'MOV -(R0), (R1)+', 'HALT'] },
+          { name: 'A list backwards', at: 20, R: [103, 103, 0, 0, 0, 0, 0], data: { 100: [5, 6, 7, 0, 0, 0] }, view: 100, viewRows: 6,
+            program: ['MOV -(R0), (R1)+', 'MOV -(R0), (R1)+', 'MOV -(R0), (R1)+', 'HALT'] },
           { name: 'Swap through the stack', R: [8, 0, 9, 0, 0, 0, 104], data: { 100: [0, 0, 0, 0] }, view: 100, viewRows: 5,
             program: ['MOV R0, -(SP)', 'MOV R2, -(SP)', 'MOV (SP)+, R0', 'MOV (SP)+, R2', 'HALT'] }
         ]
@@ -2557,17 +2558,46 @@ AND.m:  MEM & T -> MEM ; flags ZC ; fetch
 
 HALT.r: PC - 1 -> PC ; halt
 `,
-        best: 4.9,
+        best: 4.3,
         winText: 'Your Mk II can do arithmetic, in registers and in memory, and it keeps the flags right.',
-        program: ['MOV #5, R0', 'ADD #3, R0', 'SUB #8, R0', 'SUB #1, R0', 'ADD #1, R0', 'HALT'],
+        program: ['MOV R1, R0', 'ADD R2, R0', 'SUB R3, R0', 'SUB R4, R0', 'ADD R4, R0', 'HALT'],
         tests: [
-          { name: 'Add and subtract', R: [0, 0, 0, 0, 0, 0, 0] },
-          { name: 'Compare', R: [7, 9, 7, 0, 0, 0, 0],
-            program: ['CMP R2, R0', 'CMP R1, R0', 'CMP R0, R1', 'MOV #0, R3', 'HALT'] },
-          { name: 'AND keeps some bits', R: [0x00FF, 0x1234, 0, 0, 0, 0, 0],
-            program: ['AND R0, R1', 'MOV #65535, R2', 'ADD #1, R2', 'AND #0, R1', 'HALT'] },
-          { name: 'Arithmetic in memory', R: [100, 0, 0, 0, 0, 0, 0], data: { 100: [10, 20, 65535, 0] }, view: 100, viewRows: 4,
-            program: ['ADD #5, (R0)', 'SUB (R0)+, (R0)', 'ADD #1, (R0)+', 'ADD #1, (R0)', 'CMP #0, (R0)+', 'AND #12, -(R0)', 'HALT'] }
+          { name: 'Add and subtract', R: [0, 5, 3, 8, 1, 0, 0] },
+          { name: 'Compare', R: [7, 9, 7, 5, 0, 0, 0],
+            program: ['CMP R2, R0', 'CMP R1, R0', 'CMP R0, R1', 'MOV R4, R3', 'HALT'] },
+          { name: 'AND keeps some bits', R: [0x00FF, 0x1234, 0, 1, 65535, 0, 0],
+            program: ['AND R0, R1', 'MOV R4, R2', 'ADD R3, R2', 'AND R5, R1', 'HALT'] },
+          { name: 'Arithmetic in memory', R: [100, 5, 1, 0, 12, 0, 0], data: { 100: [10, 20, 65535, 0] }, view: 100, viewRows: 4,
+            program: ['ADD R1, (R0)', 'SUB (R0)+, (R0)', 'ADD R2, (R0)+', 'ADD R2, (R0)', 'CMP R3, (R0)+', 'AND R4, -(R0)', 'HALT'] }
+        ]
+      }
+    },
+    {
+      id: 46,
+      mode: 'micro',
+      unlocks: false,
+      title: 'Machine Code',
+      desc: 'Write programs the way the machine reads them: as bits. Fill in the words, then watch your machine run them.',
+      inputs: [], outputs: [], primitives: [],
+      micro: {
+        code: true,          // no editor: the player sets the bits of the program's words
+        startFrom: 32,       // whose microcode runs it
+        ops: ['HALT', 'MOV', 'ADD', 'SUB', 'CMP', 'AND'],
+        start: '',
+        get ref() { return codeRef(this); },
+        winText: 'You wrote real programs, bit by bit. The machine never sees anything else.',
+        // ref: one answer. runs: the machine at the start. goals: what must be true at the end.
+        tests: [
+          { name: 'Put 5 into R0', words: 4, ref: ['MOV #5, R0'], say: 'Put the number 5 into R0. No register holds a 5!',
+            runs: [{ R: [0, 7] }, { R: [90, 80, 70, 60, 50, 40, 30] }], goals: (m) => [['R0 = 5', m.R[0] === 5, `R0 = ${m.R[0]}`]],
+            win: `The 5 sits inside the program, and PC points at it! With <code>(PC)+</code>, the machine reads the word after the instruction. Then PC moves past it, so the 5 is never run.</p>
+              <p>This is so handy that it has a short name: <code>MOV #5, R0</code>. The <code>#</code> means "the number itself". But the machine knows no #. It only sees <code>MOV (PC)+, R0</code> and then a 5.` },
+          { name: '5 + 10', words: 7, ref: ['MOV #5, R0', 'MOV #10, R1', 'ADD R1, R0'], say: 'Put 5 into R0 and 10 into R1. Then add R1 to R0.',
+            runs: [{ R: [0, 7] }, { R: [90, 80, 70, 60, 50, 40, 30] }], goals: (m) => [['R0 = 15', m.R[0] === 15, `R0 = ${m.R[0]}`], ['R1 = 10', m.R[1] === 10, `R1 = ${m.R[1]}`]],
+            win: 'Three instructions, two numbers, five words. The machine always knows which is which, because PC steps over the numbers.' },
+          { name: 'Count forever', words: 6, endless: true, ref: ['ADD #1, R0', 'MOV #0, PC'], say: 'Make R0 count 1, 2, 3, 4... and never stop. R0 starts at 0. There is no jump instruction yet. Do you need one?',
+            runs: [{ R: [0, 7] }],
+            win: 'You made a loop! The next instruction always comes from the address in PC. So writing a number into PC <b>is</b> a jump. The next level adds jumps that can decide.' }
         ]
       }
     },
@@ -2619,12 +2649,38 @@ JNC.r:  ;; NEW
         start(prev) { return mcNextText(prev, this.notes, this.stubs); },
         get ref() { return MK2_FULL_MICROCODE; },
         best: 5.3,
-        winText: 'CPU Mk II is complete! Every instruction works, all in one page of microcode. Next it runs real programs.',
+        winText: 'CPU Mk II is complete! Every instruction works, all in one page of microcode. Now you can program it.',
         program: ['CALL #double', 'CALL #double', 'HALT', 'double: ADD R0, R0', 'MOV (SP)+, PC'],
         tests: [
           { name: 'Call and return', at: 10, R: [5, 0, 0, 0, 0, 0, 200], data: { 196: [0, 0, 0, 0] }, view: 196, viewRows: 5 },
           { name: 'A function that calls a function', at: 10, R: [3, 0, 0, 0, 0, 0, 200], data: { 196: [0, 0, 0, 0] }, view: 196, viewRows: 5,
             program: ['CALL #four', 'HALT', 'four: CALL #double', 'CALL #double', 'MOV (SP)+, PC', 'double: ADD R0, R0', 'MOV (SP)+, PC'] }
+        ]
+      }
+    },
+    {
+      id: 47,
+      mode: 'micro',
+      unlocks: false,
+      title: 'Be the Assembler',
+      desc: 'Turn a small program into numbers by hand. Then add one line to it, and see what breaks.',
+      inputs: [], outputs: [], primitives: [],
+      micro: {
+        code: true,
+        startFrom: 45,
+        ops: ['HALT', 'MOV', 'ADD', 'SUB', 'JZ', 'JNZ'],
+        start: '',
+        get ref() { return codeRef(this); },
+        winText: 'That is all an assembler does: it looks up numbers for names, and it keeps track of the addresses. From now on, the game does that part for you.',
+        tests: [
+          { name: 'Translate the loop', at: 20, words: 6, exact: true, say: 'Turn this program into words. It adds R1 + ... + 2 + 1. It starts at address 20.',
+            ref: ['again: ADD R1, R0', 'SUB #1, R1', 'JNZ #again', 'HALT'],
+            runs: [{ R: [0, 4] }], goals: (m) => [['R0 = 4 + 3 + 2 + 1 = 10', m.R[0] === 10, `R0 = ${m.R[0]}`]],
+            win: 'You had to find out where <code>again</code> is, and write its address after the jump. That\'s what a <b>label</b> stands for.' },
+          { name: 'One more line', at: 20, words: 8, exact: true, from: 0, shift: 2, say: 'The program needs a new first line, so R0 starts at 0. Your old words moved down by two. Fill in the new line, then press Run. Is R0 still 10?',
+            ref: ['MOV #0, R0', 'again: ADD R1, R0', 'SUB #1, R1', 'JNZ #again', 'HALT'],
+            runs: [{ R: [50, 4] }], goals: (m) => [['R0 = 4 + 3 + 2 + 1 = 10', m.R[0] === 10, `R0 = ${m.R[0]}`]],
+            win: 'The loop moved, so the jump had to change too. In a big program, one new line can break a hundred jumps. With labels, the assembler works out every address again, each time.' }
         ]
       }
     },
@@ -4353,16 +4409,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       • <code>(R0)+</code>: the same, and afterwards R0 goes up by 1, so it points at the next word. Do it again and you walk through a list.</p>
       <p>The 2 "mode" bits of each operand say which one it is: 00 is R, 01 is (R), 10 is (R)+. <code>dispatch src</code> already jumps to <code>src1</code> for mode 01 and <code>src2</code> for mode 10. You write the routines.</p>
       ${H('Your job, in two halves')}
-      <p><b>1. Read memory.</b> <code>src1</code> and <code>src2</code> get the source value into T, then <code>dispatch dst</code>. Press Verify when you have these two: the first two test programs should pass already.</p>
+      <p><b>1. Read memory.</b> <code>src1</code> and <code>src2</code> get the source value into T, then <code>dispatch dst</code>. Press Verify when you have these two: the first test program should pass already.</p>
       <p><b>2. Write memory.</b> <code>dst1</code> and <code>dst2</code> put the destination <i>address</i> into MAR, then <code>dispatch op</code>. That is the third list: it looks only at what to do. For MOV it jumps to <code>MOV.m</code>, which writes T into memory, at the address in MAR. It sets Z too, just like <code>MOV.r</code>.</p>
-      ${H('The # trick')}
-      <p>In the tests you'll see <code>MOV #42, R0</code>. The <code>#</code> means "the number 42 itself". But there is no mode for that! How can it work?</p>
-      <p>The 42 sits in the program, right after the instruction. And who points there? <b>PC</b>! PC is register 7, so you can use it like any other. <code>MOV #42, R0</code> is really <code>MOV (PC)+, R0</code>. Say it's at address 0:</p>
-      ${tt(['Address', 'Holds'], [['0', 'MOV (PC)+, R0'], ['1', '42'], ['2', 'the next instruction']], 1)}
-      <p>1. The fetch reads address 0. Now PC = 1: it points at the 42.<br>
-      2. <code>(PC)+</code> reads the word at PC, which is the 42. Then PC goes up to 2.<br>
-      3. The 42 goes into R0, and the next fetch reads address 2. The machine never tries to run the 42.</p>
-      <p>So once <code>src2</code> works, numbers work too, for free.</p>
       <p>Use the <b>Program</b> menu at the top to step through each test program. The memory panel now also shows the test's data, with arrows for the registers that point into it.</p>
       ${hint(`<p>The rule from Fetch: MEM shows the word at the address MAR had <i>before</i> this tick. So how many ticks does reading memory take?</p>
         <p>The first tick has a road to spare. Your fetch line used it to move PC on.</p>`)}
@@ -4402,6 +4450,25 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         <code>ADD.m:  MEM + T -> MEM ; flags ZC ; fetch</code></p>
         <p>A line doesn't have to write anywhere: <code>Rd - T ; flags ZC</code> only sets the flags. (For AND, the ALU already makes C = 0.)</p>`, 'A bigger hint')}
     `,
+    // ---- Machine Code ----
+    46: `
+      <p>Until now, the test programs were written for you. Now <b>you</b> write them, the way the machine reads them. No names, no words: only bits.</p>
+      ${H('One instruction, 16 bits')}
+      <p>You know the parts from the IR box: what to do, where the value comes from, and where it goes:</p>
+      ${tt(['Bits', 'Mean'], [['000001', 'MOV'], ['00', 'from: a register...'], ['011', '...R3'], ['00', 'to: a register...'], ['010', '...R2']], 1)}
+      <p>Together, <code>000001 00 011 00 010</code> is <code>MOV R3, R2</code>. As a number, it's 1122.</p>
+      ${H('How it works')}
+      <p>• Click a bit to flip it, or type a number.<br>
+      • The codes are in the list next to your words.<br>
+      • <b>Tick</b> and <b>Run</b> run your program on your own microcode. After the fetch, the IR box shows what the machine thinks you wrote.<br>
+      • An empty word is 0, and 0 means HALT. So your program stops by itself.</p>
+      ${H('Your job')}
+      <p>There are three small programs to write. Press <b>Verify</b> after each one.</p>
+      ${hint(`<p>The 5 has to be somewhere in memory, so why not in your own program? You just need a register that points at it.</p>
+        <p>PC is just another register, and you can use it in the new addressing modes. That might come in handy.</p>`, 'Hint for the 5')}
+      ${hint(`<p>When your first word runs, PC already points at the second one. So put the 5 there. Then the first word can say "MOV, from (PC)+, to R0".</p>`, 'A bigger hint for the 5')}
+      ${hint(`<p>Where does the machine find the next instruction? What if you put a number there yourself?</p>`, 'Hint for counting')}
+    `,
     33: `
       <p>Now <b>jumps</b>. Without them a program runs straight down and stops. With them it can loop and make decisions.</p>
       ${H('The jumps')}
@@ -4410,7 +4477,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       <p>What <i>is</i> a jump, inside the machine? The next instruction always comes from the address in PC. And the target, like <code>#loop</code>, is the source of the instruction.</p>
       <p>Add <code>; if Z</code> to a line and its writes only happen when Z = 1 (also <code>if NZ</code>, <code>if C</code>, <code>if NC</code>). It's like a gate on the "load" signal of the registers.</p>
       ${H('Your job')}
-      <p>Write the four jumps. A jump that always happens needs no routine: <code>MOV #loop, PC</code> already does it! Later you'll write it as <code>JMP #loop</code>.</p>
+      <p>Write the four jumps. A jump that always happens needs no routine: <code>MOV #loop, PC</code> already does it, like in Machine Code. Later you'll write it as <code>JMP #loop</code>.</p>
       ${hint(`<p>The source is already in T, as always. To jump, put it into PC.</p>`)}
       ${hint(`<p><code>JZ.r:   T -> PC ; if Z ; fetch</code></p>`, 'A bigger hint')}
     `,
@@ -4436,6 +4503,20 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
         <p>But mind the order: which value has to be saved before PC changes?</p>`)}
       ${hint(`<p>It takes three ticks. Make room on the stack, like <code>dst3</code>: <code>SP - 1 -> SP, MAR</code>. Then save PC: <code>PC -> MEM</code>. Then jump: <code>T -> PC ; fetch</code>.</p>`, 'A bigger hint')}
     `,
+    // ---- Be the Assembler ----
+    47: `
+      <p>People don't like to write bits. So they write <b>assembly</b>: short names like <code>ADD R1, R0</code>. Each line stands for one instruction. Somebody has to turn the names into numbers, and this time it's you.</p>
+      ${H('How to do it')}
+      <p>• Take the lines one by one, and look up their codes in the list.<br>
+      • A <code>#</code> is <code>(PC)+</code>, with the number in the next word. So a line with a # takes <b>two words</b>.<br>
+      • A jump has only a "from" part: where to jump. Leave its "to" bits at 0.</p>
+      ${H('Labels')}
+      <p><code>again:</code> takes no space in memory. It's a name for the address of the line it stands on. <code>JNZ #again</code> needs that address as its number. Count the words to find it!</p>
+      ${H('Your job')}
+      <p>Translate the loop, and press <b>Verify</b>. Then comes a small change to the program.</p>
+      ${hint(`<p>The first word is at address 20, and <code>ADD R1, R0</code> is one word. <code>SUB #1, R1</code> has mode 10 and register 111 in its "from" part, and then comes a word that holds 1.</p>`)}
+      ${hint(`<p>After the change, look at the number behind your jump. Which line is at that address now? And where is <code>again</code>?</p>`, 'Hint for the change')}
+    `,
     // ---- First Dot ----
     34: `
       <p>Your computer works. Now let's make it <b>show</b> something. From here on you write programs, and they run on the machine you built.</p>
@@ -4446,6 +4527,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ${H('Which word is which cell?')}
       <p>The top left cell is at address <code>SCREEN</code> (16384). The next words go to the right along the row. After 16 cells, the next row begins. x counts from the left and y counts from the top, both starting at 0.</p>
       ${H('Writing assembly')}
+      <p>You've been the assembler. From now on the game does that job: you write names, and it makes the numbers.</p>
       <p>One line is one instruction. The source comes first, then the destination:</p>
       <p>• <code>MOV #5, R0</code> puts the number 5 in R0.<br>
       • <code>MOV #5, (R0)</code> puts 5 in memory, at the address in R0.<br>
@@ -4743,8 +4825,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     17: [5], 18: [5],   // Zero Detector, Subtractor
     21: [6], 22: [21], 23: [18, 22], 7: [17, 23], 8: [7],   // First CPU
     42: [7], 19: [42], 27: [42, 15], 24: [19], 25: [24], 26: [25],   // PICK, ALU, RAM, Datapath, Control Unit, Player Piano
-    44: [8, 26, 27], 41: [44], 28: [41], 40: [28], 43: [40], 29: [43], 30: [29], 31: [30], 32: [31], 33: [32], 45: [33],   // microcode
-    34: [45], 35: [34], 36: [35], 37: [36], 38: [37], 39: [38]   // assembly
+    44: [8, 26, 27], 41: [44], 28: [41], 40: [28], 43: [40], 29: [43], 30: [29], 31: [30], 32: [31], 46: [32], 33: [46], 45: [33], 47: [45],   // microcode
+    34: [47], 35: [34], 36: [35], 37: [36], 38: [37], 39: [38]   // assembly
   };
   // Chapters: the headings in the level list, in the order of LEVELS.
   const CHAPTERS = [
@@ -4752,7 +4834,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     { name: 'Memory', why: 'Gates that remember.', ids: [10, 11, 12, 6] },
     { name: 'First CPU', why: 'It follows a list of commands.', ids: [21, 22, 23, 7, 8] },
     { name: 'CPU Mk II', why: 'The parts of a bigger computer.', ids: [42, 19, 24, 25, 26, 27] },
-    { name: 'Microcode', why: 'Teach it its instructions, one by one.', ids: [44, 41, 28, 40, 43, 29, 30, 31, 32, 33, 45] },
+    { name: 'Microcode', why: 'Teach it its instructions, one by one.', ids: [44, 41, 28, 40, 43, 29, 30, 31, 32, 46, 33, 45, 47] },
     { name: 'Snake', why: 'Write the game.', ids: [34, 35, 36, 37, 38, 39] }
   ];
   const levelNeeds = (id) => LEVEL_GRAPH[id];
@@ -8600,8 +8682,180 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     }
   }
 
+  // ---- Machine Code: the player sets the bits of a few words, and their own microcode runs them.
+  // The words are kept in the (hidden) editor, one line of numbers for each task. ----
+  function codeRef(micro) {
+    return micro.tests.map(t => codePad(mk2Program(t.ref, t.at || 0), t).join(' ')).join('\n');
+  }
+  function codePad(words, t) { return Array.from({ length: t.words }, (_, i) => words[i] || 0); }
+  function codeWords(level, text, k) {
+    const t = level.micro.tests[k], line = (text.split('\n')[k] || '').trim();
+    if (line) return codePad(line.split(/\s+/).map(n => Number(n) & 0xFFFF), t);
+    return codePad(t.from === undefined ? [] : [...Array(t.shift).fill(0), ...codeWords(level, text, t.from)], t);
+  }
+  function codeMachine(t, run, words) {
+    const m = mk2New();
+    run.R.forEach((v, i) => { m.R[i] = v; });
+    m.R[7] = t.at || 0;
+    words.forEach((w, i) => { m.mem[m.R[7] + i] = w; });
+    return m;
+  }
+  // The player's microcode from the level before, or the game's.
+  function codeMicro(level) {
+    const from = levelById(level.micro.startFrom);
+    const own = [state.microSaved?.[from.id], state.passed?.[from.id]].find(t => t && runMicroTests(from, t).allPass);
+    return microAssemble(own ?? from.micro.ref, from.micro);
+  }
+  function codeCheck(level, k, words, prog) {
+    const t = level.micro.tests[k], at = t.at || 0, rows = [];
+    let ticks = 0;
+    if (t.exact) {   // line by line: is it what the text says?
+      const say = (w, nums) => mk2Disasm(w) + (nums.length ? ` and ${nums.join(', ')}` : '');
+      const want = mk2Program(t.ref, at);
+      let i = 0;
+      for (const line of t.ref) {
+        const n = 1 + (line.match(/#\w+/g) || []).length, a = i;
+        i += n;
+        const mine = say(words[a], [...words.slice(a + 1, i)]);
+        rows.push({ left: line, right: `yours: ${mine}`, pass: mine === say(want[a], want.slice(a + 1, i)) });
+      }
+    }
+    for (const [ri, run] of t.runs.entries()) {
+      const m = codeMachine(t, run, words);
+      const went = [];   // the values R0 takes
+      let err = null;
+      while (!m.halted && !err && m.ticks < (t.endless ? 400 : 1000)) {
+        const r0 = m.R[0];
+        err = mk2Tick(m, prog).error || null;
+        if (m.R[0] !== r0) went.push(m.R[0]);
+      }
+      if (t.endless) {
+        ticks = m.ticks;
+        const good = went.length >= 10 && went.every((v, i) => v === i + 1);
+        rows.push({ left: 'It never stops', right: err || (m.halted ? `it stopped after ${m.ended} instructions` : 'still going'), pass: !m.halted && !err },
+          { left: 'R0 counts 1, 2, 3, 4...', right: went.length ? `R0 went ${went.slice(0, 6).join(', ')}${went.length > 6 ? '...' : ''}` : 'R0 never changed', pass: good });
+        break;
+      }
+      if (!ri) ticks = m.ticks;
+      const more = t.runs.length > 1 ? `Try ${ri + 1}: ` : '';
+      rows.push({ left: `${more}the program stops`, right: err || (m.halted ? `after ${m.ended} instructions` : 'it is still running'), pass: m.halted && !err });
+      if (m.halted) rows.push(...t.goals(m, run).map(([left, pass, right]) => ({ left: `${more}${left}`, right, pass })));
+      if (rows.some(r => !r.pass)) break;
+    }
+    return { rows, ticks, pass: rows.every(r => r.pass) };
+  }
+  // The first task that isn't right yet (or the number of tasks).
+  function codeNext(level, text, prog) {
+    const k = level.micro.tests.findIndex((t, i) => !codeCheck(level, i, codeWords(level, text, i), prog).pass);
+    return k < 0 ? level.micro.tests.length : k;
+  }
+  const CODE_FIELDS = [[6, 'text-violet-200 border-violet-700/70'], [2, 'text-sky-200 border-sky-700/70'], [3, 'text-sky-200 border-sky-700/70'], [2, 'text-emerald-200 border-emerald-700/70'], [3, 'text-emerald-200 border-emerald-700/70']];
+  function codeMode(on) {
+    const box = mcEditor().parentElement;
+    if (on) for (const el of [box, box.previousElementSibling, document.getElementById('mc-cheat'), document.getElementById('mc-rom').parentElement]) el.classList.add('hidden');
+    document.getElementById('mc-code').classList.toggle('hidden', !on);
+    document.getElementById('micro-section').classList.toggle('code-mode', on);
+  }
+  function codeSet(i, value) {   // word i of this task
+    const level = getCurrentLevel(), k = mc.testIdx, ed = mcEditor();
+    if (verifyAnim.running) return;
+    // Loaded the game's answer, went back to their own, and now they work on it: that is their work.
+    if (state.peeked && ed.value !== level.micro.ref) delete state.peeked[level.id];
+    const words = codeWords(level, ed.value, k);
+    words[i] = value & 0xFFFF;
+    ed.value = level.micro.tests.map((t, j) => (j === k ? words.join(' ') : (ed.value.split('\n')[j] || '').trim())).join('\n');
+    ed.dispatchEvent(new Event('input'));   // saves, and puts the machine back to the start
+  }
+  function codeBuild() {   // the panel for one task; codeDraw fills in the numbers
+    const level = getCurrentLevel(), t = level.micro.tests[mc.testIdx], box = document.getElementById('mc-code');
+    const bin = (v, n) => v.toString(2).padStart(n, '0');
+    const list = (title, items, color) => `<div><div class="font-sans text-slate-400">${title}</div>${items.map(([b, n]) => `<div class="whitespace-nowrap"><span class="${color}">${b}</span> ${n}</div>`).join('')}</div>`;
+    const codes = `<div class="font-mono text-[11px] text-slate-300 flex gap-3">
+          ${list('What to do', level.micro.ops.map(o => [bin(MK2_OPS[o], 6), o]), 'text-violet-200')}
+          ${list('Mode', MK2_MODENAME.map((n, i) => [bin(i, 2), n]), 'text-sky-200')}
+          ${list('Register', MK2_REGNAME.map((n, i) => [bin(i, 3), n]), 'text-amber-200')}</div>`;
+    box.innerHTML = `<p class="font-sans text-sm leading-snug mb-2">${esc(t.say)}</p>`
+      + (t.exact ? `<div class="flex items-start gap-3 mb-2"><pre class="font-mono text-[11px] leading-5 p-1.5 rounded bg-slate-900 border border-slate-800">${esc(t.ref.map(l => (/:/.test(l) ? l.replace(/:\s*/, ':').replace(/^(\w+:)/, x => x.padEnd(7)) : `       ${l}`)).join('\n'))}</pre>${codes}</div>` : '')
+      + `<div class="font-mono text-[10px] text-slate-500 flex items-end gap-1 mb-1"><span class="w-7 shrink-0"></span>
+          <span class="w-[92px] shrink-0 text-center">what to do</span><span class="w-[82px] shrink-0 text-center">from</span><span class="w-[82px] shrink-0 text-center">to</span><span class="w-14 shrink-0 text-center">number</span></div>`
+      + Array.from({ length: t.words }, (_, i) => {
+        let bit = 16;
+        return `<div data-word="${i}" class="flex items-center gap-1 rounded py-0.5 font-mono text-[13px]"><span class="w-7 shrink-0 text-right text-[11px] text-slate-500">${(t.at || 0) + i}</span>`
+          + CODE_FIELDS.map(([n, look]) => `<span class="flex shrink-0 rounded border bg-slate-900 ${look}">${Array.from({ length: n }, () => { bit--; return `<button data-bit="${bit}" aria-label="Address ${(t.at || 0) + i}, bit ${bit}" class="w-[15px] h-6 hover:bg-slate-700 focus-visible:bg-slate-700">0</button>`; }).join('')}</span>`).join('')
+          + `<input data-num inputmode="numeric" maxlength="5" aria-label="Address ${(t.at || 0) + i}, as a number" class="w-14 shrink-0 h-6 px-1 text-right bg-slate-900 border border-slate-700 rounded text-slate-100"></div>`;
+      }).join('')
+      + (t.exact ? '' : `<div class="mt-3 pt-2 border-t border-slate-800">${codes}</div>`);
+    box.dataset.task = `${level.id}:${mc.testIdx}`;
+    box.scrollTop = 0;
+  }
+  function codeDraw() {
+    const level = getCurrentLevel(), t = level.micro.tests[mc.testIdx], words = codeWords(level, mcEditor().value, mc.testIdx), pc = mc.m.R[7];
+    document.querySelectorAll('#mc-code [data-word]').forEach((row, i) => {
+      const now = !mc.m.halted && pc === (t.at || 0) + i;
+      row.classList.toggle('bg-sky-950', now);
+      row.firstElementChild.classList.toggle('text-sky-300', now);
+      row.querySelectorAll('[data-bit]').forEach(b => {
+        const on = (words[i] >> b.dataset.bit) & 1;
+        b.textContent = on;
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        b.style.opacity = on ? 1 : 0.45;
+        b.style.fontWeight = on ? 700 : 400;
+      });
+      const num = row.querySelector('[data-num]');
+      if (num !== document.activeElement) num.value = words[i];
+    });
+  }
+  function codeReset(level) {
+    const text = mcEditor().value, next = codeNext(level, text, mc.code);
+    mc.testIdx = Math.min(mc.testIdx, next, level.micro.tests.length - 1);   // one after another
+    const t = level.micro.tests[mc.testIdx], menu = document.getElementById('mc-test');
+    [...menu.options].forEach((o, i) => { o.disabled = i > next; });
+    menu.value = String(mc.testIdx);
+    Object.assign(mc, { prog: mc.code, error: null, runError: null, last: null, test: t, m: codeMachine(t, t.runs[0], codeWords(level, text, mc.testIdx)) });
+    mc.checks = level.micro.tests.map((x, i) => ({ left: x.name, st: i < mc.testIdx || state.solved[level.id] && i < next ? 'pass' : i === mc.testIdx ? 'cur' : 'todo' }));
+    if (document.getElementById('mc-code').dataset.task !== `${level.id}:${mc.testIdx}`) codeBuild();
+    mcDraw();
+  }
+  async function codeVerify(level, opts) {
+    mcReset();
+    const k = mc.testIdx, t = level.micro.tests[k], res = codeCheck(level, k, codeWords(level, mcEditor().value, k), mc.code);
+    verifyAnim.running = true;
+    verifyAnim.skip = !!opts.instant;
+    try {   // show the first run on the diagram
+      const delay = Math.max(15, Math.min(160, Math.round(2000 / Math.max(1, res.ticks))));
+      while (!verifyAnim.skip && !mc.m.halted && mc.m.ticks < Math.min(res.ticks, 130)) {
+        mc.last = mk2Tick(mc.m, mc.prog);
+        if (mc.last.error) { mc.runError = mc.last.error; break; }
+        mcDraw();
+        await vSleep(delay);
+      }
+      mcDraw();
+      if (!verifyAnim.skip) await vSleep(350);
+    } finally {
+      verifyAnim.running = false;
+    }
+    const rows = `<div class="space-y-1.5">${testRowsHtml(res.rows)}</div>`;
+    if (!res.pass) {
+      tryFailed(level);
+      showModal('Not Yet', rows, false);
+      return;
+    }
+    const win = `<div class="font-sans text-sm text-slate-200 space-y-2"><p>${t.win}</p></div>`, next = codeNext(level, mcEditor().value, mc.code);
+    if (next < level.micro.tests.length) {
+      persist();
+      mc.testIdx = next;
+      mcReset();
+      showModal(`Done: ${t.name}`, `${win}<div class="font-sans text-sm text-sky-200">Next: ${esc(level.micro.tests[next].name)}.</div>${rows}`, false);
+      sfx('win');
+      return;
+    }
+    markSolved(level);
+    showModal(`Solved: ${level.title}`, `<div class="text-emerald-300">${esc(level.micro.winText)}</div>${win}${rows}`, true);
+  }
+
   function enterMicroLevel(level) {
     handMode(!!level.micro.hand);
+    codeMode(!!level.micro.code);
     handDrop();
     mcEditor().value = microSourceFor(level);
     mcEditor().scrollTop = 0;
@@ -8620,12 +8874,19 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     mc.testIdx = 0;
     document.getElementById('mc-test-row').classList.toggle('hidden', tests.length < 2);
     document.getElementById('mc-test').innerHTML = tests.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('');
+    if (level.micro.code) {
+      mc.code = codeMicro(level);
+      const next = codeNext(level, mcEditor().value, mc.code);
+      mc.testIdx = next < tests.length ? next : 0;
+      codeBuild();
+    }
     mcReset();
   }
 
   function mcReset() {
     mcStop();
     const level = getCurrentLevel();
+    if (level.micro.code) { codeReset(level); return; }
     if (level.micro.hand) {
       const r = runHand(level, mcEditor().value);
       Object.assign(mc, { m: r.m, last: r.last, prog: null, error: null, runError: null, test: level.micro.tests[0] });
@@ -8695,7 +8956,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const w = mc.last.w;
       cap.innerHTML = `<span class="text-slate-500">Tick ${m.ticks}:</span> <span class="text-sky-200">${esc(w.text)}</span>`
         + (mc.last.ok ? '' : ` <span class="text-amber-300">(skipped: the "if ${w.cond}" was false)</span>`);
-    } else cap.innerHTML = '<span class="text-slate-500">Press Tick to run the highlighted line.</span>';
+    } else cap.innerHTML = `<span class="text-slate-500">${getCurrentLevel().micro.code ? 'Press Tick or Run to run your words.' : 'Press Tick to run the highlighted line.'}</span>`;
+    if (getCurrentLevel().micro.code) codeDraw();
 
     if (getCurrentLevel().micro.hand) handDraw();
     else document.getElementById('mc-diagram').innerHTML = mcDiagramSvg(m, mc.last);
@@ -8704,7 +8966,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('mc-rom').innerHTML = mcRomHtml(m, mc.last);
     const checks = document.getElementById('mc-checks');
     const rows = mc.checks || getCurrentLevel().micro.tests.map(t => ({ left: t.name, st: 'todo' }));
-    checks.innerHTML = '<div class="text-slate-500 px-1">Verify checks:</div>' + rows.map(r => {
+    checks.innerHTML = `<div class="text-slate-500 px-1">${getCurrentLevel().micro.code ? 'Your programs' : 'Verify checks'}:</div>` + rows.map(r => {
       const cls = { pass: 'text-emerald-300 bg-emerald-950/40 border-emerald-800/60', fail: 'text-rose-300 bg-rose-950/40 border-rose-700/70',
         cur: 'text-sky-200 bg-sky-950/50 border-sky-600', todo: 'text-slate-500 border-slate-800' }[r.st];
       const mark = { pass: '&#10003;', fail: '&#10007;', cur: '&#9679;', todo: '' }[r.st];
@@ -8892,13 +9154,13 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const readAt = last && last.w.s === 'MEM' ? last.memAddr : -1;
     const wroteAt = last && last.ok && last.w.mem ? last.memAddr : -1;
     const micro = getCurrentLevel().micro;
-    let html = micro.only ? '' : `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 text-[10px] text-slate-500 px-2 pb-0.5"><span></span><span>ADDR</span><span>NUMBER</span><span>AS AN INSTRUCTION</span></div>`;
+    let html = micro.only ? '' : `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 text-[10px] text-slate-500 px-2 pb-0.5"><span></span><span>ADDR</span><span>NUMBER</span><span>${micro.code ? '' : 'AS AN INSTRUCTION'}</span></div>`;
     if (!micro.only) for (let a = from; a < from + 10; a++) {
       const v = m.mem[a];
       const marks = [a === pc ? '<span class="text-sky-300">PC▸</span>' : '', a === m.MAR ? '<span class="text-amber-300">MAR▸</span>' : ''].join(' ');
       const cls = a === wroteAt ? 'text-amber-200 bg-amber-950/40' : a === readAt ? 'text-emerald-200 bg-emerald-950/40'
         : a === pc ? 'text-slate-100 bg-sky-950/40' : 'text-slate-400';
-      html += `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 px-2 py-0.5 rounded ${cls}"><span class="text-right">${marks}</span><span>${a}</span><span>${v}</span><span>${esc(mcWhat(m, a))}</span></div>`;
+      html += `<div class="grid grid-cols-[64px_56px_56px_1fr] gap-x-3 px-2 py-0.5 rounded ${cls}"><span class="text-right">${marks}</span><span>${a}</span><span>${v}</span><span>${micro.code ? '' : esc(mcWhat(m, a))}</span></div>`;
     }
     // Data the test works on, with the registers that point into it
     const view = mc.test && mc.test.view;
@@ -8920,6 +9182,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const level = getCurrentLevel();
     mcStop();
     if (level.micro.hand) { handVerify(level); return; }
+    if (level.micro.code) { await codeVerify(level, opts); return; }
     const res = runMicroTests(level, mcEditor().value);
     if (res.error) {
       mcReset();
@@ -8984,6 +9247,16 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       e.preventDefault();
       handClick(e.target.dataset.part);
     });
+    const code = document.getElementById('mc-code'), wordAt = (el) => +el.closest('[data-word]').dataset.word;
+    code.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-bit]');
+      if (b) codeSet(wordAt(b), codeWords(getCurrentLevel(), mcEditor().value, mc.testIdx)[wordAt(b)] ^ (1 << b.dataset.bit));
+    });
+    code.addEventListener('input', (e) => {
+      const n = e.target.value.trim();
+      if (e.target.dataset.num !== undefined && /^\d*$/.test(n) && +n < 65536) codeSet(wordAt(e.target), +n);
+    });
+    code.addEventListener('focusout', () => setTimeout(() => { if (getCurrentLevel().micro?.code && mc.m) codeDraw(); }, 0));   // a number that doesn't fit goes back
     document.getElementById('hand-drop').addEventListener('click', () => { handDrop(); mcDraw(); });
     document.getElementById('hand-undo').addEventListener('click', () => handSave(handLines(mcEditor().value).slice(0, -1)));
     document.getElementById('mc-run').addEventListener('click', mcRun);
@@ -10043,10 +10316,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       return (/^Fetch/.test(say('')) && /word 9\. Put PC/.test(say('MEM -> IR')) && /Undo/.test(say('MEM -> IR\nPC + 1 -> PC'))
         && /again/.test(say('MEM -> IR\nPC -> MAR'))) || say('MEM -> IR');
     });
-    check('Memory: with only src1 and src2 written, the first two programs pass', () => {
+    check('Memory: with only src1 and src2 written, the first program passes', () => {
       const L = levelById(30), half = L.micro.ref.replace(/(dst1|dst2|MOV\.m):.*/g, '$1:');
       const r = runMicroTests(L, half);
-      return (!r.allPass && r.runs.filter(q => q.pass).length === 2 && failed(r).includes('dst1')) || failed(r);
+      return (!r.allPass && r.runs.filter(q => q.pass).length === 1 && failed(r).includes('dst1')) || failed(r);
     });
     check('Subtractor: NOT4 is left for the player to widen', () => {
       const keep = state.unlockedChips;
@@ -10187,6 +10460,32 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       mk2RefStep(m);
       return (m.R[1] === 101 && m.R[6] === 49 && m.mem[49] === 7 && m.R[7] === 1) || JSON.stringify(m.R);
     });
+    for (const id of [46, 47]) {
+      const L = levelById(id), prog = microAssemble(levelById(L.micro.startFrom).micro.ref);
+      check(`${L.title}: the answers pass, empty words don't`, () => {
+        const got = [codeNext(L, L.micro.ref, prog), codeNext(L, '', prog)];
+        return got.join() === `${L.micro.tests.length},0` || got.join();
+      });
+    }
+    const codeRow = (id, k, words) => {
+      const L = levelById(id), t = L.micro.tests[k];
+      const r = codeCheck(L, k, codePad(words, t), microAssemble(levelById(L.micro.startFrom).micro.ref));
+      return r.pass ? 'passed' : (r.rows.find(q => !q.pass).left + ': ' + r.rows.find(q => !q.pass).right);
+    };
+    check('Machine Code: wrong programs fail, and other right ones pass', () => {
+      const got = [codeRow(46, 0, [1760, 5]), codeRow(46, 0, [mk2Word('MOV R1, R0')]), codeRow(46, 1, mk2Program(['MOV #15, R0'], 0)),
+        codeRow(46, 2, mk2Program(['ADD #1, R0', 'SUB #4, PC'], 0)), codeRow(46, 2, mk2Program(['ADD #1, R0'], 0)), codeRow(46, 2, mk2Program(['ADD #2, R0', 'MOV #0, PC'], 0))];
+      return (got[0] === 'passed' && /R0 = 7/.test(got[1]) && /R1/.test(got[2]) && got[3] === 'passed' && /stopped/.test(got[4]) && /went 2, 4/.test(got[5])) || got.join(' | ');
+    });
+    check('Be the Assembler: the new line moves the words, and the old jump is wrong', () => {
+      const L = levelById(47), first = L.micro.ref.split('\n')[0], words = codeWords(L, first, 1);
+      const moved = words.join(' ') === `0 0 ${first}`;
+      words.splice(0, 2, ...mk2Program(['MOV #0, R0'], 0));
+      const said = codeRow(47, 1, words);
+      words[6] = 22;
+      return (moved && /JNZ #again: yours: JNZ \(PC\)\+ and 20/.test(said) && codeRow(47, 1, words) === 'passed') || `${moved} ${said}`;
+    });
+    check('No #n in the levels before Machine Code: it is the puzzle there', () => [30, 31, 32].every(id => !/#\w/.test(JSON.stringify([levelById(id).micro.tests, levelById(id).micro.program]) + BRIEFS[id].replace(/&#/g, ''))) || 'found one');
     const DOT = levelById(34), FULL = microAssemble(MK2_FULL_MICROCODE);
     const dot = (t) => runAsmTests(DOT, t, FULL);
     const asmErr = (t, re) => { const r = asmAssemble(t); return re.test(r.error || '') || r.error || 'no error'; };
@@ -10882,7 +11181,7 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
       if (level.mode === 'micro') {
         mcEditor().value = level.micro.ref;
         mcEditor().dispatchEvent(new Event('input'));
-        showToast(`Loaded the game's ${level.title} microcode.`, 'info');
+        showToast(`Loaded the game's ${level.title} ${level.micro.code ? 'words' : 'microcode'}.`, 'info');
         return;
       }
       if (level.mode === 'asm') {

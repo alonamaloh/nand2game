@@ -256,9 +256,11 @@ Progress is earned: a level only counts with the player's own work saved, `?leve
 - **Microcode text** is rebuilt for each new level (`mcNextText`): notes of earlier levels go, the new notes sit on top, and new labels join their own kind (src, dst, operations, HALT). The player's own comments stay. An emptied editor starts over when the level is opened again.
 - **MOV sets Z from Dispatch on**, so no later level turns a passed MOV into a bug.
 - Numbers are decimal everywhere except in the microcode ROM table.
-- **Call and Return** is its own level after Jumps. The player writes only CALL; the text shows that RET is `MOV (SP)+, PC`, which already works. A save where CALL was written in Jumps gets credit for it. Memory explains `#n` as `(PC)+`, step by step.
+- **Call and Return** is its own level after Jumps. The player writes only CALL; the text shows that RET is `MOV (SP)+, PC`, which already works. A save where CALL was written in Jumps gets credit for it. 
 - **Microcode notes say what to do, hints say how.** Changed notes go into `MC_OLD_NOTES`, so old saves are cleaned up too.
 - **The level list shows NAND counts:** the player's, and the smallest the game knows. `refreshChipSizes` works out the sizes again when a part changes.
 - **Playground** (`PLAYGROUND`, id 99, not in `LEVELS`): opens after Snake. Same editor, screen and keys, no tests, on the player's own microcode. It can start from a moving dot or the player's whole Snake (`wholeSnake`), and copy or save the program.
 - **Food** also fails when more than half of the jumps between pieces are the same.
 - Not done, on purpose: copying groups of parts, a small screen on CPU Mk I, a resizable instructions panel.
+- **Machine Code** (after Arithmetic) and **Be the Assembler** (after Call and Return): the player sets the bits of program words (`micro.code`), and their own microcode runs them. Machine Code asks for a 5 in R0 (they find `(PC)+` themselves), 5 + 10, and a loop without jumps. Be the Assembler translates a small loop, then adds a line at the top, which breaks the jump. The game never shows what the bits mean before the machine fetches them.
+- `#n` must not appear in Memory, Stack or Arithmetic: it's the puzzle in Machine Code. A self-test checks this.
