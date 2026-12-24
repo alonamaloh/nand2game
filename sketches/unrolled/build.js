@@ -7,6 +7,14 @@ const run = (part) => new Promise((ok, no) => {
 });
 const checks = process.argv[2] === '--fast' ? [] : ['random', 'snake'].map(run);   // --fast: only while working on the page
 const p = require('./place.js')(net);
+const part = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif \(typeof module.*/, '');
+// Is Snake waiting for the next frame (or, after a crash, for a key)?
+function pileIdle(pc, mem, sp, names) {
+  if (pc === names.wait) return mem[sp] === mem[0x6001];
+  if (pc === names.up) return mem[0x6000] !== 0;
+  return pc === names.key && mem[0x6000] === 0;
+}
+const idle = pileIdle.toString();
 console.log(`${net.A.length} NAND gates; wire length ${p.before} -> ${p.after}`);
 Promise.all(checks).then(() => {
   const names = [...new Set(net.block.map(b => b.split('/')[0]))], what = [...new Set(net.what)];
@@ -20,7 +28,12 @@ Promise.all(checks).then(() => {
   const count = net.A.length.toLocaleString('en');
   const page = fs.readFileSync(path.join(__dirname, 'page.html'), 'utf8')
     .replace(/%COUNT%/g, count)
-    .replace('/*SIM*/', () => fs.readFileSync(path.join(__dirname, 'sim.js'), 'utf8').replace(/\nif \(typeof module.*/, ''))
+    .replace('/*SIM*/', () => part('sim.js'))
+    // What it takes to build the player's own machine, as text: a worker runs it
+    .replace('/*MAKE*/', () => [part('sim.js'), part('machine.js'), part('place.js'), part('make.js'), idle,
+      `const MK2_SCREEN = 0x4000, MK2_STEP = [0, -16, 1, 16, -1], MK2_OPS = ${JSON.stringify(G.MK2_OPS)}, MK2_OPNAME = ${JSON.stringify(G.MK2_OPNAME)};`,
+      G.mk2Dispatch, G.mk2Tick, G.snakeBot].join('\n'))
+    .replace('/*IDLE*/', () => idle)
     .replace('/*BOT*/', () => `const MK2_SCREEN = 0x4000, MK2_STEP = [0, -16, 1, 16, -1];\n${G.snakeBot.toString()}`)
     .replace('/*DATA*/', () => JSON.stringify(data));
   fs.writeFileSync(path.join(__dirname, '../../nand_pile.html'), page);

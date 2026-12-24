@@ -3564,15 +3564,18 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
   // Play's code in front of the player's: the game loop, plus functions from earlier levels.
   // Those are the player's own if they still pass, otherwise the game's.
-  function asmPlayBefore(level, saved, micro) {
+  // passed: older versions of the player's that passed, in case they broke it since.
+  function asmPlayBefore(level, saved, micro, passed) {
     let own = true;
+    const lent = [], mine = {};   // the levels whose code the game fills in, and the player's code for the others
     const libs = (level.asm.uses || []).map(id => {
-      const l = levelById(id), mine = (saved || {})[id];
-      const good = mine !== undefined && runAsmTests(l, mine, micro).allPass;
-      own = own && good;
-      return asmRename(good ? mine : l.asm.ref, `_${id}_`, l.asm.gives || [l.asm.fn]);
+      const l = levelById(id), tries = [(saved || {})[id], (passed || {})[id]];
+      const good = tries.find(t => t !== undefined && runAsmTests(l, t, micro).allPass);
+      own = own && good !== undefined;
+      if (good === undefined) lent.push(id); else mine[id] = good;
+      return asmRename(good === undefined ? l.asm.ref : good, `_${id}_`, l.asm.gives || [l.asm.fn]);
     });
-    return { before: [level.asm.play, ...libs].join('\n'), own };
+    return { before: [level.asm.play, ...libs].join('\n'), own, lent, mine };
   }
 
   function drawWalls(m) {
@@ -4513,7 +4516,11 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     { name: 'Snake', why: 'Write the game.', ids: [34, 35, 36, 37, 38, 39] }
   ];
   const levelNeeds = (id) => LEVEL_GRAPH[id];
-  const levelMissing = (id) => levelNeeds(id).filter(n => !state.solved[n]);
+  // What to solve first: every level on the way here counts, not only the ones just before.
+  const levelMissing = (id) => {
+    const todo = [...levelAncestors(id)].filter(n => !state.solved[n]);
+    return todo.filter(n => ![...levelAncestors(n)].some(k => todo.includes(k))).sort((a, b) => levelIdx(a) - levelIdx(b));
+  };
   const levelOpen = (id) => !!state.solved[id] || levelMissing(id).length === 0;
   function levelAncestors(id, set = new Set()) {
     for (const n of levelNeeds(id)) if (!set.has(n)) { set.add(n); levelAncestors(n, set); }
@@ -4825,6 +4832,29 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       dropped.push(lvl);
     }
     return dropped;
+  }
+
+  // A level is only solved if the player's own work for it is there. Anything else (levels added
+  // since, or skipped in an older version) opens again. Returns those levels.
+  function dropUnearned() {
+    const did = (l) => {
+      if (l.isCpuDesignLevel) return !!state.cpu;
+      if (l.mode === 'software' || l.micro?.hand) return true;   // these leave nothing to look at
+      if (l.mode === 'micro') return state.microSaved?.[l.id] !== undefined;
+      if (l.mode === 'asm') return state.asmSaved?.[l.id] !== undefined;
+      if (l.manual) return !!state.savedTape;
+      if (l.unlocks !== false) return !!state.unlockedChips[l.chipName] && !state.unlockedChips[l.chipName].fromRef;
+      return !!state.savedBoards[l.id] && !isUntouched(state.savedBoards[l.id]);
+    };
+    const gone = LEVELS.filter(l => state.solved[l.id] && !did(l));
+    for (const l of gone) delete state.solved[l.id];
+    // A wide chip can't work without the small one it copies. The game lends what is missing until it is built.
+    const orphans = Object.keys(state.unlockedChips).filter(k => state.unlockedChips[k].widenOf && !state.unlockedChips[state.unlockedChips[k].widenOf]);
+    for (const k of orphans) delete state.unlockedChips[k];
+    if (orphans.length) ensureDependenciesUnlocked(LEVELS.length - 1);
+    // Levels added since the save was made: something after them is solved, but they are not.
+    const added = LEVELS.filter(l => !state.solved[l.id] && !gone.includes(l) && LEVELS.some(q => state.solved[q.id] && levelAncestors(q.id).has(l.id)));
+    return [...gone, ...added].sort((a, b) => levelIdx(a.id) - levelIdx(b.id));
   }
 
   function upgradeChipTables() {
@@ -7421,6 +7451,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
 
   function markSolved(level) {
     state.solved[level.id] = true;
+    // Keep what passed: later levels fall back on it if the player changes the original and breaks it.
+    state.passed = state.passed || {};
+    if (level.id === 12) state.passed[12] = clone(state.board);
+    else if (level.mode === 'micro' || level.mode === 'asm') state.passed[level.id] = myText(level);
     setTimeout(celebrate, 0);   // after the result window opens
     refreshLevelName();
     persist();
@@ -7455,8 +7489,22 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       }).join('')}`;
   }
 
+  // Is this the game's own solution, just as "See Solution" loaded it?
+  function isGameAnswer(level) {
+    if (!state.peeked?.[level.id]) return false;
+    if (level.mode !== 'hardware') return myText(level) === refText(level);
+    const key = (b) => JSON.stringify([b.nodes.map(n => `${n.id} ${n.type} ${JSON.stringify(n.config || {})}`).sort(), b.wires.map(w => `${w.from}.${w.fromPin}>${w.to}.${w.toPin}`).sort()]);
+    return key(state.board) === key(level.refSolution());
+  }
+
   async function runVerification(opts = {}) {
     if (verifyAnim.running) { verifyAnim.skip = true; return; }   // a second press skips
+    if (persistEnabled && isGameAnswer(getCurrentLevel())) {
+      const lvl = getCurrentLevel();
+      showModal('That One Is Mine', `<div class="font-sans text-sm text-slate-200 space-y-2"><p>This is the game's solution. It works, but it doesn't count as yours.</p>
+        <p>Look at how it works. Then ${lvl.mode === 'hardware' ? 'press <b>Clear</b> and build it yourself' : 'press <b>My Version</b> and write it yourself'}. Your computer should be made of your own parts!</p></div>`, false);
+      return;
+    }
     if (getCurrentLevel().mode === 'micro') { await runMicroVerify(opts); return; }
     if (getCurrentLevel().mode === 'asm') { await runAsmVerify(opts); return; }
     try {
@@ -7844,7 +7892,9 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       romData: state.romData,
       savedTape: state.savedTape || null,
       microSaved: state.microSaved || {},
-      asmSaved: state.asmSaved || {}
+      asmSaved: state.asmSaved || {},
+      passed: state.passed || {},
+      peeked: state.peeked || {}
     };
   }
 
@@ -7881,16 +7931,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (typeof d.asmSource === 'string') state.asmSource = d.asmSource;
       if (d.fails && typeof d.fails === 'object') state.fails = d.fails;
       if (d.stash && typeof d.stash === 'object') state.stash = d.stash;
-      if (state.solved[19] && !state.solved[42]) state.solved[42] = true;   // the Four-Way Switch came later, before the ALU
-      if (state.solved[28] && !state.solved[41]) state.solved[41] = true;   // By Hand came later, before Fetch
-      if (state.solved[29] && !state.solved[40]) state.solved[40] = true;   // First Instruction used to be part of Dispatch
-      if (state.solved[29] && !state.solved[43]) state.solved[43] = true;   // Where Next? came later, before Dispatch
       // Older versions opened Multiply with the answer already typed in.
       if (state.asmSource === REF_ASM && !(d.solved && d.solved[8])) state.asmSource = START_ASM;
       if (Array.isArray(d.romData) && d.romData.length === 16) state.romData = d.romData;
       if (Array.isArray(d.savedTape)) state.savedTape = d.savedTape;
       if (d.microSaved && typeof d.microSaved === 'object') state.microSaved = d.microSaved;
       if (d.asmSaved && typeof d.asmSaved === 'object') state.asmSaved = d.asmSaved;
+      if (d.passed && typeof d.passed === 'object') state.passed = d.passed;
+      if (d.peeked && typeof d.peeked === 'object') state.peeked = d.peeked;
       // Older saves stored a position; back then, position + 1 was the level id.
       const savedId = Number.isInteger(d.currentLevelId) ? d.currentLevelId
         : (Number.isInteger(d.currentLevelIdx) ? d.currentLevelIdx + 1 : null);
@@ -8452,18 +8500,18 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   const AS_COLORS = ['#0f172a', '#34d399', '#f43f5e', '#64748b'];
 
   // Programs run on the player's own microcode, if it passes every CPU level. Otherwise on the game's.
-  function asmMicrocode(saved) {
-    if (saved !== undefined && [30, 31, 32, 33].every(id => runMicroTests(levelById(id), saved).allPass)) {
-      return { micro: microAssemble(saved), own: true };
+  function asmMicrocode(...tries) {   // the player's text now, then the text that passed
+    for (const saved of tries) if (saved !== undefined && [30, 31, 32, 33].every(id => runMicroTests(levelById(id), saved).allPass)) {
+      return { micro: microAssemble(saved), own: true, microText: saved };
     }
-    return { micro: microAssemble(MK2_FULL_MICROCODE), own: false };
+    return { micro: microAssemble(MK2_FULL_MICROCODE), own: false, microText: null };
   }
 
   function enterAsmLevel(level) {
-    Object.assign(as, asmMicrocode((state.microSaved || {})[33]));
+    Object.assign(as, asmMicrocode((state.microSaved || {})[33], state.passed?.[33]));
     asEditor().value = (state.asmSaved || {})[level.id] ?? level.asm.start;
     asEditor().scrollTop = 0;
-    if (level.asm.game) as.game = asmPlayBefore(level, state.asmSaved, as.micro);
+    if (level.asm.game) as.game = asmPlayBefore(level, state.asmSaved, as.micro, state.passed);
     const tests = asmTests(level);
     as.testIdx = 0;
     document.getElementById('as-test-row').classList.toggle('hidden', tests.length < 2 || !!level.asm.game);
@@ -8532,7 +8580,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     if (as.playing) { asReset(); return; }
     asReset();
     if (!as.prog) { showToast('Fix the red line first.', 'info'); return; }
-    const { before, own } = asmPlayBefore(level, state.asmSaved, as.micro);
+    const { before, own } = asmPlayBefore(level, state.asmSaved, as.micro, state.passed);
     const p = asmAssemble(asEditor().value, before);
     if (p.error) { showToast(p.error, 'info'); return; }
     as.prog = p;
@@ -8693,14 +8741,15 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       markSolved(level);
       if (level.asm.game) {
         document.getElementById('as-ending').classList.remove('hidden');
-        if (!opts.instant) {   // straight into the ending
+        if (!opts.instant && !levelMissing(level.id).length) {   // straight into the ending
           asReset();
           setTimeout(playEnding, 1500);
           return;
         }
       }
       showModal(`${level.title} Works!`, `
-        <div class="text-emerald-300">${esc(level.asm.winText)}</div>${rowsHtml}`, state.currentLevelIdx < LEVELS.length - 1);
+        <div class="text-emerald-300">${esc(level.asm.winText)}</div>
+        ${level.asm.game && levelMissing(level.id).length ? `<div class="text-amber-200">One thing left before the ending: ${esc(levelMissing(level.id).map(n => levelById(n).title).join(', '))}. Then every part is yours.</div>` : ''}${rowsHtml}`, state.currentLevelIdx < LEVELS.length - 1);
     } else {
       tryFailed(level);
       showModal('Not Yet', rowsHtml, false);
@@ -8809,6 +8858,167 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     return { count: lines.length, html: `<div class="code${big ? ' big' : ''}">${lines.map((l, i) => `<div style="animation-delay:${(0.6 + i / lines.length * seconds).toFixed(2)}s">${esc(l)}</div>`).join('')}</div>` };
   }
 
+  // The assembly behind the player's Snake: what they wrote, and what the game filled in.
+  function endingCode() {
+    const level = levelById(39), code = as.game || { lent: level.asm.uses, mine: {} }, lentIds = code.lent;
+    const bare = (t) => t.replace(/;.*/g, '');
+    return {
+      mine: bare([...level.asm.uses.filter(id => !lentIds.includes(id)).map(id => code.mine[id]), asEditor().value].join('\n')),
+      lent: { code: bare(lentIds.map(id => levelById(id).asm.ref).join('\n')), names: lentIds.flatMap(id => levelById(id).asm.gives || [levelById(id).asm.fn]) }
+    };
+  }
+
+  // ---- The player's CPU as a pile of NANDs --------------------------------
+  // Takes a chip apart into NANDs, using the player's design for every chip inside it.
+  // wide: turn its 4-bit wires into 16-bit ones (for the ALU); throws when that can't be done.
+  // The format is explained in sketches/unrolled/machine.js.
+  function nandTemplate(name, wide, flipFlop) {
+    const A = [], B = [], tag = [], tags = [], ZERO = { k: -1 }, ONE = { k: -2 }, CLOCK = { k: -3 };
+    let now = 0, depth = 0;
+    const end = (s) => { let n = 0; while (s && s.to && ++n < 10000) s = s.to; return s && (s.k !== undefined || s.g !== undefined) ? s : ZERO; };
+    const gate = (a, b) => { A.push(a); B.push(b); tag.push(now); return { g: A.length - 1 }; };
+    const inside = (chip, own, fn) => {
+      const was = now, i = tags.findIndex(t => t.chip === chip && t.own === own);
+      now = i >= 0 ? i : tags.push({ chip, own }) - 1;
+      if (++depth > 60) throw new Error('chips inside chips without end');
+      const r = fn();
+      depth--; now = was;
+      return r;
+    };
+    const chipRec = (type) => {
+      const rec = state.unlockedChips[type], lvl = LEVELS.find(l => l.chipName === type);
+      return rec?.nodes ? rec : { name: type, inputs: lvl.inputs, outputs: lvl.outputs, ...lvl.refSolution(), fromRef: true };
+    };
+    // One copy of a chip (a record with nodes and wires). ins = { pin: [wire per bit] }
+    const board = (rec, ins, w) => inside(rec.name, rec.fromRef ? 'lent' : 'mine', () => {
+      const outs = {}, result = {}, size = (n) => (w && n === 4 ? 16 : n);
+      const pinsOf = (n) => n.type === 'INPUT' ? { inputs: [], outputs: [{ name: 'OUT', bits: n.bits }] } : n.type === 'OUTPUT' ? { inputs: [{ name: 'IN', bits: n.bits }], outputs: [] } : getChipDef(n.type);
+      for (const n of rec.nodes) for (const p of pinsOf(n)?.outputs || []) outs[`${n.id}:${p.name}`] = Array.from({ length: size(p.bits) }, () => ({ to: null }));
+      for (const n of rec.nodes) {
+        const def = pinsOf(n), get = {};
+        if (!def) throw new Error(`no such part: ${n.type}`);
+        for (const p of def.inputs) {
+          const q = rec.wires.find(x => x.to === n.id && x.toPin === p.name), from = q && outs[`${q.from}:${q.fromPin}`];
+          get[p.name] = Array.from({ length: size(p.bits) }, (_, i) => from?.[i] || ZERO);
+        }
+        if (n.type === 'OUTPUT') { result[n.pinName] = get.IN; continue; }
+        const got = n.type === 'INPUT' ? { OUT: ins[n.pinName] } : part(n, get, w);
+        for (const p of def.outputs) outs[`${n.id}:${p.name}`].forEach((s, i) => { s.to = got[p.name]?.[i] || ZERO; });
+      }
+      return result;
+    });
+    // Copies of a chip side by side, as Widen makes them
+    const widened = (lvl, width, get) => {
+      const rec = chipRec(lvl.chipName), wd = lvl.widen, out = {};
+      if (wd.kind === 'bitwise') {
+        for (const p of rec.outputs) out[p.name] = [];
+        for (let i = 0; i < width; i++) {
+          const r = board(rec, Object.fromEntries(rec.inputs.map(p => [p.name, [get[p.name][(wd.shared || []).includes(p.name) ? 0 : i]]])));
+          for (const p of rec.outputs) out[p.name].push(r[p.name][0]);
+        }
+        return out;
+      }
+      const cut = (p, k) => get[p.name].slice(k * 4, k * 4 + 4);
+      if (wd.kind === 'chain') {
+        let carry = get[wd.carryIn];
+        for (const p of rec.outputs) out[p.name] = [];
+        for (let k = 0; k < width / 4; k++) {
+          const r = board(rec, Object.fromEntries(rec.inputs.map(p => [p.name, p.name === wd.carryIn ? carry : cut(p, k)])));
+          carry = r[wd.carryOut];
+          for (const p of rec.outputs) if (p.name !== wd.carryOut) out[p.name].push(...r[p.name]);
+        }
+        out[wd.carryOut] = carry;
+        return out;
+      }
+      const o = rec.outputs[0].name, each = Array.from({ length: width / 4 }, (_, k) => board(rec, { [rec.inputs[0].name]: cut(rec.inputs[0], k) })[o][0]);
+      while (each.length > 1) each.push(board(chipRec('AND'), { A: [each.shift()], B: [each.shift()] }).OUT[0]);
+      return { [o]: each };
+    };
+    const part = (n, get, w) => {
+      const t = n.type;
+      if (t === 'NAND') return { OUT: [gate(get.A[0], get.B[0])] };
+      if (t === 'GND') return { OUT: [ZERO] };
+      if (t === 'VCC') return { OUT: [ONE] };
+      if (t === 'CONST4') {   // 15 is all ones, so it stays all ones
+        const v = n.config?.val ?? 0;
+        return { OUT: Array.from({ length: w ? 16 : 4 }, (_, i) => ((v === 15 ? 65535 : v) >> i) & 1 ? ONE : ZERO) };
+      }
+      if (t === 'SPLIT4') {
+        if (w) throw new Error('SPLIT4 has no 16-bit version');
+        return Object.fromEntries([0, 1, 2, 3].map(i => [`B${i}`, [get.IN[i]]]));
+      }
+      if (t === 'JOIN4') return { OUT: Array.from({ length: w ? 16 : 4 }, (_, i) => get[`B${Math.min(i, 3)}`][0]) };
+      if (t === 'DFF') return board(flipFlop, { D: get.D, CLK: [CLOCK] });
+      const wi = WIDE_INDEX[t];
+      if (wi) return widened(wi.lvl, w && wi.width === 4 ? 16 : wi.width, get);
+      const rec = chipRec(t), wideHere = w && [...rec.inputs, ...rec.outputs].some(p => p.bits === 4), lvl = LEVELS.find(l => l.chipName === t);
+      return wideHere && lvl.widen?.names[16] ? widened(lvl, 16, get) : board(rec, get, wideHere);
+    };
+    const rec = name === 'DFF' ? flipFlop : chipRec(name);
+    let k = 0;
+    const ins = rec.inputs.map(p => [p.name, wide && p.bits === 4 ? 16 : p.bits]);
+    const out = board(rec, Object.fromEntries(ins.map(([p, bits]) => [p, Array.from({ length: bits }, () => ({ k: k++ }))])), wide);
+    const ref = (s) => { const e = end(s); return e.g !== undefined ? k + e.g : e.k; };
+    return { ins, outs: Object.fromEntries(Object.entries(out).map(([p, v]) => [p, v.map(ref)])), A: A.map(ref), B: B.map(ref), tag, tags };
+  }
+
+  // The chips that the big machine is made of. safe: with the game's flip-flop.
+  function pileDesign(micro, ownMicro, safe) {
+    const keep = state.unlockedChips;
+    state.unlockedChips = { ...keep };   // the game lends chips for skipped levels, but only here
+    try {
+      ensureDependenciesUnlocked(LEVELS.length - 1);
+      const lvl = levelById(12), good = !safe && state.solved[12] && [state.passed?.[12], state.savedBoards[12]].find(b => b && runHardwareTests(lvl, b).allPass);
+      const ff = { name: 'flip-flop', inputs: lvl.inputs, outputs: lvl.outputs, ...(good || lvl.refSolution()), fromRef: !good };
+      const chips = {};
+      for (const name of ['MUX', 'PICK', 'REG4', 'ALU4', 'AND', 'DFF']) chips[name] = nandTemplate(name, false, ff);
+      try { chips.ALU16 = nandTemplate('ALU4', true, ff); } catch (e) { /* the machine uses copies of the 4-bit one */ }
+      return { chips, ownMicro, prog: { labels: { ...micro.labels }, words: micro.words } };
+    } finally { state.unlockedChips = keep; }
+  }
+
+  // nand_pile.html builds the machine in the background, in a hidden frame, while the ending starts.
+  const pile = { key: '', job: null, data: null, frame: null, waiting: [] };
+  function pileStart() {
+    try {
+      const n = as.prog.names;
+      const job = { designs: [false, true].map(safe => pileDesign(as.micro, as.own, safe)), program: [...as.prog.words], names: { wait: n.get('_wait'), up: n.get('_up'), key: n.get('_key') } };
+      const key = JSON.stringify(job);
+      if (key === pile.key && (pile.data ? !pile.data.failed : pile.frame)) return;
+      pile.frame?.remove();
+      Object.assign(pile, { key, job, data: null, frame: document.createElement('iframe') });
+      pile.frame.src = 'nand_pile.html?make';
+      pile.frame.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;border:0';
+      pile.frame.tabIndex = -1;
+      pile.frame.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(pile.frame);
+    } catch (e) { pileDone({ failed: true, why: [String(e)] }); }
+  }
+  function pileDone(data) {
+    pile.data = data;
+    pile.frame?.remove();
+    pile.frame = null;
+    if (data.failed) console.warn('The ending shows the game\'s own CPU:', data.why);
+    pile.waiting.splice(0).forEach(pileShow);
+  }
+  const pileShow = (win) => { try { win.postMessage({ showPile: pile.data.failed ? null : pile.data }, '*'); } catch (e) { /* that window is gone */ } };
+  function pileMessage(e) {
+    const d = e.data;
+    if (!d || !e.source) return;
+    if (pile.frame && e.source === pile.frame.contentWindow) {
+      if (d.pileReady === 'make') e.source.postMessage(pile.job, '*');
+      else if (d.pileMade) pileDone(d.pileMade);
+    } else if (d.pileReady === 'show') {
+      if (pile.data) pileShow(e.source); else pile.waiting.push(e.source);
+    }
+  }
+  function pileText(n) {
+    const d = pile.data, num = (x) => x.toLocaleString('en');
+    if (!d || d.failed) return `These ${num(n)} are the game's own CPU: yours didn't run as one big pile. They are playing Snake right now.`;
+    const c = d.count, say = (k, t) => (c[k] ? [`${num(c[k])} ${t}`] : []);
+    return `${num(n)} of them, playing your Snake: ${[...say('mine', 'from your chips'), ...say('micro', 'from your microcode'), ...say('lent', 'from parts the game lent you'), ...say('glue', 'of wiring the game added')].join(', ')}.${d.safeDff ? ' Your flip-flop was too touchy for a pile this big, so the game lent one.' : ''}`;
+  }
+
   function endingScenes() {
     // Only what the player built: a skipped level's answer must stay a secret.
     const scenes = [];
@@ -8826,15 +9036,16 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     board(10, 'NAND', () => 'In a loop, they learned to remember.', 'One bit of memory.');
     board(19, 'ADD4', () => 'You gave them choices.', 'The ALU: add, subtract, AND and more.');
     board(24, 'ALU4', () => 'You gave them somewhere to work.', 'Registers and an ALU: the heart of a CPU.');
-    const micro = as.own && codeHtml(state.microSaved[33], 1.6, true);
+    const micro = as.own && codeHtml(as.microText, 1.6, true);
     if (micro) scenes.push({ ms: 3600, title: `${micro.count} lines of microcode made it a computer.`, sub: 'The same ideas, 16 bits wide.', html: micro.html });
-    const saved = state.asmSaved || {};
-    const mine = (id) => state.solved[id] && saved[id] !== undefined;
-    const all = codeHtml([35, 36, 37, 38, 39].filter(id => id === 39 || mine(id)).map(id => saved[id] ?? asEditor().value).join('\n').replace(/;.*/g, ''), 1.6);
-    scenes.push({ ms: 3600, title: `${all.count} lines of assembly made it a game.`, sub: [35, 36, 37, 38].every(mine) ? 'draw, steer, slither, eat, crash.' : 'Your main loop holds it all together.', html: all.html });
-    // The game's own Mk II, unrolled (nand_pile.html). It says when it is ready; if it can't load, move on.
+    // Count every function that runs, also those the game filled in, but only show the player's own.
+    const { mine, lent } = endingCode();
+    const all = codeHtml(mine, 1.6), extra = codeHtml(lent.code, 1).count;
+    scenes.push({ ms: 3600, title: `${all.count + extra} lines of assembly made it a game.`,
+      sub: extra ? `You wrote ${all.count}. The game filled in ${lent.names.join(', ')}.` : 'draw, steer, slither, eat, crash.', html: all.html });
+    // The player's Mk II as NANDs (nand_pile.html). It says when it is ready; if it can't load, move on.
     scenes.push({ ms: 5000, pile: true, title: 'And all of it is NAND gates.', sub: 'The whole CPU, gate by gate.',
-      html: '<iframe src="nand_pile.html?embed" title="The whole CPU as NAND gates" tabindex="-1"></iframe>' });
+      html: '<iframe src="nand_pile.html?embed&mine" title="The whole CPU as NAND gates" tabindex="-1"></iframe>' });
     scenes.push({ ms: 0, last: true, title: '', sub: '', html: '<svg id="ending-screen" viewBox="0 0 160 160" style="height:100%;max-width:100%"></svg>' });
     return scenes;
   }
@@ -8895,6 +9106,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   function playEnding() {
     const level = getCurrentLevel();
     if (ending.on || !level.asm?.game) return;   // the player may have left the level
+    const missing = levelMissing(level.id);
+    if (missing.length && persistEnabled) { showToast(`The ending runs on a computer you built, all of it. First solve: ${missing.map(n => levelById(n).title).join(', ')}.`, 'info', 6000); return; }
     asReset();
     if (!as.prog) { showToast('Fix the red line first.', 'info'); return; }
     Object.assign(ending, { on: true, scene: -1, scenes: endingScenes(), game: null });
@@ -8906,6 +9119,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     document.getElementById('ending').classList.remove('hidden');
     asEditor().blur();
     endingShow(0);
+    setTimeout(pileStart, 1300);   // once the first scene has zoomed in
   }
 
   function endingShow(i) {
@@ -8922,7 +9136,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     endingText(sc.title, sc.sub);
     endingNote(i);
     if (sc.last) endingGame();
-    else ending.timer = setTimeout(() => endingShow(i + 1), sc.ms);
+    // Still building the pile? Give it a little longer.
+    else ending.timer = setTimeout(() => endingShow(i + 1), sc.pile && !pile.data ? 15000 : sc.ms);
   }
 
   // The pile of gates has loaded: give it time to zoom out, from one gate to all of them.
@@ -8930,7 +9145,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const frame = document.querySelector('#ending .pile.on iframe');
     if (!ending.on || !ending.scenes[ending.scene]?.pile || !frame || e.source !== frame.contentWindow || !(e.data?.nandPile > 0)) return;
     clearTimeout(ending.timer);
-    endingText('And all of it is NAND gates.', `${e.data.nandPile.toLocaleString('en')} of them make the whole CPU. They are running Snake right now.`);
+    endingText('And all of it is NAND gates.', pileText(e.data.nandPile));
     ending.timer = setTimeout(() => endingShow(ending.scene + 1), 14500);
   }
 
@@ -9005,6 +9220,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       e.stopPropagation();
     }, true);
     window.addEventListener('message', endingPileReady);
+    window.addEventListener('message', pileMessage);
+    document.getElementById('ending-pile').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); window.open('nand_pile.html?mine', '_blank'); });
     const box = document.getElementById('ending'), last = () => ending.scenes.length - 1;
     document.getElementById('ending-skip').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -9630,6 +9847,28 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
         return (r.allPass && n === NAND_GOAL[id]) || `${n} NANDs, ${(r.rows.find(q => !q.pass) || {}).right || 'passes'}`;
       });
     }
+    check('Pile: every chip of the machine comes apart into the right number of NANDs', () => {
+      const d = pileDesign(microAssemble(MK2_FULL_MICROCODE), false, false), bad = [];
+      for (const [k, name] of [['MUX', 'MUX'], ['PICK', 'PICK'], ['REG4', 'REG4'], ['ALU4', 'ALU4']]) {
+        const want = compileNetlist(state.unlockedChips[name]).metrics.nandCount;
+        if (d.chips[k].A.length !== want && k !== 'REG4') bad.push(`${k}: ${d.chips[k].A.length}, want ${want}`);
+      }
+      if (!d.chips.ALU16) bad.push('the ALU does not widen');
+      return !bad.length || bad.join('; ');
+    });
+    check('Progress: solved levels need the player\'s own work, and a gap locks what comes after', () => {
+      const keep = { solved: state.solved, chips: state.unlockedChips, boards: state.savedBoards, asm: state.asmSaved, micro: state.microSaved };
+      state.solved = { 1: true, 2: true, 13: true, 35: true, 36: true, 33: true };
+      state.unlockedChips = { NOT: { ...keep.chips.NOT, fromRef: false }, AND: { ...keep.chips.AND, fromRef: true }, OR: { ...keep.chips.OR, fromRef: false } };
+      state.savedBoards = {}; state.asmSaved = { 36: 'x' }; state.microSaved = {};
+      const said = dropUnearned().map(l => l.id), left = Object.keys(state.solved).join(), locked = !levelOpen(37) && levelMissing(37).join() === '2';
+      Object.assign(state, { solved: keep.solved, unlockedChips: keep.chips, savedBoards: keep.boards, asmSaved: keep.asm, microSaved: keep.micro });
+      return (left === '1,13,36' && said.includes(2) && said.includes(35) && said.includes(33) && locked) || `${left} | ${said} | ${locked}`;
+    });
+    check('Ending: with nothing saved, the game\'s functions are counted too', () => {
+      const L = levelById(39), r = asmPlayBefore(L, {}, microAssemble(MK2_FULL_MICROCODE));
+      return r.lent.join() === L.asm.uses.join() || r.lent.join();
+    });
     check('Multiply does not start solved', () => {
       const r = runProgramTests(levelById(8), levelById(CPU_LEVEL_ID).refSolution(), CPU_BEHAVIORS.map(b => ({ mnemonic: b.key, bin: REF_ENCODING[b.key] })), START_ASM);
       return !r.error && !r.allPass;
@@ -9910,6 +10149,8 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
 
     document.getElementById('btn-load-ref').addEventListener('click', () => {
       const level = getCurrentLevel();
+      state.peeked = state.peeked || {};
+      state.peeked[level.id] = true;
       // Text levels: this button switches between the player's version and the game's.
       const mine = myText(level), back = mine !== null && mine === refText(level) ? state.stash[level.id] : undefined;
       if (mine !== null && back === undefined && mine !== refText(level)) state.stash[level.id] = mine;
@@ -10264,7 +10505,7 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
 
     // Boot: restore progress, then open the saved level (or ?level=N for testing)
     const restored = loadSave();
-    const outdated = dropOutdatedChips();
+    const outdated = dropOutdatedChips(), unearned = restored ? dropUnearned() : [];
     upgradeChipTables();
     refreshLevelName();
     refreshArchitectButton();
@@ -10272,11 +10513,11 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
     refreshSnapButton();
     let startIdx = state.currentLevelIdx;
     const lp = parseInt(params.get('level'), 10);
-    if (lp >= 1 && lp <= LEVELS.length) startIdx = lp - 1;   // test hook: opens locked levels too
-    else if (!levelOpen(LEVELS[startIdx].id)) startIdx = nextLevelIdx(-1);
+    if (lp >= 1 && lp <= LEVELS.length) startIdx = lp - 1;   // with ?nosave (for tests) it opens locked levels too
+    if (persistEnabled && !levelOpen(LEVELS[startIdx].id)) startIdx = nextLevelIdx(-1);
     loadLevel(startIdx);
-    if (params.has('ref')) document.getElementById('btn-load-ref').click();
-    if (params.has('prev')) document.getElementById('btn-load-prev').click();   // test hook
+    if (!persistEnabled && params.has('ref')) document.getElementById('btn-load-ref').click();
+    if (!persistEnabled && params.has('prev')) document.getElementById('btn-load-prev').click();   // test hook
     if (params.has('hoverwire')) {   // test hook: fake a mouse hover over wire N
       const el = document.querySelectorAll('.wire-hit')[+params.get('hoverwire')];
       if (el) {
@@ -10286,13 +10527,13 @@ walk: AND #255, R4\nMOV R4, R5\nADD #SCREEN, R5\nADD #1, R4\nCMP #EMPTY, (R5)\nJ
           clientX: pt.x * m.a + m.e, clientY: pt.y * m.d + m.f }));
       }
     }
-    if (params.has('verify')) runVerification({ instant: true });   // test hook
-    if (params.has('verifyfreeze')) runVerification({ freezeAt: +params.get('verifyfreeze') });   // test hook: stop mid-way
+    if (!persistEnabled && params.has('verify')) runVerification({ instant: true });   // test hook
+    if (!persistEnabled && params.has('verifyfreeze')) runVerification({ freezeAt: +params.get('verifyfreeze') });   // test hook: stop mid-way
     if (params.has('list')) showLevelList();         // test hook
     if (params.has('brief')) showBrief();          // test hook
-    if (outdated.length) {
-      const names = outdated.map(l => `Level ${levelIdx(l.id) + 1} (${l.title})`).join(', ');
-      showToast(`Changed since you solved it: ${names}. The game lends its own version until you redo it.`, 'info', 9000);
+    const redo = [...new Set([...outdated, ...unearned])];
+    if (redo.length) {
+      showToast(`Still to build: ${redo.map(l => `Level ${levelIdx(l.id) + 1} (${l.title})`).join(', ')}. New, changed or skipped before. The rest of your progress is safe.`, 'info', 12000);
     } else if (restored) showToast('Progress restored.', 'info');
 
     if (params.has('intro') || (!restored && !SELFTEST && !params.has('level'))) playIntro();

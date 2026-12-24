@@ -1,18 +1,25 @@
 // Puts every gate on a surface: registers, buses and ALU in 16 columns (one per bit), control on the right.
 // Then swaps gates inside each block for as long as that makes the wires shorter.
-module.exports = function place(net) {
+// A block may come in 16 pieces (one per bit), 4 (one per 4 bits) or 1. With maxMs it stops in time on a slow computer.
+function place(net, maxMs) {
   const n = net.A.length, X = new Float64Array(n), Y = new Float64Array(n), slots = {}, blocks = [];
   const groups = new Map();
   net.block.forEach((b, g) => { if (!groups.has(b)) groups.set(b, []); groups.get(b).push(g); });
   const pitch = 4.7, wide = 16 * pitch - 0.7, gap = 0.9;
   let y = 0;
-  for (const [name, rows] of [['R0', 3], ['R1', 3], ['R2', 3], ['R3', 3], ['R4', 3], ['R5', 3], ['SP', 3], ['PC', 3], ['Reset', 1], ['S bus', 6], ['T', 3], ['ALU', 6], ['Zero?', 1], ['MAR in', 1], ['MAR', 3], ['IR', 3]]) {
+  for (const name of ['R0', 'R1', 'R2', 'R3', 'R4', 'R5', 'SP', 'PC', 'Reset', 'S bus', 'T', 'ALU', 'Zero?', 'MAR in', 'MAR', 'IR']) {
+    const keys = [...groups.keys()].filter(k => k.split('/')[0] === name);
+    if (!keys.length) continue;
+    const parts = Math.max(...keys.map(k => +(k.split('/')[1] || 0))) + 1, pieces = parts > 4 ? 16 : parts > 1 ? 4 : 1;
+    const cols = { 16: 4, 4: 18, 1: 73 }[pieces], step = pieces === 1 ? (wide - 1) / 72 : 1, y0 = y;
+    const rows = Math.ceil(Math.max(...keys.map(k => groups.get(k).length)) / cols);
     blocks.push({ name, x: 0, y, w: wide, h: rows });
-    if (name === 'Zero?') slots[name] = Array.from({ length: 73 }, (_, i) => [i * (wide - 1) / 72, y]);
-    else for (let b = 0; b < 16; b++) slots[`${name}/${b}`] = Array.from({ length: rows * 4 }, (_, i) => [(15 - b) * pitch + i % 4, y + (i >> 2)]);
+    for (const k of keys) slots[k] = Array.from({ length: rows * cols }, (_, i) => [(pieces - 1 - +(k.split('/')[1] || 0)) * pitch * 16 / pieces + (i % cols) * step, y0 + Math.floor(i / cols)]);
     y += rows + gap;
   }
-  const height = y - gap, right = ['Register picker', 'Microcode', 'Control', 'Flags', 'Next step'], W = 15;
+  const height = y - gap, right = ['Register picker', 'Microcode', 'Control', 'Flags', 'Next step'].filter(b => groups.has(b));
+  let W = 15;   // wider if the control part is too tall
+  while (right.reduce((a, b) => a + Math.ceil(groups.get(b).length / W) + 2.5, -2.5) > height) W++;
   const need = right.map(b => Math.ceil(groups.get(b).length / W)), space = (height - need.reduce((a, b) => a + b)) / (right.length - 1);
   y = 0;
   right.forEach((name, i) => {
@@ -46,8 +53,10 @@ module.exports = function place(net) {
   const free = [];
   for (let g = 0; g < n; g++) if (!/^(R\d|SP|PC|T|MAR|IR)\//.test(net.block[g])) free.push(g);
   const put = (b, i, g) => { owner[b][i] = g; if (g >= 0) { slotOf[g] = i; [X[g], Y[g]] = slots[b][i]; } };
-  const moves = 2500000;
+  const t0 = Date.now();
+  let moves = 2500000;
   for (let k = 0; k < moves; k++) {
+    if (maxMs && k === 100000) moves = Math.max(200000, Math.min(moves, Math.floor(k * maxMs / (Date.now() - t0 + 1))));
     const temp = 6 * Math.pow(0.005, k / moves), g = free[Math.floor(rnd() * free.length)], b = net.block[g];
     const i = slotOf[g], j = Math.floor(rnd() * slots[b].length), h = owner[b][j];
     if (i === j) continue;
@@ -63,4 +72,5 @@ module.exports = function place(net) {
   const seen = new Set();
   for (let g = 0; g < n; g++) { const k = `${X[g]},${Y[g]}`; if (seen.has(k)) throw new Error('two gates in one place'); seen.add(k); }
   return { X: Array.from(X), Y: Array.from(Y), blocks, pinXY, width: wide + 4 + W, height, before: Math.round(before), after: Math.round(total()) };
-};
+}
+if (typeof module !== 'undefined') module.exports = place;

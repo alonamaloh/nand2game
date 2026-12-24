@@ -237,3 +237,13 @@ The whole Mk II CPU, with its microcode, as 3,590 two-input NAND gates, laid out
 - `place.js` puts the gates on the surface: 16 columns, one per bit, with control on the right.
 - Memory stays a plain array. At about 15 NANDs per bit it would be some 16 million more gates.
 - The game's ending shows it (`nand_pile.html?embed`) just before the final Snake game, then links to it ("Explore the gates"). If the page can't load, the ending moves on after 5 seconds.
+
+## The ending's pile of gates (built 2026-12-24)
+
+The ending takes the player's own CPU apart into NANDs and runs their Snake on it. The game flattens the player's chips (`nandTemplate`), and `nand_pile.html?make` builds the machine in a worker, checks it tick by tick against `mk2Tick`, and places the gates (`sketches/unrolled/machine.js`, `make.js`, `place.js`).
+
+- **From the player:** MUX, PICK, register, ALU (widened to 16 bits, or seven 4-bit copies if it can't be), flip-flop, microcode, Snake.
+- **Added by the game:** register picker, reset, jump logic, control wires. The ending counts these apart.
+- **If the check fails:** first the game's flip-flop is tried, then the game's own machine is shown, and the ending says so.
+
+Progress is earned: a level only counts with the player's own work saved, `?level=N` opens locked levels only with `?nosave`, the game's solution doesn't pass Verify, and the ending waits until every level is solved.
