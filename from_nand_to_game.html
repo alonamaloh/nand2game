@@ -188,6 +188,7 @@
       #result-modal.aside > div { width: 410px; pointer-events: auto; }
     }
 
+    #mc-code .code-target { box-shadow: 0 0 0 2px #fbbf24; }
     #mc-diagram .hand { fill: transparent; cursor: pointer; }
     #mc-diagram .hand:hover { fill: rgba(56, 189, 248, 0.12); stroke: #38bdf8; stroke-width: 1.5; }
     #mc-diagram .hand:focus-visible { outline: none; stroke: #38bdf8; stroke-width: 2.5; }
@@ -2590,14 +2591,18 @@ HALT.r: PC - 1 -> PC ; halt
         tests: [
           { name: 'Put 5 into R0', words: 4, ref: ['MOV #5, R0'], say: 'Put the number 5 into R0. No register holds a 5!',
             runs: [{ R: [0, 7] }, { R: [90, 80, 70, 60, 50, 40, 30] }], goals: (m) => [['R0 = 5', m.R[0] === 5, `R0 = ${m.R[0]}`]],
-            win: `The 5 sits inside the program, and PC points at it! With <code>(PC)+</code>, the machine reads the word after the instruction. Then PC moves past it, so the 5 is never run.</p>
+            win: (log) => `${log.ran.has(5) ? `Clever! The 5 sits inside the program, and PC points at it. You didn't step over it, so the machine <b>ran</b> the 5 as an instruction too. You got lucky: its first six bits are 0, and that means HALT.</p>
+              <p>To go on with more instructions, use <code>(PC)+</code>. Then PC moves past the number.`
+              : 'The 5 sits inside the program, and PC points at it! With <code>(PC)+</code>, the machine reads the word after the instruction. Then PC moves past it, so the 5 is never run.'}</p>
               <p>This is so handy that it has a short name: <code>MOV #5, R0</code>. The <code>#</code> means "the number itself". But the machine knows no #. It only sees <code>MOV (PC)+, R0</code> and then a 5.` },
-          { name: '5 + 10', words: 7, ref: ['MOV #5, R0', 'MOV #10, R1', 'ADD R1, R0'], say: 'Put 5 into R0 and 10 into R1. Then add R1 to R0.',
-            runs: [{ R: [0, 7] }, { R: [90, 80, 70, 60, 50, 40, 30] }], goals: (m) => [['R0 = 15', m.R[0] === 15, `R0 = ${m.R[0]}`], ['R1 = 10', m.R[1] === 10, `R1 = ${m.R[1]}`]],
-            win: 'Three instructions, two numbers, five words. The machine always knows which is which, because PC steps over the numbers.' },
+          { name: '5 + 10', words: 7, ref: ['MOV #5, R0', 'MOV #10, R1', 'ADD R1, R0'], say: 'Put 5 into R0 and 10 into R1. Then let the machine add R1 to R0.',
+            runs: [{ R: [0, 7] }, { R: [90, 80, 70, 60, 50, 40, 30] }], goals: (m, s, log) => [['R0 = 15', m.R[0] === 15, `R0 = ${m.R[0]}`], ['R1 = 10', m.R[1] === 10, `R1 = ${m.R[1]}`],
+              ['The 15 comes from an ADD', log.r0.length > 0 && log.r0[log.r0.length - 1].op === MK2_OPS.ADD, log.ran.size && [...log.ran].some(w => w >> 10 === MK2_OPS.ADD) ? 'the last change to R0' : 'no ADD was run']],
+            win: 'Numbers and instructions sit side by side in memory. The machine never mixes them up, because PC steps over the numbers.' },
           { name: 'Count forever', words: 6, endless: true, ref: ['ADD #1, R0', 'MOV #0, PC'], say: 'Make R0 count 1, 2, 3, 4... and never stop. R0 starts at 0. There is no jump instruction yet. Do you need one?',
             runs: [{ R: [0, 7] }],
-            win: 'You made a loop! The next instruction always comes from the address in PC. So writing a number into PC <b>is</b> a jump. The next level adds jumps that can decide.' }
+            win: (log) => `You made a loop! The next instruction always comes from the address in PC. So anything that changes PC <b>is</b> a jump. The next level adds jumps that can decide.</p>
+              <p>${log.top <= 2 ? 'And in only two words! It can\'t be done in fewer.' : `Yours takes ${log.top} words. It can be done in <b class="text-sky-300">2</b>, if you like a puzzle.`}` }
         ]
       }
     },
@@ -4509,13 +4514,14 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       ${H('How to do it')}
       <p>• Take the lines one by one, and look up their codes in the list.<br>
       • A <code>#</code> is <code>(PC)+</code>, with the number in the next word. So a line with a # takes <b>two words</b>.<br>
-      • A jump has only a "from" part: where to jump. Leave its "to" bits at 0.</p>
+      • A jump has only a "from" part: where to jump. Leave its "to" bits at 0. (The machine never looks at the last three, so those don't matter.)<br>
+      • Point at a jump, or at the number after it, to see where it goes.</p>
       ${H('Labels')}
       <p><code>again:</code> takes no space in memory. It's a name for the address of the line it stands on. <code>JNZ #again</code> needs that address as its number. Count the words to find it!</p>
       ${H('Your job')}
       <p>Translate the loop, and press <b>Verify</b>. Then comes a small change to the program.</p>
       ${hint(`<p>The first word is at address 20, and <code>ADD R1, R0</code> is one word. <code>SUB #1, R1</code> has mode 10 and register 111 in its "from" part, and then comes a word that holds 1.</p>`)}
-      ${hint(`<p>After the change, look at the number behind your jump. Which line is at that address now? And where is <code>again</code>?</p>`, 'Hint for the change')}
+      ${hint(`<p>After the change, look at the number behind your jump. Point at it: which line is there now? And where is <code>again</code>?</p>`, 'Hint for the change')}
     `,
     // ---- First Dot ----
     34: `
@@ -8709,6 +8715,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   function codeCheck(level, k, words, prog) {
     const t = level.micro.tests[k], at = t.at || 0, rows = [];
     let ticks = 0;
+    const log = { ran: new Set(), r0: [], top: 0 };   // first run: instructions that ran, changes to R0, words used
     if (t.exact) {   // line by line: is it what the text says?
       const say = (w, nums) => mk2Disasm(w) + (nums.length ? ` and ${nums.join(', ')}` : '');
       const want = mk2Program(t.ref, at);
@@ -8722,15 +8729,18 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     }
     for (const [ri, run] of t.runs.entries()) {
       const m = codeMachine(t, run, words);
-      const went = [];   // the values R0 takes
+      if (ri) Object.assign(log, { r0: [] });
       let err = null;
       while (!m.halted && !err && m.ticks < (t.endless ? 400 : 1000)) {
-        const r0 = m.R[0];
+        const r0 = m.R[0], ended = m.ended;
         err = mk2Tick(m, prog).error || null;
-        if (m.R[0] !== r0) went.push(m.R[0]);
+        if (m.R[0] !== r0) log.r0.push({ v: m.R[0], op: m.IR >> 10 });
+        if (m.ended !== ended) log.ran.add(m.IR);
+        log.top = Math.max(log.top, m.MAR + 1);
       }
       if (t.endless) {
         ticks = m.ticks;
+        const went = log.r0.map(c => c.v);
         const good = went.length >= 10 && went.every((v, i) => v === i + 1);
         rows.push({ left: 'It never stops', right: err || (m.halted ? `it stopped after ${m.ended} instructions` : 'still going'), pass: !m.halted && !err },
           { left: 'R0 counts 1, 2, 3, 4...', right: went.length ? `R0 went ${went.slice(0, 6).join(', ')}${went.length > 6 ? '...' : ''}` : 'R0 never changed', pass: good });
@@ -8739,10 +8749,10 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       if (!ri) ticks = m.ticks;
       const more = t.runs.length > 1 ? `Try ${ri + 1}: ` : '';
       rows.push({ left: `${more}the program stops`, right: err || (m.halted ? `after ${m.ended} instructions` : 'it is still running'), pass: m.halted && !err });
-      if (m.halted) rows.push(...t.goals(m, run).map(([left, pass, right]) => ({ left: `${more}${left}`, right, pass })));
+      if (m.halted) rows.push(...t.goals(m, run, log).map(([left, pass, right]) => ({ left: `${more}${left}`, right, pass })));
       if (rows.some(r => !r.pass)) break;
     }
-    return { rows, ticks, pass: rows.every(r => r.pass) };
+    return { rows, ticks, log, pass: rows.every(r => r.pass) };
   }
   // The first task that isn't right yet (or the number of tasks).
   function codeNext(level, text, prog) {
@@ -8785,9 +8795,27 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
           + `<input data-num inputmode="numeric" maxlength="5" aria-label="Address ${(t.at || 0) + i}, as a number" class="w-14 shrink-0 h-6 px-1 text-right bg-slate-900 border border-slate-700 rounded text-slate-100"></div>`;
       }).join('')
       + (t.exact ? '' : `<div class="mt-3 pt-2 border-t border-slate-800">${codes}</div>`);
+    mc.point = -1;
     box.dataset.task = `${level.id}:${mc.testIdx}`;
     box.scrollTop = 0;
   }
+  // Where the jump at word i goes, if word i is a jump with a number after it, or that number.
+  function codeJump(words, i) {
+    for (let a = 0; a < words.length;) {
+      const w = words[a], op = MK2_OPNAME[w >> 10], imm = (f) => f === 0b10111;
+      const n = 1 + imm((w >> 5) & 31) + (MK2_TWO.has(op) && imm(w & 31) ? 1 : 0);
+      if (i < a + n) return n > 1 && /^(J|CALL)/.test(op || '') && a + 1 < words.length ? words[a + 1] : null;
+      a += n;
+    }
+    return null;
+  }
+  function codePoint() {   // light up the word that a jump goes to
+    const level = getCurrentLevel(), t = level.micro.tests[mc.testIdx], at = t.at || 0;
+    const to = t.exact && mc.point >= 0 ? codeJump(codeWords(level, mcEditor().value, mc.testIdx), mc.point) : null;
+    document.querySelectorAll('#mc-code [data-word]').forEach((row, i) => row.classList.toggle('code-target', to === at + i));
+    if (to !== null) document.getElementById('mc-status').textContent = `This jump goes to address ${to}.`;
+  }
+
   function codeDraw() {
     const level = getCurrentLevel(), t = level.micro.tests[mc.testIdx], words = codeWords(level, mcEditor().value, mc.testIdx), pc = mc.m.R[7];
     document.querySelectorAll('#mc-code [data-word]').forEach((row, i) => {
@@ -8804,6 +8832,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const num = row.querySelector('[data-num]');
       if (num !== document.activeElement) num.value = words[i];
     });
+    codePoint();
   }
   function codeReset(level) {
     const text = mcEditor().value, next = codeNext(level, text, mc.code);
@@ -8840,7 +8869,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       showModal('Not Yet', rows, false);
       return;
     }
-    const win = `<div class="font-sans text-sm text-slate-200 space-y-2"><p>${t.win}</p></div>`, next = codeNext(level, mcEditor().value, mc.code);
+    const win = `<div class="font-sans text-sm text-slate-200 space-y-2"><p>${typeof t.win === 'function' ? t.win(res.log) : t.win}</p></div>`, next = codeNext(level, mcEditor().value, mc.code);
     if (next < level.micro.tests.length) {
       persist();
       mc.testIdx = next;
@@ -9256,6 +9285,15 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const n = e.target.value.trim();
       if (e.target.dataset.num !== undefined && /^\d*$/.test(n) && +n < 65536) codeSet(wordAt(e.target), +n);
     });
+    const point = (el) => {
+      const row = el?.closest?.('[data-word]'), i = row ? +row.dataset.word : -1;
+      if (i === mc.point) return;
+      mc.point = i;
+      mcDraw();
+    };
+    code.addEventListener('pointerover', (e) => point(e.target));
+    code.addEventListener('pointerleave', () => point(null));
+    code.addEventListener('focusin', (e) => point(e.target));
     code.addEventListener('focusout', () => setTimeout(() => { if (getCurrentLevel().micro?.code && mc.m) codeDraw(); }, 0));   // a number that doesn't fit goes back
     document.getElementById('hand-drop').addEventListener('click', () => { handDrop(); mcDraw(); });
     document.getElementById('hand-undo').addEventListener('click', () => handSave(handLines(mcEditor().value).slice(0, -1)));
@@ -10476,6 +10514,19 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       const got = [codeRow(46, 0, [1760, 5]), codeRow(46, 0, [mk2Word('MOV R1, R0')]), codeRow(46, 1, mk2Program(['MOV #15, R0'], 0)),
         codeRow(46, 2, mk2Program(['ADD #1, R0', 'SUB #4, PC'], 0)), codeRow(46, 2, mk2Program(['ADD #1, R0'], 0)), codeRow(46, 2, mk2Program(['ADD #2, R0', 'MOV #0, PC'], 0))];
       return (got[0] === 'passed' && /R0 = 7/.test(got[1]) && /R1/.test(got[2]) && got[3] === 'passed' && /stopped/.test(got[4]) && /went 2, 4/.test(got[5])) || got.join(' | ');
+    });
+    check('Machine Code: 5 + 10 needs an ADD, and the last text fits what the player did', () => {
+      const L = levelById(46), prog = microAssemble(levelById(32).micro.ref);
+      const win = (k, words) => { const c = codeCheck(L, k, codePad(words, L.micro.tests[k]), prog); return c.pass ? L.micro.tests[k].win(c.log) : 'failed'; };
+      const said = [codeRow(46, 1, mk2Program(['MOV #15, R0', 'MOV #10, R1'], 0)), codeRow(46, 1, mk2Program(['MOV #10, R1', 'MOV #5, R0', 'ADD R1, R0'], 0)),
+        win(0, [1504, 5]), win(0, [1760, 5]), win(2, [2272, 3303]), win(2, mk2Program(['ADD #1, R0', 'MOV #0, PC'], 0))];
+      return (/no ADD/.test(said[0]) && said[1] === 'passed' && /Clever/.test(said[2]) && !/Clever|failed/.test(said[3]) && /only two words/.test(said[4]) && /takes 4 words/.test(said[5])) || said.join(' | ');
+    });
+    check('Be the Assembler: pointing at a jump finds its address, and its last bits are free', () => {
+      const w = levelById(47).micro.ref.split('\n')[1].split(' ').map(Number), free = [...w];
+      free[5]++;
+      const got = w.map((x, i) => codeJump(w, i)).join();
+      return (got === [null, null, null, null, null, 22, 22, null].join() && codeRow(47, 1, free) === 'passed') || got;
     });
     check('Be the Assembler: the new line moves the words, and the old jump is wrong', () => {
       const L = levelById(47), first = L.micro.ref.split('\n')[0], words = codeWords(L, first, 1);
