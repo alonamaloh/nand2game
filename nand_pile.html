@@ -635,7 +635,7 @@ const GAME_PILE = {"pins":18,"A":[3173,18,3174,20,3187,22,3204,24,3209,26,3220,2
   } else if (q.has('mine') && game) {
     let on = false;
     const go = (pile) => { if (!on) { on = true; if (pile === null) window.pileFailed = true; start(pile || (pile === undefined && kept()) || GAME_PILE); } };
-    addEventListener('message', (e) => { if (e.source === game && e.data && 'showPile' in e.data) go(e.data.showPile); });
+    addEventListener('message', (e) => { if (e.source === game && e.data && 'showPile' in e.data) { window.pileLost = e.data.lost; go(e.data.showPile); } });
     game.postMessage({ pileReady: 'show' }, '*');
     if (!q.has('embed')) setTimeout(() => go(), 20000);
   } else start((q.has('mine') && kept()) || GAME_PILE);
@@ -660,7 +660,7 @@ function start(D) {
   else {
     const note = document.createElement('p');
     note.style.color = '#fde68a';
-    note.textContent = window.pileFailed ? 'This is the game\'s own CPU: yours didn\'t run as one big pile of gates.' : params.has('mine') ? 'This is the game\'s own CPU, not yours: yours could not be loaded. Watch the ending first, then open this page from there.'
+    note.textContent = window.pileLost ? 'This is the game\'s own CPU: yours couldn\'t be loaded this time. Play the ending again, then open this page from there.' : window.pileFailed ? 'This is the game\'s own CPU: yours didn\'t run as one big pile of gates.' : params.has('mine') ? 'This is the game\'s own CPU, not yours: yours could not be loaded. Watch the ending first, then open this page from there.'
       : 'This is the game\'s own CPU. To see the one you built, press "Explore the gates" in the ending.';
     document.getElementById('top').append(note);
   }

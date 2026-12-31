@@ -9873,7 +9873,16 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
 
   // nand_pile.html builds the machine in the background, in a hidden frame, while the ending starts.
-  const pile = { key: '', job: null, data: null, frame: null, waiting: [] };
+  const pile = { key: '', job: null, data: null, frame: null, timer: null, waiting: [] };
+  // The network can fail for a moment. A frame that has loaded but doesn't say it is ready holds an error page: load it again.
+  function pileRetry(frame, giveUp) {
+    const src = frame.getAttribute('src');
+    let tries = 0;
+    frame.addEventListener('load', () => setTimeout(() => {
+      if (frame.pileReady || !frame.isConnected) return;
+      if (++tries < 5) frame.src = src; else giveUp?.();
+    }, 500 * 2 ** tries));
+  }
   function pileStart() {
     try {
       const n = as.prog.names;
@@ -9886,21 +9895,27 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
       pile.frame.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;border:0';
       pile.frame.tabIndex = -1;
       pile.frame.setAttribute('aria-hidden', 'true');
+      const lost = (why) => pileDone({ failed: true, lost: true, why: [why] });
+      pileRetry(pile.frame, () => lost('nand_pile.html did not load'));
+      clearTimeout(pile.timer);
+      pile.timer = setTimeout(() => lost('it took too long'), 40000);
       document.body.appendChild(pile.frame);
     } catch (e) { pileDone({ failed: true, why: [String(e)] }); }
   }
   function pileDone(data) {
+    clearTimeout(pile.timer);
     pile.data = data;
     pile.frame?.remove();
     pile.frame = null;
-    if (persistEnabled) try { if (data.failed) localStorage.removeItem('n2g_pile'); else localStorage.setItem('n2g_pile', JSON.stringify(data)); } catch (e) { /* no room: the page asks this window */ }
+    if (persistEnabled) try { if (data.lost) { /* keep the last one */ } else if (data.failed) localStorage.removeItem('n2g_pile'); else localStorage.setItem('n2g_pile', JSON.stringify(data)); } catch (e) { /* no room: the page asks this window */ }
     if (data.failed) console.warn('The ending shows the game\'s own CPU:', data.why);
     pile.waiting.splice(0).forEach(pileShow);
   }
-  const pileShow = (win) => { try { win.postMessage({ showPile: pile.data.failed ? null : pile.data }, '*'); } catch (e) { /* that window is gone */ } };
+  const pileShow = (win) => { try { win.postMessage({ showPile: pile.data.failed ? null : pile.data, lost: !!pile.data.lost }, '*'); } catch (e) { /* that window is gone */ } };
   function pileMessage(e) {
     const d = e.data;
     if (!d || !e.source) return;
+    if (d.pileReady) for (const f of [pile.frame, ...document.querySelectorAll('#ending .pile iframe')]) if (f && f.contentWindow === e.source) f.pileReady = true;
     if (pile.frame && e.source === pile.frame.contentWindow) {
       if (d.pileReady === 'make') e.source.postMessage(pile.job, '*');
       else if (d.pileMade) pileDone(d.pileMade);
@@ -9910,6 +9925,7 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
   }
   function pileText(n) {
     const d = pile.data, num = (x) => x.toLocaleString('en');
+    if (d?.lost) return `These ${num(n)} are the game's own CPU: yours couldn't be loaded this time. Play the ending again to see it.`;
     if (!d || d.failed) return `These ${num(n)} are the game's own CPU: yours didn't run as one big pile. They are playing Snake right now.`;
     const c = d.count, say = (k, t) => (c[k] ? [`${num(c[k])} ${t}`] : []);
     return `${num(n)} of them, playing your Snake: ${[...say('mine', 'from your chips'), ...say('micro', 'from your microcode'), ...say('lent', 'from parts the game lent you'), ...say('glue', 'of wiring the game added')].join(', ')}.${d.safeDff ? ' Your flip-flop was too touchy for a pile this big, so the game lent one.' : ''}`;
@@ -9939,8 +9955,8 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     const all = codeHtml(mine, 1.6), extra = codeHtml(lent.code, 1).count;
     scenes.push({ ms: 3600, title: `${all.count + extra} lines of assembly made it a game.`,
       sub: extra ? `You wrote ${all.count}. The game filled in ${lent.names.join(', ')}.` : 'draw, steer, slither, eat, crash.', html: all.html });
-    // The player's Mk II as NANDs (nand_pile.html). It says when it is ready; if it can't load, move on.
-    scenes.push({ ms: 5000, pile: true, title: 'And all of it is NAND gates.', sub: 'The whole CPU, gate by gate.',
+    // The player's Mk II as NANDs (nand_pile.html). It says when it is ready; if that takes too long, move on.
+    scenes.push({ ms: 15000, pile: true, title: 'And all of it is NAND gates.', sub: 'The whole CPU, gate by gate.',
       html: '<iframe src="nand_pile.html?embed&mine" title="The whole CPU as NAND gates" tabindex="-1"></iframe>' });
     scenes.push({ ms: 0, last: true, title: '', sub: '', html: '<svg id="ending-screen" viewBox="0 0 160 160" style="height:100%;max-width:100%"></svg>' });
     return scenes;
@@ -10027,13 +10043,13 @@ HALT.r: PC - 1 -> PC ; halt                             ;; stay on the HALT
     el.className = sc.pile ? 'scene pile' : 'scene';
     el.innerHTML = sc.html;
     stage.appendChild(el);
+    if (sc.pile) pileRetry(el.querySelector('iframe'));
     void el.offsetWidth;   // start from the zoomed-in place
     el.classList.add('on');
     endingText(sc.title, sc.sub);
     endingNote(i);
     if (sc.last) endingGame();
-    // Still building the pile? Give it a little longer.
-    else ending.timer = setTimeout(() => endingShow(i + 1), sc.pile && !pile.data ? 15000 : sc.ms);
+    else ending.timer = setTimeout(() => endingShow(i + 1), sc.ms);
   }
 
   // The pile of gates has loaded: give it time to zoom out, from one gate to all of them.
